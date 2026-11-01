@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+deploy/openshift/**/secret.yaml
 
 # OS
 .DS_Store

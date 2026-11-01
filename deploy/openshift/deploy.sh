@@ -39,11 +39,20 @@ deploy_instance() {
   echo "  Mode:      ${mode}"
   echo "=============================="
 
-  # Check secret placeholders
-  if grep -q 'REPLACE_WITH' "${instance_dir}/secret.yaml"; then
-    echo "ERROR: Edit ${mode}/secret.yaml and replace placeholder values." >&2
-    echo "  Copy the API key:" >&2
+  # Secrets: user must copy secret.yaml.example → secret.yaml and fill in real values.
+  # secret.yaml is gitignored — only the .example template is committed.
+  if [ ! -f "${instance_dir}/secret.yaml" ]; then
+    echo "ERROR: ${mode}/secret.yaml not found." >&2
+    echo "  Create it from the example:" >&2
+    echo "    cp ${mode}/secret.yaml.example ${mode}/secret.yaml" >&2
+    echo "  Then fill in real values. The file is gitignored." >&2
+    echo "  Copy the API key from the existing deployment:" >&2
     echo "    oc get secret hermes-agent-auth -n hermes-agent -o jsonpath='{.data.llm-api-key}' | base64 -d" >&2
+    return 1
+  fi
+  if grep -q 'REPLACE_WITH' "${instance_dir}/secret.yaml"; then
+    echo "ERROR: ${mode}/secret.yaml still has placeholder values." >&2
+    echo "  Replace all REPLACE_WITH_* values with real credentials." >&2
     return 1
   fi
 

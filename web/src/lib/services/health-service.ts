@@ -98,17 +98,20 @@ async function checkBroker(): Promise<ServiceHealth> {
   const start = Date.now();
   try {
     const broker = getBroker();
+    const label = `Broker (${broker.broker})`;
     const health = await broker.getSessionHealth();
     return {
-      name: "IBKR Gateway",
+      name: label,
       status: health.connected && health.authenticated ? "UP" : "DEGRADED",
       latencyMs: Date.now() - start,
       lastChecked: new Date().toISOString(),
       message: health.message ?? (health.connected ? "Connected" : "Not connected"),
     };
   } catch (err) {
+    const broker = getBroker();
+    const label = `Broker (${broker.broker})`;
     return {
-      name: "IBKR Gateway",
+      name: label,
       status: "DOWN",
       latencyMs: Date.now() - start,
       lastChecked: new Date().toISOString(),

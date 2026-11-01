@@ -11,13 +11,14 @@ export async function GET() {
     const health = await broker.getSessionHealth();
 
     return NextResponse.json({
-      broker: "ibkr",
+      broker: broker.broker,
       ...health,
       timestamp: new Date().toISOString(),
     });
   } catch (err) {
+    const brokerName = (() => { try { return getBroker().broker; } catch { return "unknown"; } })();
     return NextResponse.json({
-      broker: "ibkr",
+      broker: brokerName,
       connected: false,
       authenticated: false,
       competing: false,
