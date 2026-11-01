@@ -65,11 +65,44 @@ export async function createOrderRecord(params: {
   return order;
 }
 
+/** Check if market is open before order submission */
+export async function checkMarketOpen(): Promise<{ open: boolean; message: string }> {
+  try {
+    const broker = getBroker();
+    if (!broker.getMarketClock) {
+      return { open: true, message: "Market clock not available, proceeding" };
+    }
+    const clock = await broker.getMarketClock();
+    if (clock.is_open) {
+      return { open: true, message: "Market is open" };
+    }
+    const nextOpen = new Date(clock.next_open);
+    return {
+      open: false,
+      message: `Market is closed. Next open: ${nextOpen.toLocaleString()}`,
+    };
+  } catch {
+    // Fail open — don't block orders if clock check fails
+    return { open: true, message: "Market clock check failed, proceeding" };
+  }
+}
+
 /** Submit order with WAL protection */
 export async function submitOrderWithWal(
   payload: SubmitOrderPayload,
   orderId: number
 ): Promise<SubmitOrderResult> {
+  // 0. Market clock pre-flight (warn for market orders, block nothing)
+  const clockCheck = await checkMarketOpen();
+  if (!clockCheck.open && payload.orderType === "MARKET") {
+    return {
+      success: false,
+      clientOrderId: payload.clientOrderId,
+      status: "FAILED",
+      error: `Cannot submit market order: ${clockCheck.message}`,
+    };
+  }
+
   // 1. Write WAL intent
   const walId = await writeWalIntent(payload.clientOrderId, "SUBMIT", {
     ...payload,

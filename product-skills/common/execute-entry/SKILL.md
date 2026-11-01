@@ -78,12 +78,26 @@ Check open orders (from context or `/api/orders?status=open`):
 
 ### 1d. Market session check
 
-- Regular trading hours: 9:30 AM – 4:00 PM ET.
-- If market is closed but opens within the entry window, the order can be
-  queued with appropriate time-in-force.
+Call `GET /api/market/clock` to check market status:
+
+```json
+{
+  "is_open": true,
+  "next_close": "2026-11-02T16:00:00-05:00",
+  "next_open": "2026-11-02T09:30:00-05:00",
+  "timestamp": "2026-11-02T10:15:00-05:00"
+}
+```
+
+- If `is_open` is `false`, do NOT submit market orders.
+  - If `next_open` is within the entry window, queue a limit order with
+    appropriate time-in-force (`day` or `opg` for market-on-open).
+  - If `next_open` is NOT within the entry window, ABORT and reschedule.
 - **IBKR**: Bracket orders support `outsideRTH: true` but Altoguarda
   restricts entries to regular hours by default.
 - **Schwab**: Use `session: NORMAL` only.
+- **Alpaca**: Use `extended_hours: true` ONLY for limit/GTC orders in
+  pre-market (4am-9:30am) or after-hours (4pm-8pm) if explicitly approved.
 
 ### 1e. Final portfolio heat check
 

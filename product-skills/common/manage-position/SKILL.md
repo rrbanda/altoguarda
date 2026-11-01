@@ -93,7 +93,39 @@ risk amount). Before 1R, keep the original stop — the trade needs room to work
 
 ### Trailing methods
 
-#### Method A: Swing-Low Trail (recommended for swing trades)
+#### Method A: Alpaca Native Trailing Stop (preferred for automation)
+
+Submit a `TRAILING_STOP` order directly to Alpaca. The broker tracks the
+high water mark (HWM) automatically and adjusts the stop in real time.
+
+```json
+{
+  "symbol": "AAPL",
+  "side": "sell",
+  "type": "trailing_stop",
+  "qty": 50,
+  "time_in_force": "gtc",
+  "trail_percent": "3.0"
+}
+```
+
+Use this via `POST /api/orders` with `orderType: "TRAILING_STOP"` and either:
+- `trailPrice`: dollar offset from HWM (e.g., $6.15 below HWM)
+- `trailPercent`: percentage offset from HWM (e.g., 3% below HWM)
+
+The broker continuously updates `stop_price` as HWM moves up. The order
+entity returned by `GET /api/orders` includes `hwm` (current high water
+mark) and the derived `stop_price`. You can update the trail distance by
+calling `PATCH /api/orders/{id}` with a new `trail` value.
+
+**When to use native trailing:** After the position reaches 1R profit and
+you want hands-off trailing. Set `trailPercent` to 1.5–3× the stock's
+daily ATR percentage so normal volatility doesn't trigger the stop.
+
+**Limitation:** Alpaca trailing stops only trigger during regular market
+hours and only work with `day` or `gtc` TIF.
+
+#### Method B: Swing-Low Trail (manual, recommended for precision)
 
 Move the stop to just below the most recent swing low on the daily chart.
 
@@ -106,9 +138,10 @@ Day 8: New swing low at $58 → trail stop to $57.50
 ```
 
 This lets the stock breathe within its natural rhythm while progressively
-locking in gains. The stop only moves UP, never down.
+locking in gains. The stop only moves UP, never down. Use `replaceOrder`
+to update the stop price.
 
-#### Method B: Moving Average Trail
+#### Method C: Moving Average Trail
 
 Use the 10-day EMA or 21-day EMA as a trailing reference:
 - Trail the stop to 1 ATR below the 10 EMA for momentum trades
@@ -116,7 +149,7 @@ Use the 10-day EMA or 21-day EMA as a trailing reference:
 
 Call `analyze_technicals` to get current EMA values and ATR.
 
-#### Method C: Breakeven Stop
+#### Method D: Breakeven Stop
 
 After the position reaches 1R profit, move the stop to breakeven (entry price).
 This ensures you can't lose money on the trade, but it's tighter than swing-low
@@ -126,6 +159,14 @@ Use breakeven stops when:
 - Market regime has deteriorated since entry
 - You're approaching maximum holding period
 - You've taken partial profits and want to protect the remainder
+
+### Transitioning stop methods
+
+When upgrading from INITIAL stop to TRAILING:
+1. Cancel the existing static stop-loss order
+2. Submit a new `TRAILING_STOP` order with appropriate trail distance
+3. Verify the new trailing stop is active before confirming the old is gone
+4. Update the position record: `stopMethod: "TRAILING"`
 
 ### Stop trail rules
 

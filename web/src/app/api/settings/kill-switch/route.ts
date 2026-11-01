@@ -56,15 +56,24 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    // If liquidate_all is requested, close all positions too
+    let liquidated = 0;
+    if (body.liquidate_all === true && broker.closeAllPositions) {
+      const closeResults = await broker.closeAllPositions(true);
+      liquidated = closeResults.filter((r) => r.success).length;
+    }
+
     await emitEvent("kill_switch.activated", {
       entriesCancelled: cancelled,
+      positionsLiquidated: liquidated,
       timestamp: new Date().toISOString(),
     });
 
     return NextResponse.json({
       success: true,
-      message: `Kill switch activated. ${cancelled} entry orders cancelled. Protective stops preserved.`,
+      message: `Kill switch activated. ${cancelled} entry orders cancelled.${liquidated > 0 ? ` ${liquidated} positions liquidated.` : " Protective stops preserved."}`,
       entriesCancelled: cancelled,
+      positionsLiquidated: liquidated,
     });
   } catch (err) {
     console.error("[kill-switch] Error:", err);

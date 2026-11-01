@@ -25,7 +25,7 @@ import { useAlerts } from "@/lib/hooks/use-alerts";
 import { useProposals } from "@/lib/hooks/use-proposals";
 import { useAuth } from "@/providers/AuthProvider";
 import { cn } from "@/lib/utils";
-import { Wallet, ShieldCheck, Bell, Zap, Sparkles, ChevronRight } from "lucide-react";
+import { Wallet, ShieldCheck, Bell, Zap, Sparkles, ChevronRight, BarChart3, Radio } from "lucide-react";
 import Link from "next/link";
 import type {
   RegimeData,
@@ -51,6 +51,8 @@ const OVERVIEW_TABS = [
   { id: "pending", label: "Pending", icon: ShieldCheck },
   { id: "alerts", label: "Alerts", icon: Bell },
   { id: "breakers", label: "Circuit Breakers", icon: Zap },
+  { id: "market", label: "Market Intel", icon: BarChart3 },
+  { id: "live", label: "Live Feed", icon: Radio },
 ] as const;
 
 type OverviewTabId = (typeof OVERVIEW_TABS)[number]["id"];
@@ -75,6 +77,8 @@ function OverviewTabs({
     breakers:
       circuitBreakers.filter((b) => b.status === "TRIGGERED").length ||
       undefined,
+    market: undefined,
+    live: undefined,
   };
 
   return (
@@ -132,6 +136,18 @@ function OverviewTabs({
         {activeTab === "alerts" && <AlertFeed alerts={alerts} />}
         {activeTab === "breakers" && (
           <CircuitBreakers breakers={circuitBreakers} />
+        )}
+        {activeTab === "market" && (
+          <div className="grid gap-4 lg:grid-cols-2">
+            <MarketMoversPanel />
+            <NewsFeed />
+          </div>
+        )}
+        {activeTab === "live" && (
+          <div className="grid gap-4 lg:grid-cols-2">
+            <TradeUpdatesPanel />
+            <ActivityFeed />
+          </div>
         )}
       </div>
     </div>
@@ -445,15 +461,6 @@ export default function OverviewPage() {
         circuitBreakers={circuitBreakers}
       />
 
-      {/* Market Intelligence + Activity */}
-      <div className="grid gap-4 lg:grid-cols-3">
-        <MarketMoversPanel />
-        <ActivityFeed />
-        <NewsFeed />
-      </div>
-
-      {/* Live Trade Updates */}
-      <TradeUpdatesPanel />
     </div>
   );
 }
