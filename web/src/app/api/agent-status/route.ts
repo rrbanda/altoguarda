@@ -43,15 +43,18 @@ export async function GET() {
 
   const url = dashboardUrl();
   if (!url) {
+    console.warn("[agent-status] HERMES_DASHBOARD_URL not set");
     return Response.json(offlineStatus());
   }
 
   try {
-    const resp = await fetch(`${url}/api/status`, {
+    const target = `${url}/api/status`;
+    const resp = await fetch(target, {
       signal: AbortSignal.timeout(5_000),
     });
 
     if (!resp.ok) {
+      console.warn(`[agent-status] ${target} returned ${resp.status}`);
       return Response.json(offlineStatus());
     }
 
@@ -128,7 +131,8 @@ export async function GET() {
 
     _cached = { data: status, fetchedAt: Date.now() };
     return Response.json(status);
-  } catch {
+  } catch (err) {
+    console.error("[agent-status] fetch failed:", (err as Error).message);
     return Response.json(offlineStatus());
   }
 }
