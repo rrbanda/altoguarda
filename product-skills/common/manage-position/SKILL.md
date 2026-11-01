@@ -3,7 +3,7 @@ name: manage-position
 description: >
   Monitor and manage open swing-trade positions. Covers trailing stop
   adjustment, partial profit-taking, earnings proximity handling, re-entry
-  after stop-out, and discretionary early exits. Uses broker adapter for
+  after stop-out, and discretionary early exits. Uses trading state for
   position/order state and momentum-mcp for technicals. Every modification
   to stop, target, or size on a live position requires fresh approval.
 version: 0.1.0
@@ -27,7 +27,7 @@ a winning trade turn into a big loser.
 
 Immediately after entry fill:
 
-1. Call `get_orders` and `get_positions` (broker adapter) to confirm:
+1. Check orders and positions (from context or web app API) to confirm:
    - The fill quantity matches the planned quantity
    - The fill price is within acceptable slippage of the limit price
    - The position appears in the portfolio
@@ -54,7 +54,7 @@ For each open position, run this checklist every trading day:
 
 ### Price action check
 
-Call `get_stock_latest_quote` (broker adapter) and `analyze_technicals` (momentum-mcp).
+Call `get_stock_latest_quote` (momentum-mcp) and `analyze_technicals` (momentum-mcp).
 
 | Question | Action |
 |----------|--------|

@@ -142,7 +142,7 @@ export default function OverviewPage() {
     stopMethod: "INITIAL" as const,
     targetPrice: num(p.avgEntryPrice) * 1.2,
     status: "OPEN" as const,
-    managedBy: "swingrb" as const,
+    managedBy: "altoguarda" as const,
     broker: "ibkr" as const,
     unrealizedPnl: num(p.unrealizedPnl),
     unrealizedPnlPct: num(p.unrealizedPnlPct),

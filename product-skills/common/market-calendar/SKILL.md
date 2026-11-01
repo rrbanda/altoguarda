@@ -37,7 +37,7 @@ stable references; actual dates must be verified each year.**
 - Orders: Limit orders only
 - Liquidity: Lower than regular session. Wider spreads.
 
-### SwingRB policy on extended hours:
+### Altoguarda policy on extended hours:
 - Bracket orders do NOT work in extended hours via the broker.
 - The agent does NOT submit market or stop orders during extended hours.
 - Limit orders in extended hours are used ONLY for:
@@ -62,7 +62,7 @@ The NYSE observes these holidays (market fully closed):
 | Christmas | December 25 | If Sunday → observed Monday; if Saturday → observed Friday |
 
 ### How to get actual dates:
-- Call `get_clock` (broker adapter) — shows `next_open` and `next_close`.
+- Check market status (`/api/health/broker`) — shows `next_open` and `next_close`.
 - the broker's calendar API endpoint provides the trading calendar.
 - Do NOT rely on hardcoded date lists — verify at runtime.
 
@@ -163,7 +163,7 @@ near-continuous trading (approximately 23 hours per day, 5 days per week).
 - **Stop-loss behavior**: Stop orders could trigger during overnight
   sessions when liquidity is very thin, potentially resulting in poor fills.
 
-### SwingRB policy for 23x5:
+### Altoguarda policy for 23x5:
 
 Until the transition is fully understood and tested:
 1. **Entry orders**: Submit ONLY during the regular session (9:30 AM - 4:00 PM ET).
@@ -184,7 +184,7 @@ Until the transition is fully understood and tested:
 
 ### For morning-briefing / end-of-day-review:
 
-1. Call `get_clock` (broker adapter) to determine:
+1. Check market status (`/api/health/broker`) to determine:
    - Is the market currently open?
    - When does it open/close today?
    - Is today a half day? (Check close time — 1:00 PM ET = half day.)

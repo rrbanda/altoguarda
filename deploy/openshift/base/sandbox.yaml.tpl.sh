@@ -1,18 +1,58 @@
+#!/usr/bin/env bash
+# Generate the Sandbox CRD YAML for a Altoguarda instance.
+#
+# Usage:
+#   ./sandbox.yaml.tpl.sh <namespace> <instance> <categories...>
+#   ./sandbox.yaml.tpl.sh altoguarda-paper altoguarda-paper common paper dashboard
+#   ./sandbox.yaml.tpl.sh altoguarda-live  altoguarda-live  common live  dashboard
+set -euo pipefail
+
+NAMESPACE="${1:?usage: $0 <namespace> <instance> <categories...>}"
+INSTANCE="${2:?}"
+shift 2
+CATEGORIES=("$@")
+
+SKILLS_DIR="$(cd "$(dirname "$0")/../../../product-skills" && pwd)"
+
+# Collect unique skill names (and detect references/)
+declare -a SKILLS=()
+HAS_REFERENCES=false
+for category in "${CATEGORIES[@]}"; do
+  for skill_dir in "${SKILLS_DIR}/${category}"/*/; do
+    [ -d "$skill_dir" ] || continue
+    name="$(basename "$skill_dir")"
+    if [ "$name" = "references" ]; then
+      HAS_REFERENCES=true
+      continue
+    fi
+    SKILLS+=("$name")
+  done
+done
+# De-duplicate (paper and live override common skill names like approve-trade)
+SKILLS_DEDUP=()
+while IFS= read -r s; do
+  SKILLS_DEDUP+=("$s")
+done < <(printf '%s\n' "${SKILLS[@]}" | sort -u)
+SKILLS=("${SKILLS_DEDUP[@]}")
+
+# --- Emit YAML ---
+cat <<EOF
 apiVersion: agents.x-k8s.io/v1beta1
 kind: Sandbox
 metadata:
-  name: swingrb
-  namespace: swingrb
+  name: ${INSTANCE}
+  namespace: ${NAMESPACE}
   labels:
-    app: swingrb
-    app.kubernetes.io/name: swingrb
+    app: ${INSTANCE}
+    app.kubernetes.io/name: ${INSTANCE}
+    app.kubernetes.io/part-of: altoguarda
 spec:
   operatingMode: Running
   shutdownPolicy: Retain
   podTemplate:
     metadata:
       labels:
-        app: swingrb
+        app: ${INSTANCE}
     spec:
       serviceAccountName: openshell-sandbox
       securityContext:
@@ -57,7 +97,7 @@ spec:
               protocol: TCP
           env:
             - name: OPENSHELL_SANDBOX
-              value: swingrb
+              value: "${INSTANCE}"
             - name: OPENSHELL_ENDPOINT
               value: https://openshell.openshell.svc.cluster.local:8080
             - name: OPENSHELL_TLS_CA
@@ -85,19 +125,21 @@ spec:
             - name: OPENAI_API_KEY
               valueFrom:
                 secretKeyRef:
-                  name: swingrb-auth
+                  name: ${INSTANCE}-auth
                   key: llm-api-key
                   optional: true
             - name: OPENAI_BASE_URL
               value: https://generativelanguage.googleapis.com/v1beta/openai/
             - name: LLM_MODEL
               value: gemini-2.5-pro
+            - name: TRADING_MODE
+              value: "${INSTANCE##*-}"
             - name: HERMES_DASHBOARD_BASIC_AUTH_USERNAME
               value: admin
             - name: HERMES_DASHBOARD_BASIC_AUTH_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: swingrb-auth
+                  name: ${INSTANCE}-auth
                   key: dashboard-password
             - name: HERMES_DASHBOARD_HOST
               value: "0.0.0.0"
@@ -110,12 +152,24 @@ spec:
             - name: API_SERVER_PORT
               value: "8642"
             - name: API_SERVER_MODEL_NAME
-              value: swingrb
+              value: "${INSTANCE}"
             - name: API_SERVER_KEY
               valueFrom:
                 secretKeyRef:
-                  name: swingrb-auth
+                  name: ${INSTANCE}-auth
                   key: api-server-key
+            - name: ALTOGUARDA_API_URL
+              valueFrom:
+                secretKeyRef:
+                  name: ${INSTANCE}-auth
+                  key: altoguarda-api-url
+                  optional: true
+            - name: ALTOGUARDA_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: ${INSTANCE}-auth
+                  key: altoguarda-api-key
+                  optional: true
             - name: PATH
               value: /sandbox/.venv/bin:/usr/local/bin:/usr/bin:/bin
           resources:
@@ -135,11 +189,7 @@ spec:
             appArmorProfile:
               type: Unconfined
             capabilities:
-              add:
-                - SYS_ADMIN
-                - NET_ADMIN
-                - SYS_PTRACE
-                - SYSLOG
+              add: [SYS_ADMIN, NET_ADMIN, SYS_PTRACE, SYSLOG]
           volumeMounts:
             - name: openshell-supervisor-bin
               mountPath: /opt/openshell/bin
@@ -158,34 +208,25 @@ spec:
               mountPath: /mnt/soul
             - name: config
               mountPath: /mnt/config
-            - name: skill-assess-market-regime
-              mountPath: /mnt/skill-assess-market-regime
-            - name: skill-morning-briefing
-              mountPath: /mnt/skill-morning-briefing
-            - name: skill-scan-market
-              mountPath: /mnt/skill-scan-market
-            - name: skill-evaluate-setup
-              mountPath: /mnt/skill-evaluate-setup
-            - name: skill-draft-trade-plan
-              mountPath: /mnt/skill-draft-trade-plan
-            - name: skill-risk-sizing
-              mountPath: /mnt/skill-risk-sizing
-            - name: skill-approve-trade
-              mountPath: /mnt/skill-approve-trade
-            - name: skill-portfolio-risk-gate
-              mountPath: /mnt/skill-portfolio-risk-gate
-            - name: skill-manage-position
-              mountPath: /mnt/skill-manage-position
-            - name: skill-end-of-day-review
-              mountPath: /mnt/skill-end-of-day-review
-            - name: skill-emergency-procedures
-              mountPath: /mnt/skill-emergency-procedures
-            - name: skill-reconcile-broker
-              mountPath: /mnt/skill-reconcile-broker
-            - name: skill-watchlist-alerts
-              mountPath: /mnt/skill-watchlist-alerts
-            - name: skill-configure-strategy
-              mountPath: /mnt/skill-configure-strategy
+            - name: scripts
+              mountPath: /mnt/scripts
+EOF
+
+if [ "$HAS_REFERENCES" = true ]; then
+  cat <<EOF
+            - name: skill-references
+              mountPath: /mnt/skill-references
+EOF
+fi
+
+for skill in "${SKILLS[@]}"; do
+  cat <<EOF
+            - name: skill-${skill}
+              mountPath: /mnt/skill-${skill}
+EOF
+done
+
+cat <<EOF
       volumes:
         - name: openshell-supervisor-bin
           emptyDir: {}
@@ -194,59 +235,40 @@ spec:
             secretName: openshell-client-tls
         - name: openshell-policy
           configMap:
-            name: swingrb-openshell-policy
+            name: ${INSTANCE}-openshell-policy
         - name: startup
           configMap:
-            name: swingrb-startup
+            name: ${INSTANCE}-startup
             defaultMode: 0755
         - name: soul
           configMap:
-            name: swingrb-soul
+            name: ${INSTANCE}-soul
         - name: config
           configMap:
-            name: swingrb-config
-        - name: skill-assess-market-regime
+            name: ${INSTANCE}-config
+        - name: scripts
           configMap:
-            name: skill-assess-market-regime
-        - name: skill-morning-briefing
+            name: ${INSTANCE}-scripts
+            defaultMode: 0755
+EOF
+
+if [ "$HAS_REFERENCES" = true ]; then
+  cat <<EOF
+        - name: skill-references
           configMap:
-            name: skill-morning-briefing
-        - name: skill-scan-market
+            name: skill-references
+EOF
+fi
+
+for skill in "${SKILLS[@]}"; do
+  cat <<EOF
+        - name: skill-${skill}
           configMap:
-            name: skill-scan-market
-        - name: skill-evaluate-setup
-          configMap:
-            name: skill-evaluate-setup
-        - name: skill-draft-trade-plan
-          configMap:
-            name: skill-draft-trade-plan
-        - name: skill-risk-sizing
-          configMap:
-            name: skill-risk-sizing
-        - name: skill-approve-trade
-          configMap:
-            name: skill-approve-trade
-        - name: skill-portfolio-risk-gate
-          configMap:
-            name: skill-portfolio-risk-gate
-        - name: skill-manage-position
-          configMap:
-            name: skill-manage-position
-        - name: skill-end-of-day-review
-          configMap:
-            name: skill-end-of-day-review
-        - name: skill-emergency-procedures
-          configMap:
-            name: skill-emergency-procedures
-        - name: skill-reconcile-broker
-          configMap:
-            name: skill-reconcile-broker
-        - name: skill-watchlist-alerts
-          configMap:
-            name: skill-watchlist-alerts
-        - name: skill-configure-strategy
-          configMap:
-            name: skill-configure-strategy
+            name: skill-${skill}
+EOF
+done
+
+cat <<EOF
   volumeClaimTemplates:
     - metadata:
         name: workspace
@@ -255,3 +277,4 @@ spec:
         resources:
           requests:
             storage: 5Gi
+EOF

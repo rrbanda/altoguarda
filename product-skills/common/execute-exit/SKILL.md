@@ -59,13 +59,13 @@ requires cancelling the old stop and submitting a new one.
 
 ### 2a. Position confirmation
 
-Call `get_positions` (broker adapter):
+Review positions (from context or `/api/portfolio/positions`):
 - Confirm the position exists with expected quantity.
 - Note the current market value and unrealized P&L.
 
 ### 2b. Current price check
 
-Call `get_stock_latest_quote` (broker adapter):
+Get the current quote (from context or momentum-mcp):
 - Note the current bid/ask spread.
 - For limit exits: set limit at or slightly below the bid for a
   reasonable fill. Do NOT set limit at the ask for sells.
@@ -74,7 +74,7 @@ Call `get_stock_latest_quote` (broker adapter):
 
 ### 2c. Market session check
 
-Call `get_clock` (broker adapter):
+Check market status (via system health or Finviz MCP):
 - Standard sells work in regular hours.
 - Extended hours sells: possible via the broker with `extended_hours: true`
   but only for LIMIT orders (not market or stop).
@@ -100,7 +100,7 @@ avoid conflicts. ORDER MATTERS — and the procedure differs by broker.
    Alpaca automatically cancels all linked child legs (stop + target).
 2. Confirm cancellation by querying `getOrder(orderId)` — status should
    be `canceled`.
-3. Submit the exit sell via `submitOrder()`.
+3. Present the exit plan for the human to execute through the dashboard.
 4. Verify the sell fills and no orphan orders remain.
 
 **Note:** Alpaca brackets link parent and children. Cancelling the

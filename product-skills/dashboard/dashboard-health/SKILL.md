@@ -4,7 +4,7 @@ description: >
   System health and data quality monitoring dashboard. Shows broker
   connection status, MCP server health, data freshness indicators,
   cron job status, reconciliation results, and operational alerts.
-  The single-pane-of-glass for knowing whether SwingRB is
+  The single-pane-of-glass for knowing whether Altoguarda is
   operating correctly before trusting its outputs for trading
   decisions.
 version: 0.1.0

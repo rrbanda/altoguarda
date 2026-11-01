@@ -36,7 +36,7 @@ If reconciliation returns CLEAN or MISMATCH_MINOR, proceed.
 
 ## Section 2 — Position Review
 
-For each open position, collect via broker adapter:
+For each open position, collect via the web app API:
 
 ### 2a. Price and P&L snapshot
 

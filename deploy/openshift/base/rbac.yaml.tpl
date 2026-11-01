@@ -1,9 +1,9 @@
 ---
-# Allow the swingrb namespace to pull images from the hermes-agent namespace
+# Allow __NAMESPACE__ to pull images from the hermes-agent namespace
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: swingrb-image-puller
+  name: __NAMESPACE__-image-puller
   namespace: hermes-agent
 roleRef:
   apiGroup: rbac.authorization.k8s.io
@@ -12,17 +12,16 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: default
-    namespace: swingrb
+    namespace: __NAMESPACE__
   - kind: ServiceAccount
     name: openshell-sandbox
-    namespace: swingrb
+    namespace: __NAMESPACE__
 ---
-# Allow the openshell-sandbox SA to use the privileged SCC
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: system:openshift:scc:privileged
-  namespace: swingrb
+  namespace: __NAMESPACE__
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
@@ -30,4 +29,4 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: openshell-sandbox
-    namespace: swingrb
+    namespace: __NAMESPACE__

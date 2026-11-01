@@ -157,7 +157,7 @@ conditions have moved too far from the approval-time snapshot.
 
 ### Drift invalidation procedure:
 
-1. Fetch current quote via `get_stock_latest_quote` (broker adapter).
+1. Fetch current quote via `get_stock_latest_quote` (momentum-mcp).
 2. Compare to approval payload values.
 3. If ANY drift check fails:
    - Mark the approval as VOID with reason code.

@@ -34,7 +34,7 @@ export type BracketRole = "ENTRY" | "STOP_LOSS" | "TAKE_PROFIT";
 
 export type PositionStatus = "OPEN" | "CLOSED" | "PARTIAL";
 
-export type ManagedBy = "swingrb" | "user";
+export type ManagedBy = "altoguarda" | "user";
 
 export type ProposalStatus =
   | "PENDING"

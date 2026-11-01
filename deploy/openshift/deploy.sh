@@ -1,71 +1,120 @@
 #!/usr/bin/env bash
-# Deploy SwingRB Hermes agent to OpenShift.
+# Deploy Altoguarda Hermes agent instances to OpenShift.
+#
+# Creates two isolated namespaces:
+#   altoguarda-paper — Paper trading (common + paper + dashboard skills)
+#   altoguarda-live  — Live trading  (common + live  + dashboard skills)
 #
 # Prerequisites:
 #   - oc login to the cluster as cluster-admin
-#   - The hermes-agent namespace must exist with hermes-runtime:v2026.9.24
-#   - Edit 02-secret.yaml with real credentials before running
+#   - hermes-agent namespace with hermes-runtime:v2026.9.24 image
+#   - Edit paper/secret.yaml and live/secret.yaml with real credentials
 #
 # Usage:
 #   cd deploy/openshift
-#   ./deploy.sh
+#   ./deploy.sh           # deploy both
+#   ./deploy.sh paper     # deploy paper only
+#   ./deploy.sh live      # deploy live only
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-NAMESPACE="swingrb"
+BASE="${SCRIPT_DIR}/base"
+TARGET="${1:-both}"
 
-echo "=== SwingRB OpenShift Deployment ==="
+render_template() {
+  local tpl="$1" namespace="$2" instance="$3"
+  sed -e "s/__NAMESPACE__/${namespace}/g" -e "s/__INSTANCE__/${instance}/g" "$tpl"
+}
 
-# Step 1: Namespace
-echo "[1/7] Creating namespace..."
-oc apply -f "${SCRIPT_DIR}/00-namespace.yaml"
+deploy_instance() {
+  local mode="$1"         # paper | live
+  local namespace="altoguarda-${mode}"
+  local instance="altoguarda-${mode}"
+  local instance_dir="${SCRIPT_DIR}/${mode}"
 
-# Step 2: RBAC (cross-namespace image pull + privileged SCC)
-echo "[2/7] Applying RBAC..."
-oc apply -f "${SCRIPT_DIR}/01-rbac.yaml"
+  echo ""
+  echo "=============================="
+  echo "  Deploying: ${instance}"
+  echo "  Namespace: ${namespace}"
+  echo "  Mode:      ${mode}"
+  echo "=============================="
 
-# Step 3: Secret (must be edited with real values first)
-echo "[3/7] Applying secret..."
-if grep -q 'REPLACE_WITH' "${SCRIPT_DIR}/02-secret.yaml"; then
-  echo "ERROR: Edit 02-secret.yaml and replace placeholder values before deploying." >&2
-  echo "  Copy the API key from the hermes-agent namespace:" >&2
-  echo "    oc get secret hermes-agent-auth -n hermes-agent -o jsonpath='{.data.llm-api-key}' | base64 -d" >&2
-  exit 1
-fi
-oc apply -f "${SCRIPT_DIR}/02-secret.yaml"
+  # Check secret placeholders
+  if grep -q 'REPLACE_WITH' "${instance_dir}/secret.yaml"; then
+    echo "ERROR: Edit ${mode}/secret.yaml and replace placeholder values." >&2
+    echo "  Copy the API key:" >&2
+    echo "    oc get secret hermes-agent-auth -n hermes-agent -o jsonpath='{.data.llm-api-key}' | base64 -d" >&2
+    return 1
+  fi
 
-# Step 4: ConfigMaps (config, soul, startup, openshell policy)
-echo "[4/7] Applying ConfigMaps..."
-oc apply -f "${SCRIPT_DIR}/03-config.yaml"
-oc apply -f "${SCRIPT_DIR}/04-soul.yaml"
-oc apply -f "${SCRIPT_DIR}/05-startup.yaml"
-oc apply -f "${SCRIPT_DIR}/07-openshell-policy.yaml"
+  echo "[1/7] Namespace..."
+  render_template "${BASE}/namespace.yaml.tpl" "$namespace" "$instance" | oc apply -f -
 
-# Step 5: Skill ConfigMaps (generated from product-skills/)
-echo "[5/7] Generating and applying skill ConfigMaps..."
-bash "${SCRIPT_DIR}/06-skills-configmaps.sh" "${NAMESPACE}" | oc apply -f -
+  echo "[2/7] RBAC..."
+  render_template "${BASE}/rbac.yaml.tpl" "$namespace" "$instance" | oc apply -f -
 
-# Step 6: Service + Routes
-echo "[6/7] Applying Service and Routes..."
-oc apply -f "${SCRIPT_DIR}/08-service.yaml"
-oc apply -f "${SCRIPT_DIR}/09-routes.yaml"
+  echo "[3/7] Secret..."
+  oc apply -f "${instance_dir}/secret.yaml"
 
-# Step 7: Sandbox CRD (creates the pod)
-echo "[7/7] Applying Sandbox..."
-oc apply -f "${SCRIPT_DIR}/10-sandbox.yaml"
+  echo "[4/7] ConfigMaps (config, soul, startup, policy)..."
+  oc apply -f "${instance_dir}/config.yaml"
+  oc apply -f "${instance_dir}/soul.yaml"
+  render_template "${BASE}/startup.yaml.tpl" "$namespace" "$instance" | oc apply -f -
+  oc apply -f "${instance_dir}/openshell-policy.yaml"
+
+  echo "[5/8] Cron Scripts ConfigMap..."
+  oc create configmap "${instance}-scripts" \
+    --from-file="${BASE}/scripts/" \
+    --namespace="$namespace" \
+    --dry-run=client -o yaml | oc apply -f -
+
+  echo "[6/8] Skill ConfigMaps..."
+  local categories
+  case "$mode" in
+    paper) categories=(common paper dashboard) ;;
+    live)  categories=(common live dashboard)  ;;
+  esac
+  bash "${BASE}/skills-configmaps.sh" "$namespace" "${categories[@]}" | oc apply -f -
+
+  echo "[7/8] Service + Routes..."
+  render_template "${BASE}/service.yaml.tpl" "$namespace" "$instance" | oc apply -f -
+  render_template "${BASE}/routes.yaml.tpl" "$namespace" "$instance" | oc apply -f -
+
+  echo "[8/8] Sandbox..."
+  bash "${BASE}/sandbox.yaml.tpl.sh" "$namespace" "$instance" "${categories[@]}" | oc apply -f -
+
+  echo ""
+  echo "Waiting for pod..."
+  oc wait --for=condition=Ready sandbox/"${instance}" -n "$namespace" --timeout=120s 2>/dev/null || true
+
+  echo ""
+  echo "Pod status:"
+  oc get pods -n "$namespace"
+
+  local dashboard_host api_host
+  dashboard_host=$(oc get route "$instance" -n "$namespace" -o jsonpath='{.spec.host}' 2>/dev/null || echo "pending")
+  api_host=$(oc get route "${instance}-api" -n "$namespace" -o jsonpath='{.spec.host}' 2>/dev/null || echo "pending")
+  echo ""
+  echo "${instance} Dashboard: https://${dashboard_host}"
+  echo "${instance} API:       https://${api_host}"
+}
+
+case "$TARGET" in
+  paper)
+    deploy_instance paper
+    ;;
+  live)
+    deploy_instance live
+    ;;
+  both|"")
+    deploy_instance paper
+    deploy_instance live
+    ;;
+  *)
+    echo "Usage: $0 [paper|live|both]" >&2
+    exit 1
+    ;;
+esac
 
 echo ""
 echo "=== Deployment complete ==="
-echo ""
-echo "Waiting for pod to start..."
-oc wait --for=condition=Ready sandbox/swingrb -n "${NAMESPACE}" --timeout=120s 2>/dev/null || true
-
-echo ""
-echo "Pod status:"
-oc get pods -n "${NAMESPACE}"
-
-echo ""
-DASHBOARD_HOST=$(oc get route swingrb -n "${NAMESPACE}" -o jsonpath='{.spec.host}' 2>/dev/null || echo "pending")
-API_HOST=$(oc get route swingrb-api -n "${NAMESPACE}" -o jsonpath='{.spec.host}' 2>/dev/null || echo "pending")
-echo "Dashboard: https://${DASHBOARD_HOST}"
-echo "API:       https://${API_HOST}"

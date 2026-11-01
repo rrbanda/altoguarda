@@ -12,7 +12,7 @@ export default function ChatPage() {
         <div className="flex items-center gap-2">
           <Bot className="h-4 w-4 text-accent" />
           <span className="text-sm font-medium text-foreground">
-            SwingRB Agent
+            Altoguarda Agent
           </span>
         </div>
         <ModeBadge className="ml-auto" />

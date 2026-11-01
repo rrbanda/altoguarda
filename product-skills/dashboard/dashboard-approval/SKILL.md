@@ -4,7 +4,7 @@ description: >
   Trade approval interface with cryptographic hash verification, risk
   summary, order preview, and expiring approval flow. Implements the
   human-in-the-loop gate for LIVE mode and optional PAPER supervision.
-  The most safety-critical UI surface in SwingRB — every pixel must
+  The most safety-critical UI surface in Altoguarda — every pixel must
   faithfully represent the order that will be submitted.
 version: 0.1.0
 license: Apache-2.0

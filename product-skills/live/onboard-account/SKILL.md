@@ -70,11 +70,11 @@ ED25519_PUBLIC_KEY=<base64-encoded-key>    # For approval signing
 
 ## Step 4 — Smoke Test (read-only)
 
-Call the broker adapter **read-only** methods to verify connectivity:
+Call the web app **read-only** endpoints to verify connectivity:
 
-1. `getAccount()` → verify account type matches, returns `LIVE` mode
-2. `getPositions()` → returns live positions (may be empty)
-3. `getOpenOrders()` → returns live orders (may be empty)
+1. Account (`/api/portfolio/account`) → verify account type matches, returns `LIVE` mode
+2. Positions (`/api/portfolio/positions`) → returns live positions (may be empty)
+3. Orders (`/api/orders?status=open`) → returns live orders (may be empty)
 
 **DO NOT submit any orders during onboarding smoke test.**
 

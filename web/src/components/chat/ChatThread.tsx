@@ -159,7 +159,7 @@ function EmptyState() {
         <span className="text-2xl">📡</span>
       </div>
       <h1 className="text-2xl font-bold tracking-tight text-foreground">
-        SwingRB Agent
+        Altoguarda Agent
       </h1>
       <p className="mt-3 max-w-md text-sm leading-relaxed text-muted-foreground">
         Your swing trading assistant. Ask about your portfolio, scan for setups,

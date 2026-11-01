@@ -18,7 +18,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "SwingRB",
+  title: "Altoguarda",
   description:
     "AI-assisted swing trading system with human approval for every trade",
 };

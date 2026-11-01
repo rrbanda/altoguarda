@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getSession } from "@/lib/api/auth-guard";
 import { destroySession } from "@/lib/auth";
 
-const SESSION_COOKIE = "swingrb_session";
+const SESSION_COOKIE = "altoguarda_session";
 
 export async function POST() {
   try {

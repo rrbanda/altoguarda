@@ -302,20 +302,20 @@ how states are stored, transitioned, and queried.
   simultaneously — race condition)
 - State machine visualization and debugging tools
 
-### GAP-A3: No SwingRB-owned vs user-owned position tracking
+### GAP-A3: No Altoguarda-owned vs user-owned position tracking
 
 **Problem:** The user has an EXISTING IBKR/Schwab account. They may already
-have positions. SwingRB must distinguish positions IT opened from
+have positions. Altoguarda must distinguish positions IT opened from
 positions the user opened manually.
 
 **What's missing:**
-- Tagging mechanism: SwingRB positions are tagged with plan ID / cOID
+- Tagging mechanism: Altoguarda positions are tagged with plan ID / cOID
 - Reconciliation: how to tell "this is ours" vs "this is the user's"
-- What happens if the user manually closes an SwingRB position
+- What happens if the user manually closes an Altoguarda position
   (should trigger position reconciliation, not an alarm)
 - What happens if the user manually opens a position in the same symbol
-  SwingRB is watching (concentration conflict)
-- Portfolio heat calculation must only include SwingRB positions
+  Altoguarda is watching (concentration conflict)
+- Portfolio heat calculation must only include Altoguarda positions
 
 ### GAP-A4: No database schema
 

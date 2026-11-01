@@ -18,7 +18,7 @@ const SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
  * Verify the login passphrase against the stored bcrypt hash.
  */
 /**
- * Default dev-mode hash for passphrase "swingrb" (bcrypt cost 12).
+ * Default dev-mode hash for passphrase "altoguarda" (bcrypt cost 12).
  * In production, always set AUTH_PASSPHRASE_HASH via env.
  */
 const DEV_PASSPHRASE_HASH =

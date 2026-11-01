@@ -28,7 +28,7 @@ function StopIcon({ method }: { method: string }) {
 
 export function PositionsPanel({ positions }: PositionsPanelProps) {
   const openPositions = positions.filter(
-    (p) => p.status === "OPEN" && p.managedBy === "swingrb"
+    (p) => p.status === "OPEN" && p.managedBy === "altoguarda"
   );
 
   if (openPositions.length === 0) {

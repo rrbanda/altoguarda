@@ -1,14 +1,14 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: swingrb-dashboard
-  namespace: swingrb
+  name: __INSTANCE__-dashboard
+  namespace: __NAMESPACE__
   labels:
-    app: swingrb
+    app: __INSTANCE__
 spec:
   type: ClusterIP
   selector:
-    app: swingrb
+    app: __INSTANCE__
   ports:
     - name: dashboard
       port: 9119

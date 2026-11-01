@@ -8,7 +8,7 @@ description: >
   Follows the portal project architecture: server-side WebSocket relay,
   browser-side SSE consumption, and AssistantRuntimeProvider-based
   rendering. This is the primary interface for interacting with the
-  SwingRB agent.
+  Altoguarda agent.
 version: 0.1.0
 license: Apache-2.0
 metadata:
@@ -83,7 +83,7 @@ Events received from Hermes WebSocket and translated:
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│  [PAPER]  SwingRB Agent                    [New Chat]    │
+│  [PAPER]  Altoguarda Agent                    [New Chat]    │
 ├──────────┬──────────────────────────────────────────────────┤
 │          │                                                  │
 │ SESSIONS │  THREAD                                          │
@@ -156,7 +156,7 @@ Create a Hermes-compatible runtime that:
 - Edit capability (re-send with modification)
 
 #### AssistantMessage
-- Agent avatar (SwingRB branded)
+- Agent avatar (Altoguarda branded)
 - Streaming text with cursor animation
 - Embedded tool call cards (inline with text)
 - Reasoning/thinking blocks (collapsible)

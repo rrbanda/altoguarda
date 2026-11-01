@@ -191,7 +191,7 @@ LSE has two trading systems:
 - Continuous order-driven market (like NYSE/NASDAQ)
 - FTSE 100, FTSE 250, FTSE Small Cap constituents, liquid AIM stocks
 - Supports limit, market, stop, iceberg orders
-- This is where SwingRB should trade
+- This is where Altoguarda should trade
 
 **SETSqx (SETS quotes and crosses)**
 - Periodic auctions only (08:00, 09:00, 11:00, 14:00, 16:35 GMT)

@@ -14,7 +14,7 @@
 import type { ChatModelAdapter, ChatModelRunOptions, ChatModelRunResult } from "@assistant-ui/react";
 
 const SIMULATED_RESPONSES: Record<string, string> = {
-  default: `I'm the SwingRB agent. I can help you with:
+  default: `I'm the Altoguarda agent. I can help you with:
 
 • **Portfolio status** — check your positions, P&L, and risk levels
 • **Market scanning** — find VCP and pullback setups

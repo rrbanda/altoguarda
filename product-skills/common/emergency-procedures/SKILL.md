@@ -43,7 +43,7 @@ This cancels all open entry orders (buy orders). It does NOT cancel
 protective exit orders (stop-losses, take-profits) on existing positions.
 
 ### Steps:
-1. Call `cancel_all_orders` (broker adapter) — this cancels ALL open orders.
+1. Activate the kill switch via the dashboard — this cancels ALL open orders.
    **WARNING**: This also cancels stop-loss and take-profit orders.
 2. Immediately call `get_positions` to see all open positions.
 3. For EVERY open position, submit a new standalone stop-loss order:

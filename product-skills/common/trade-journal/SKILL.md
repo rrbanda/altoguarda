@@ -4,7 +4,7 @@ description: >
   Record, review, and learn from every trade. Maintains a structured journal
   of entry thesis, execution, outcome, and lessons. Supports post-trade
   review, pattern recognition across trades, and strategy refinement.
-  Uses broker adapter for fill data and momentum-mcp for chart snapshots.
+  Uses trading state for fill data and momentum-mcp for chart snapshots.
   Persistent across sessions via Hermes memory.
 version: 0.1.0
 license: Apache-2.0

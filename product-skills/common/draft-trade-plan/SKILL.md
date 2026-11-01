@@ -292,10 +292,10 @@ trade_plan:
     modifications: Any change to stop, target, or size requires re-approval
 
   data_sources:
-    price_data: broker adapter, observed at [timestamp]
+    price_data: trading system, observed at [timestamp]
     technicals: momentum-mcp analyze_technicals
     catalyst_check: momentum-mcp + Equibles
-    account_data: broker adapter get_account
+    account_data: from /api/portfolio/account
 ```
 
 ## What This Skill Does NOT Do

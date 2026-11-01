@@ -34,7 +34,7 @@ A company increases its share count and decreases its price proportionally.
 Portfolio value unchanged: $10,000 → $10,000.
 
 #### Detection:
-- Check `get_positions` via broker adapter — The broker auto-adjusts positions
+- Check `get_positions` via the web app API — The broker auto-adjusts positions
   for splits. Your share count and cost basis will change overnight.
 - Monitor financial news and corporate action calendars via momentum-mcp
   or Equibles.

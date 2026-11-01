@@ -11,7 +11,7 @@ import { db } from "@/lib/db";
 import { sessions } from "@/db/schema";
 import { eq, gt } from "drizzle-orm";
 
-const SESSION_COOKIE = "swingrb_session";
+const SESSION_COOKIE = "altoguarda_session";
 
 export interface AuthSession {
   sessionId: string;

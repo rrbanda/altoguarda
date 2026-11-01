@@ -44,7 +44,7 @@ export default function LoginPage() {
             RB
           </div>
           <h1 className="mt-5 text-3xl font-bold tracking-tight gradient-text">
-            SwingRB
+            Altoguarda
           </h1>
           <p className="mt-2 text-sm text-muted-foreground">
             Enter your passphrase to continue

@@ -1,29 +1,29 @@
-# SwingRB — local development services
+# Altoguarda — local development services
 # Usage: podman compose up -d
 # Prereq: podman machine init && podman machine start
 
 services:
   postgres:
     image: docker.io/library/postgres:16-alpine
-    container_name: swingrb-postgres
+    container_name: altoguarda-postgres
     restart: unless-stopped
     ports:
       - "5432:5432"
     environment:
-      POSTGRES_USER: swingrb
-      POSTGRES_PASSWORD: swingrb_dev
-      POSTGRES_DB: swingrb
+      POSTGRES_USER: altoguarda
+      POSTGRES_PASSWORD: altoguarda_dev
+      POSTGRES_DB: altoguarda
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U swingrb"]
+      test: ["CMD-SHELL", "pg_isready -U altoguarda"]
       interval: 5s
       timeout: 3s
       retries: 5
 
   redis:
     image: docker.io/library/redis:7-alpine
-    container_name: swingrb-redis
+    container_name: altoguarda-redis
     restart: unless-stopped
     ports:
       - "6379:6379"

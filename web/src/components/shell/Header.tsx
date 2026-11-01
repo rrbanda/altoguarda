@@ -35,7 +35,7 @@ export function Header({ systemHealth, unreadAlerts }: HeaderProps) {
             RB
           </div>
           <span className="text-lg font-bold tracking-tight hidden sm:inline gradient-text">
-            SwingRB
+            Altoguarda
           </span>
         </Link>
         <div className="h-4 w-px bg-border" />

@@ -4,7 +4,7 @@ description: >
   Calculate position size, stop placement, and portfolio-level risk for a
   swing trade. Uses the fixed-fractional risk model (risk a fixed percentage
   of equity per trade). Enforces concentration limits, portfolio heat caps,
-  and correlation awareness. Requires account data from broker adapter.
+  and correlation awareness. Requires account and portfolio data.
 version: 0.1.0
 license: Apache-2.0
 metadata:
@@ -50,10 +50,10 @@ dollar risk is always the same regardless of how tight or wide the stop is.
 
 ## Step 1 — Get Current Account State
 
-Call broker adapter tools:
-- `getAccount()` — current equity, buying power, cash
-- `getPositions()` — all open positions with current market value
-- `getOpenOrders()` — any pending/open orders
+Gather portfolio data (from context or web app API):
+- Account (`/api/portfolio/account`) — current equity, buying power, cash
+- Positions (`/api/portfolio/positions`) — all open positions with current market value
+- Orders (`/api/orders?status=open`) — any pending/open orders
 
 ### Required account values
 
@@ -280,12 +280,12 @@ If any answer is "uncomfortable," reduce size further.
 ## Step 7 — Position Ownership Tagging
 
 **The user has an existing brokerage account with their own positions.
-SwingRB must distinguish positions IT manages from user-managed positions.**
+Altoguarda must distinguish positions IT manages from user-managed positions.**
 
 ### Tagging mechanism
 
-Every SwingRB-created order uses a tagged `cOID` (IBKR) or is logged
-with a plan ID (Schwab) that identifies it as SwingRB-managed.
+Every Altoguarda-created order uses a tagged `cOID` (IBKR) or is logged
+with a plan ID (Schwab) that identifies it as Altoguarda-managed.
 
 ```
 cOID format: ar-<plan_id>-<timestamp>
@@ -293,15 +293,15 @@ cOID format: ar-<plan_id>-<timestamp>
 
 ### What this means for sizing
 
-- `getPositions()` returns ALL positions (user's + SwingRB's).
-- Filter to SwingRB-managed positions only when calculating:
+- The positions API returns ALL positions (user's + Altoguarda's).
+- Filter to Altoguarda-managed positions only when calculating:
   - Portfolio heat
   - Correlation exposure
   - Sector concentration
   - Position count vs `MAX_POSITIONS_*` limits
 - Use the FULL account equity (including user positions) for buying power
   and risk percentage calculations — the user's capital IS the capital.
-- If user manually holds AAPL and SwingRB wants to buy AAPL,
+- If user manually holds AAPL and Altoguarda wants to buy AAPL,
   treat it as a CONFLICT and flag for human review.
 
 ## Output Format

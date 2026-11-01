@@ -45,16 +45,16 @@ All thresholds reference CONFIG.md variables.
 
 | Data type | Source | Freshness threshold | Used by |
 |-----------|--------|-------------------|---------|
-| Latest quote (bid/ask) | broker adapter `get_stock_latest_quote` | `DATA_QUOTE_MAX_AGE_SEC` (60 sec during market hours) | execute-entry, manage-position |
-| Order status | broker adapter `get_order_by_id` | `DATA_ORDER_STATUS_MAX_AGE_SEC` (30 sec) | execute-entry, reconcile-broker |
-| Account balance | broker adapter `get_account` | `DATA_ACCOUNT_MAX_AGE_SEC` (120 sec) | risk-sizing, execute-entry |
-| Market clock | broker adapter `get_clock` | `DATA_CLOCK_MAX_AGE_SEC` (300 sec) | morning-briefing, execute-entry |
+| Latest quote (bid/ask) | `get_stock_latest_quote` (momentum-mcp) | `DATA_QUOTE_MAX_AGE_SEC` (60 sec during market hours) | execute-entry, manage-position |
+| Order status | order status API (`/api/orders/{id}`) | `DATA_ORDER_STATUS_MAX_AGE_SEC` (30 sec) | execute-entry, reconcile-broker |
+| Account balance | account API (`/api/portfolio/account`) | `DATA_ACCOUNT_MAX_AGE_SEC` (120 sec) | risk-sizing, execute-entry |
+| Market clock | market status API (`/api/health/broker`) | `DATA_CLOCK_MAX_AGE_SEC` (300 sec) | morning-briefing, execute-entry |
 
 ### Near-real-time data (bars, technicals)
 
 | Data type | Source | Freshness threshold | Used by |
 |-----------|--------|-------------------|---------|
-| Daily bars (OHLCV) | broker adapter `get_stock_bars` | `DATA_BARS_MAX_AGE_MIN` (15 min during market hours) | evaluate-setup, scan-market |
+| Daily bars (OHLCV) | `get_stock_bars` (momentum-mcp) | `DATA_BARS_MAX_AGE_MIN` (15 min during market hours) | evaluate-setup, scan-market |
 | Technical indicators | momentum-mcp `analyze_technicals` | `DATA_TECHNICALS_MAX_AGE_MIN` (30 min) | evaluate-setup, assess-market-regime |
 | Market breadth | momentum-mcp `scan_market_breadth` | `DATA_BREADTH_MAX_AGE_MIN` (60 min) | assess-market-regime |
 
@@ -86,7 +86,7 @@ For each required MCP server, make a lightweight call:
 
 | MCP Server | Health check call | Expected result |
 |------------|------------------|-----------------|
-| broker adapter | `get_clock` | Returns timestamp and market status |
+| Trading system | `/api/health/broker` | Returns timestamp and market status |
 | momentum-mcp | `get_momentum_pulse` or `analyze_technicals` for SPY | Returns indicator data |
 | Equibles MCP | Basic fundamentals query | Returns data |
 | Finviz MCP | Basic screener query | Returns data |
@@ -105,7 +105,7 @@ For each required MCP server, make a lightweight call:
 
 | Server | Criticality | If unavailable |
 |--------|------------|----------------|
-| broker adapter | CRITICAL | NO trading possible. Cannot check account, positions, or submit orders. |
+| Trading system | CRITICAL | NO trading possible. Cannot check account, positions, or submit orders. |
 | momentum-mcp | IMPORTANT | Scans and technicals degraded. Can still trade based via the broker data and existing plans. |
 | Equibles MCP | OPTIONAL | Catalyst analysis degraded. Can still trade without deep fundamentals. |
 | Finviz MCP | OPTIONAL | Screening alternative lost. Other scanners still work. |
@@ -245,7 +245,7 @@ If any critical sources are UNAVAILABLE, the briefing warns prominently.
 
 | Scenario | Fallback |
 |----------|----------|
-| broker adapter down | NO trading. All operations blocked. Alert human. |
+| Trading system down | NO trading. All operations blocked. Alert human. |
 | momentum-mcp down | Use broker-only data (quotes, bars). No scans or technicals. Existing positions managed with price-only monitoring. |
 | Equibles down | Skip fundamental analysis. Note in briefing. |
 | Finviz down | Skip Finviz-specific screens. Other scanners still work. |

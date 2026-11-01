@@ -1,4 +1,4 @@
-# SwingRB Trading Configuration
+# Altoguarda Trading Configuration
 
 All tunable parameters in one place. Skills reference this file by variable
 name instead of hardcoding values. Update this file to change behavior
@@ -637,7 +637,7 @@ uniform interface. The adapter maps these to broker-native API calls.
 
 | Variable | Value | Notes |
 |----------|-------|-------|
-| `WATCHDOG_HEARTBEAT_INTERVAL_SEC` | 30 | SwingRB → watchdog heartbeat |
+| `WATCHDOG_HEARTBEAT_INTERVAL_SEC` | 30 | Altoguarda → watchdog heartbeat |
 | `WATCHDOG_MISSED_BEATS_ALERT` | 3 | Alert after N missed heartbeats (90s) |
 | `WATCHDOG_STOP_CHECK_INTERVAL_SEC` | 300 | Verify all positions have stops (5 min) |
 | `WATCHDOG_DRAWDOWN_CHECK_INTERVAL_SEC` | 60 | Check portfolio drawdown |

@@ -4,9 +4,9 @@ description: >
   Submit an approved trade plan to the broker as a bracket order, confirm the
   fill, verify protective exit orders are active, and handle partial fills.
   This is the bridge between draft-trade-plan (proposal) and manage-position
-  (monitoring). Requires prior human approval. Uses the broker adapter MCP
+  (monitoring). Requires prior human approval. Uses the trading system
   for all broker interactions. Never submits without a valid, non-expired
-  approval. Supports IBKR and Schwab via broker adapter interface.
+  approval. Supports IBKR and Schwab via the web app API interface.
 version: 0.2.0
 license: Apache-2.0
 metadata:
@@ -42,11 +42,11 @@ If ANY prerequisite fails, DO NOT SUBMIT. Return the failing condition.
 
 ## Step 1 — Pre-Submission Validation
 
-Before touching the broker, run these final checks via the broker adapter:
+Before any order activity, run these final checks via the trading system:
 
 ### 1a. Account readiness
 
-Call `getAccount()` (broker adapter):
+Check account data (from context or `/api/portfolio/account`):
 - Account status must be active and trading-enabled.
 - Buying power must be >= the planned `position_value`.
 - **IBKR**: Check `accountReady` flag. Note `dayTradesRemaining` for PDT.
@@ -56,7 +56,7 @@ If any check fails, ABORT and return the reason. Do NOT submit.
 
 ### 1b. Price drift check
 
-Call `getQuote()` (broker adapter) for the planned symbol:
+Get the current quote (from context or `/api/quotes/{symbol}`) for the planned symbol:
 - Compare current bid/ask midpoint to the planned `entry_price`.
 - If the current price has drifted more than `DQ_ENTRY_DRIFT_MAX_PCT`
   (see CONFIG.md, default 2%) from the planned entry, the plan is STALE.
@@ -68,20 +68,20 @@ For BUY STOP orders: the current price should be BELOW the stop trigger.
 
 ### 1c. Position conflict check
 
-Call `getPositions()` (broker adapter):
-- Verify no existing SwingRB-managed position in the same symbol.
+Check open positions (from context or `/api/portfolio/positions`):
+- Verify no existing Altoguarda-managed position in the same symbol.
 - Count sector exposure to confirm concentration limits.
-- Note: user may have non-SwingRB positions — filter by tracking.
+- Note: user may have non-Altoguarda positions — filter by tracking.
 
-Call `getOpenOrders()` (broker adapter):
-- Verify no pending SwingRB order for the same symbol.
+Check open orders (from context or `/api/orders?status=open`):
+- Verify no pending Altoguarda order for the same symbol.
 
 ### 1d. Market session check
 
 - Regular trading hours: 9:30 AM – 4:00 PM ET.
 - If market is closed but opens within the entry window, the order can be
   queued with appropriate time-in-force.
-- **IBKR**: Bracket orders support `outsideRTH: true` but SwingRB
+- **IBKR**: Bracket orders support `outsideRTH: true` but Altoguarda
   restricts entries to regular hours by default.
 - **Schwab**: Use `session: NORMAL` only.
 
@@ -93,7 +93,7 @@ adding this trade, ABORT.
 
 ## Step 2 — Construct and Submit the Bracket Order
 
-Use the broker adapter's `submitBracket()` method with the broker-appropriate format:
+The execution gateway submits bracket orders with the broker-appropriate format:
 
 ### Alpaca bracket format (V1 paper default):
 ```json

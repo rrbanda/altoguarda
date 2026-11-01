@@ -43,12 +43,12 @@ wins.**
 
 ## Step 1 — Fetch Broker Authoritative State
 
-Call these broker adapter tools to get the broker's view of reality:
+Gather broker state (from context in cron mode, or via web app API):
 
-1. `getAccount()` — equity, buying power, cash, account status
-2. `getPositions()` — all current holdings with quantity, avg cost, market value
-3. `getOpenOrders()` with `status=open` — all active orders (entries, stops, targets)
-4. `getOpenOrders()` with `status=closed&after=<last_reconciliation_time>` — recent
+1. Account data (`/api/portfolio/account`) — equity, buying power, cash, account status
+2. Positions (`/api/portfolio/positions`) — all current holdings with quantity, avg cost, market value
+3. Open orders (`/api/orders?status=open`) — all active orders (entries, stops, targets)
+4. Recent closed orders (`/api/orders?status=closed`) — recent
    fills, cancellations, rejections since last check
 
 ## Step 2 — Compare Positions
@@ -193,25 +193,25 @@ STARTUP SEQUENCE (blocking — no trading until complete):
 
 3. RECONCILE POSITIONS (with ownership tagging — GAP-A3)
    - Get all broker positions
-   - Get all SwingRB positions (status = OPEN)
+   - Get all Altoguarda positions (status = OPEN)
    - For each broker position:
-     a. Match by symbol to SwingRB position (by client_order_id chain)
+     a. Match by symbol to Altoguarda position (by client_order_id chain)
      b. If matched: verify quantity, flag mismatches
      c. If NOT matched: tag as managed_by='user' — DO NOT manage
-   - For each SwingRB position NOT at broker:
+   - For each Altoguarda position NOT at broker:
      a. Position was closed externally — search for exit fill
      b. Mark CLOSED, record in journal
      c. ALERT: "Position closed while system was offline"
 
 4. RECONCILE ORDERS
    - Get all broker open orders
-   - Get all SwingRB orders (status NOT IN terminal states)
-   - Match by client_order_id (ar-* prefix for SwingRB orders)
-   - Cancel any orphaned SwingRB orders (no matching broker order)
+   - Get all Altoguarda orders (status NOT IN terminal states)
+   - Match by client_order_id (ar-* prefix for Altoguarda orders)
+   - Cancel any orphaned Altoguarda orders (no matching broker order)
    - Flag unknown broker orders as user-managed
 
 5. VERIFY STOPS (critical safety check)
-   - For EVERY open SwingRB position:
+   - For EVERY open Altoguarda position:
      a. Verify a stop-loss order exists and is ACTIVE at broker
      b. Verify stop quantity matches position quantity
      c. If stop MISSING: CRITICAL ALERT + submit emergency stop

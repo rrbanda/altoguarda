@@ -43,7 +43,7 @@ non-secure channels per AGENTS.md rule #7.**
 - Not typical for swing trading, but can occur if a position is held
   longer than planned.
 
-### For SwingRB swing trading:
+### For Altoguarda swing trading:
 - Virtually all gains will be short-term.
 - Track holding periods precisely for the rare case a position is held
   past 365 days.

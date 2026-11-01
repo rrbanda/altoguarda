@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyPassphrase, createSession } from "@/lib/auth";
 
-const SESSION_COOKIE = "swingrb_session";
+const SESSION_COOKIE = "altoguarda_session";
 
 export async function POST(req: NextRequest) {
   try {

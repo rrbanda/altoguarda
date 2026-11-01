@@ -76,7 +76,7 @@ handling, and change controls. See `product-skills/README.md` for the full mappi
 ## Context
 
 The original ADR-0003 selected Alpaca Trading API v2 as the sole broker.
-The owner requires SwingRB to work with **existing brokerage accounts**
+The owner requires Altoguarda to work with **existing brokerage accounts**
 at Charles Schwab, Fidelity, or Interactive Brokers — not a new
 Alpaca-only account. However, Alpaca's free paper trading with no gateway
 requirement makes it the practical choice for development and paper mode.

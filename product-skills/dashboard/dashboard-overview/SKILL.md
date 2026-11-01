@@ -28,7 +28,7 @@ cannot be dismissed. Use distinct colors: blue for PAPER, red for LIVE.**
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│  [PAPER]  SwingRB        🟢 System Health    ⚙️  👤     │
+│  [PAPER]  Altoguarda        🟢 System Health    ⚙️  👤     │
 ├─────────────────────────────────────────────────────────────┤
 │                                                             │
 │  ┌──────────────┐  ┌──────────────┐  ┌──────────────────┐  │
@@ -59,7 +59,7 @@ cannot be dismissed. Use distinct colors: blue for PAPER, red for LIVE.**
 
 Persistent across all pages:
 - **Mode badge**: `[PAPER]` (blue) or `[LIVE]` (red, with pulsing border)
-- **Product name**: SwingRB
+- **Product name**: Altoguarda
 - **System health indicator**: Green (all MCP servers healthy), Yellow
   (degraded), Red (critical server down or broker disconnect)
 - **Settings gear**: Opens configuration (read-only unless owner-approved)

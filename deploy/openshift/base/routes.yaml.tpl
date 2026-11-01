@@ -2,10 +2,10 @@
 apiVersion: route.openshift.io/v1
 kind: Route
 metadata:
-  name: swingrb
-  namespace: swingrb
+  name: __INSTANCE__
+  namespace: __NAMESPACE__
   labels:
-    app: swingrb
+    app: __INSTANCE__
 spec:
   port:
     targetPort: dashboard
@@ -14,15 +14,15 @@ spec:
     insecureEdgeTerminationPolicy: Redirect
   to:
     kind: Service
-    name: swingrb-dashboard
+    name: __INSTANCE__-dashboard
 ---
 apiVersion: route.openshift.io/v1
 kind: Route
 metadata:
-  name: swingrb-api
-  namespace: swingrb
+  name: __INSTANCE__-api
+  namespace: __NAMESPACE__
   labels:
-    app: swingrb
+    app: __INSTANCE__
 spec:
   port:
     targetPort: api
@@ -31,4 +31,4 @@ spec:
     insecureEdgeTerminationPolicy: Redirect
   to:
     kind: Service
-    name: swingrb-dashboard
+    name: __INSTANCE__-dashboard

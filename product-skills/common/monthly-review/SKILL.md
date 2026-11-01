@@ -185,7 +185,7 @@ Aggregate for the month:
 
 ### 5b. Cost basis reconciliation
 
-Call `getAccount()` and `getPositions()` via broker adapter.
+Review account data (`/api/portfolio/account`) and positions (`/api/portfolio/positions`).
 - Compare broker's reported cost basis for each position to local records.
 - Mismatches may indicate corporate actions, missed trades, or data errors.
 - Resolve any mismatches using the broker as the source of truth.

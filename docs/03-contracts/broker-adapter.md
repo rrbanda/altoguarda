@@ -226,7 +226,7 @@ symbols instead of conid will be rejected by IBKR.**
 
 #### Schwab Exit Procedure — The Resting Order Trap (GAP-B4)
 
-**The problem:** When SwingRB places a bracket order on Schwab, the
+**The problem:** When Altoguarda places a bracket order on Schwab, the
 OCO children (stop-loss + take-profit) RESERVE the shares. `longQuantity`
 still shows the full amount, but those shares are spoken for. If you submit
 a SELL for the "full" quantity, it will be REJECTED because the shares are
@@ -265,7 +265,7 @@ NEVER submit a sell without completing steps 1-5 first.
 
 #### Schwab API Error Code Mapping (GAP-B5 partial)
 
-| HTTP Status | Schwab Error | SwingRB Action |
+| HTTP Status | Schwab Error | Altoguarda Action |
 |-------------|-------------|-------------------|
 | 201 | Success (no body) | Parse `Location` header for order ID |
 | 400 | Invalid request | Log full request, mark REJECTED |
@@ -301,7 +301,7 @@ Token refresh procedure:
 
 ### IBKR API Error Code Mapping (GAP-B5)
 
-| Error Code | IBKR Message | SwingRB Action |
+| Error Code | IBKR Message | Altoguarda Action |
 |------------|-------------|-------------------|
 | 200 | Success (normal response) | Record broker IDs |
 | 200 + `orderReplyMessage` | Confirmation required | Handle confirm flow (see above) |

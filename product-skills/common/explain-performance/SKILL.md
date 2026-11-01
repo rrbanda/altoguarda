@@ -3,7 +3,7 @@ name: explain-performance
 description: >
   Analyze and explain trading performance using broker-confirmed fills and
   fees. Computes R-multiples, expectancy, profit factor, win rate, drawdown,
-  and benchmark comparison. Separates paper vs live results. Uses broker adapter
+  and benchmark comparison. Separates paper vs live results. Uses trading state
   for fill/fee data and momentum-mcp for benchmark history. Never fabricates
   returns or overstates results.
 version: 0.1.0
@@ -22,10 +22,10 @@ self-assessment, not marketing. Every metric here should help answer:
 
 ## Data Sources — Broker is the Authority
 
-1. Call `getAccount()` (broker adapter) for current equity and account history
-2. Call `get_portfolio_history` (broker adapter) for equity curve over time
-3. Call `getOpenOrders()` with status filters to get all completed orders
-4. Call `getPositions()` for any open positions (unrealized P&L)
+1. Review account data (from context or `/api/portfolio/account`) for current equity
+2. Review performance stats (`/api/performance/stats`) for equity curve over time
+3. Review trade history (`/api/performance/trades`) for all completed orders
+4. Review open positions (from context or `/api/portfolio/positions`) for unrealized P&L
 
 NEVER use estimated or cached prices. ALWAYS use broker-confirmed fill
 prices and fees for realized P&L calculations.
@@ -187,7 +187,7 @@ The largest peak-to-trough decline in the equity curve.
 Max Drawdown = (Peak equity - Trough equity) / Peak equity × 100%
 ```
 
-Use `get_portfolio_history` (broker adapter) to compute this from the actual
+Use the performance stats (`/api/performance/stats`) to compute this from the actual
 equity curve, not from trade-level data.
 
 | Drawdown | Assessment |

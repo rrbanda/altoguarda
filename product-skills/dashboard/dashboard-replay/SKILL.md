@@ -3,7 +3,7 @@ name: dashboard-replay
 description: >
   Historical replay and demo viewer with timeline controls, simulated
   trade execution, and annotated decision points. Lets users walk
-  through past market days with the SwingRB pipeline to understand
+  through past market days with the Altoguarda pipeline to understand
   how the system would have behaved. Clearly labeled as REPLAY —
   never presented as live or predictive.
 version: 0.1.0

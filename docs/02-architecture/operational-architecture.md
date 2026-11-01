@@ -10,16 +10,16 @@ GAP-O5 (market data architecture), GAP-O6 (silent data death detection)
 
 ### Why a guard inside the same process dies with it
 
-If SwingRB crashes, freezes, or loses network connectivity, ALL
+If Altoguarda crashes, freezes, or loses network connectivity, ALL
 internal monitoring is dead. An external watchdog is a completely
 separate process (ideally on a separate machine) that monitors
-SwingRB and takes action when it fails.
+Altoguarda and takes action when it fails.
 
 ### Architecture
 
 ```
 ┌─────────────────────────────┐
-│  SwingRB (main process)  │
+│  Altoguarda (main process)  │
 │  - Agent runtime            │
 │  - Order management         │
 │  - Dashboard                │
@@ -42,7 +42,7 @@ SwingRB and takes action when it fails.
 
 | Check | Frequency | Action on failure |
 |-------|-----------|-------------------|
-| SwingRB heartbeat | Every 30s | Alert after 3 missed beats (90s) |
+| Altoguarda heartbeat | Every 30s | Alert after 3 missed beats (90s) |
 | Broker connection alive | Every 60s | Alert immediately |
 | Open positions have stops | Every 5 min | CRITICAL alert if any position lacks stop |
 | Position PnL vs threshold | Every 60s | Alert if any position exceeds MAX_LOSS |
@@ -55,15 +55,15 @@ SwingRB and takes action when it fails.
 - Runs as a SEPARATE Docker container or systemd service
 - Has its OWN broker connection (read-only API keys only)
 - CANNOT submit orders (write access not configured)
-- Has its own notification channel (not dependent on SwingRB)
+- Has its own notification channel (not dependent on Altoguarda)
 - Stores state in a lightweight SQLite database or flat file
-- Starts independently — does NOT depend on SwingRB to start
+- Starts independently — does NOT depend on Altoguarda to start
 - If watchdog itself fails, use a system-level monitor (systemd, Docker restart)
 
 ### Heartbeat protocol
 
 ```python
-# SwingRB sends:
+# Altoguarda sends:
 {
     "type": "heartbeat",
     "timestamp": "2026-10-31T09:30:15Z",
@@ -237,7 +237,7 @@ MARKET_HOURS = {
     'closed':     ('20:00', '04:00'),   # ET
 }
 
-# SwingRB only trades during regular hours
+# Altoguarda only trades during regular hours
 # Quote freshness checks only enforced during regular hours
 # After-hours data monitored for earnings gaps
 ```

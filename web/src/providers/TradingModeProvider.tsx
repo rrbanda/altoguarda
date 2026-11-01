@@ -26,7 +26,7 @@ import {
 } from "react";
 import type { TradingMode } from "@/types/trading";
 
-const STORAGE_KEY = "swingrb-trading-mode";
+const STORAGE_KEY = "altoguarda-trading-mode";
 
 interface TradingModeContextType {
   /** Current active trading mode */

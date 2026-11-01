@@ -1,0 +1,37 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: altoguarda-paper-openshell-policy
+  namespace: altoguarda-paper
+data:
+  policy.yaml: |
+    version: "1"
+    description: "Altoguarda Paper agent egress policy"
+  sandbox-policy.rego: |
+    package openshell.policy
+
+    default allow = false
+
+    # Google GenAI API (LLM backend)
+    allow {
+        endswith(input.destination.host, ".googleapis.com")
+        input.destination.port == 443
+    }
+
+    # GitHub
+    allow {
+        input.destination.host == "api.github.com"
+        input.destination.port == 443
+    }
+
+    # Alpaca PAPER trading API only
+    allow {
+        input.destination.host == "paper-api.alpaca.markets"
+        input.destination.port == 443
+    }
+
+    # Alpaca market data
+    allow {
+        input.destination.host == "data.alpaca.markets"
+        input.destination.port == 443
+    }

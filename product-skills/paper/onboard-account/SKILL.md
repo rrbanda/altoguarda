@@ -2,7 +2,7 @@
 name: onboard-account
 description: >
   Connect an existing IBKR or Schwab brokerage account for use with
-  SwingRB, configure broker adapter and MCP servers, verify
+  Altoguarda, configure the trading system and MCP servers, verify
   connectivity to all required services, and run an initial smoke test.
   This is the day-zero setup procedure. Supports IBKR (primary, paper +
   live) and Schwab (secondary, live only). See ADR-0004.
@@ -20,7 +20,7 @@ metadata:
 **This skill is loaded ONLY by the paper trading agent. For live account
 onboarding, see `live/onboard-account`.**
 
-**This skill runs ONCE when setting up SwingRB for the first time, or
+**This skill runs ONCE when setting up Altoguarda for the first time, or
 when connecting a new broker account. It establishes the infrastructure
 foundation for all other skills.**
 
@@ -47,7 +47,7 @@ Set broker via environment variables:
 
 Per AGENTS.md rule #3: "Default to PAPER/DISABLED in every environment."
 
-**SwingRB ALWAYS starts in paper mode.** The V1 default uses Alpaca paper
+**Altoguarda ALWAYS starts in paper mode.** The V1 default uses Alpaca paper
 trading (no gateway required). Set `TRADING_MODE=PAPER` (the default).
 
 ## Step 2 — Broker Connection Setup
@@ -131,8 +131,8 @@ Configure each MCP server in the Hermes agent's MCP configuration:
 - **Implementation**: Broker adapter MCP server wrapping selected broker API.
 - **Configuration**:
   - Connection to IB Gateway (IBKR) or Schwab OAuth tokens.
-  - Required methods: `getAccount()`, `getPositions()`, `getOpenOrders()`,
-    `submitOrder()`, `cancelOrder()`, `getQuote()`.
+  - Required API endpoints: `/api/portfolio/account`, `/api/portfolio/positions`,
+    `/api/orders`, `/api/quotes/{symbol}`, `/api/risk`.
 
 ### 3b. Momentum MCP (momentum-mcp)
 
@@ -161,7 +161,7 @@ Configure each MCP server in the Hermes agent's MCP configuration:
 
 ### 4a. Broker connectivity test
 
-1. Call `getAccount()` (broker adapter):
+1. Check account data (`/api/portfolio/account`):
    - Verify response includes account ID, status, equity.
    - **Alpaca**: Verify `mode` is `PAPER` (derived from URL). No gateway needed.
    - **IBKR**: Verify connection to correct port (4002 = paper, 4001 = live).
@@ -169,20 +169,20 @@ Configure each MCP server in the Hermes agent's MCP configuration:
    - **Schwab**: Verify OAuth token is valid and account hash matches.
    - **CRITICAL**: Confirm this is the paper account for initial setup.
 
-2. Call `getPositions()` (broker adapter):
+2. Check positions (`/api/portfolio/positions`):
    - Note existing positions (user may have positions in existing account).
 
-3. Call `getOpenOrders()` (broker adapter):
+3. Check orders (`/api/orders?status=open`):
    - Note any existing open orders.
 
 ### 4b. Market data test
 
-1. Call `getQuote("SPY")` (broker adapter):
+1. Get a quote for SPY (`/api/quotes/SPY`):
    - Verify a quote is returned with bid, ask, timestamp.
    - Check the timestamp is recent (within the last trading session).
    - **IBKR**: May need to resolve SPY → `conid` first.
 
-2. Call `getQuote()` for SPY to verify market data:
+2. Check SPY quote to verify market data:
    - Verify bar data is returned with OHLCV.
 
 ### 4c. Momentum MCP test
@@ -277,13 +277,13 @@ The limit is set below market so it won't fill immediately.
 
 ### 5d. Confirm clean state
 
-- Call `getOpenOrders()` — no SwingRB test orders should remain.
-- Call `getPositions()` — no change from pre-test state.
+- Check orders (`/api/orders?status=open`) — no Altoguarda test orders should remain.
+- Check positions (`/api/portfolio/positions`) — no change from pre-test state.
 
 ### 5e. Record baseline
 
 - Record initial equity as the baseline for performance tracking.
-- Note existing positions (these are the user's, not SwingRB's).
+- Note existing positions (these are the user's, not Altoguarda's).
 
 ## Step 6 — Initialize Hermes Memory
 
@@ -292,8 +292,8 @@ Keys to initialize:
   account:setup_date         → today's date
   account:mode               → PAPER
   account:broker             → ibkr (or schwab for live)
-  account:initial_equity     → from getAccount()
-  portfolio:positions        → {} (empty — SwingRB-managed positions)
+  account:initial_equity     → from account data
+  portfolio:positions        → {} (empty — Altoguarda-managed positions)
   portfolio:heat             → 0
   watchlist:_index           → [] (empty)
   strategy:version           → "0.1.0" (initial)
@@ -350,10 +350,10 @@ Account ready for: configure-strategy, assess-market-regime, morning-briefing
 - **Schwab token expiry**: Refresh token expires after 7 days of inactivity.
   If it expires, user must re-authorize in browser.
 - **Existing positions**: User may have existing positions in their account.
-  SwingRB tracks only positions IT creates. Reconciliation must
-  distinguish SwingRB positions from user-managed positions.
+  Altoguarda tracks only positions IT creates. Reconciliation must
+  distinguish Altoguarda positions from user-managed positions.
 - **IBKR conid resolution**: IBKR uses contract IDs (integers), not ticker
-  symbols. The broker adapter must resolve symbols to conids.
+  symbols. The trading system must resolve symbols to conids.
 - **Rate limits**: IBKR: 50 req/sec. Schwab: 120 orders/min.
 
 ## Verification

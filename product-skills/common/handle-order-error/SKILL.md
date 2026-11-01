@@ -4,7 +4,7 @@ description: >
   Recover from every order lifecycle failure: rejections, timeouts, UNKNOWN
   states, partial fills, missing protective orders, bracket leg failures,
   trading halts, and price gaps. Every scenario has a specific, deterministic
-  recovery procedure. Uses broker adapter for broker state queries. Never blindly
+  recovery procedure. Uses trading state for broker state queries. Never blindly
   resubmits — always reconcile first.
 version: 0.1.0
 license: Apache-2.0
@@ -33,11 +33,11 @@ The broker explicitly rejected the order (status = `rejected`).
 
 | Rejection reason | Recovery |
 |------------------|----------|
-| Insufficient buying power | Check `getBalances()` for current buying power. If funds are tied up in unsettled trades (T+1), wait. If genuinely insufficient, reduce position size and re-plan. |
+| Insufficient buying power | Check account data (`/api/portfolio/account`) for current buying power. If funds are tied up in unsettled trades (T+1), wait. If genuinely insufficient, reduce position size and re-plan. |
 | Market closed | Queue for next open with appropriate TIF, or wait and resubmit during regular hours. Alpaca: check `GET /v2/clock`. |
-| Invalid symbol | Verify the symbol is still active and tradeable via `getInstrument()`. May have been delisted, halted, or undergone a symbol change. |
+| Invalid symbol | Verify the symbol is still active and tradeable via `/api/instruments/{symbol}`. May have been delisted, halted, or undergone a symbol change. |
 | Invalid order parameters | Review the order payload against the broker's constraints. Alpaca: bracket requires `order_class: "bracket"`, `take_profit.limit_price` and `stop_loss.stop_price`. IBKR: bracket requires `cOID`/`parentId` linking. |
-| Account restricted | Check account status via `getAccount()`. Trading may be restricted due to PDT, compliance hold, or funding issue. Escalate to human. |
+| Account restricted | Check account status via `/api/portfolio/account`. Trading may be restricted due to PDT, compliance hold, or funding issue. Escalate to human. |
 | Duplicate client_order_id | The order was already submitted. Query by client_order_id to find the existing order. Do NOT submit with a new ID. Alpaca: `GET /v2/orders?client_order_id=<id>`. |
 
 **Procedure:**
@@ -60,7 +60,7 @@ duplicate orders.**
 **Procedure:**
 1. Mark the order state as UNKNOWN locally.
 2. Wait 5-10 seconds for the broker to process.
-3. Query `get_order_by_client_id` (broker adapter) using the original
+3. Query the order status (`/api/orders/{id}`) using the original
    client_order_id that was generated before submission.
 4. Evaluate the response:
 

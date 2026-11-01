@@ -1,5 +1,5 @@
 /**
- * SwingRB database schema — Drizzle ORM
+ * Altoguarda database schema — Drizzle ORM
  *
  * Mirrors the SQL from docs/02-architecture/implementation-architecture.md §1.
  * All prices use numeric(12,4) for decimal-safe arithmetic.
@@ -133,7 +133,7 @@ export const orders = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
-    managedBy: text("managed_by").notNull().default("swingrb"),
+    managedBy: text("managed_by").notNull().default("altoguarda"),
     version: integer("version").notNull().default(0), // optimistic locking
   },
   (t) => [
@@ -192,7 +192,7 @@ export const positions = pgTable(
     exitDate: date("exit_date"),
     exitReason: text("exit_reason"),
     rMultiple: numeric("r_multiple", { precision: 8, scale: 4 }),
-    managedBy: text("managed_by").notNull().default("swingrb"),
+    managedBy: text("managed_by").notNull().default("altoguarda"),
     broker: text("broker").notNull(),
     accountId: text("account_id").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true })

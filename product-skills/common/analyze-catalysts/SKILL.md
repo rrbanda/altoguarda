@@ -37,7 +37,7 @@ any technical setup irrelevant.
 ### Tools to use
 
 - `get_earnings_calendar` or `scan_earnings_radar` (momentum-mcp)
-- `get_stock_snapshot` (broker adapter) for next earnings date if available
+- `get_stock_snapshot` (momentum-mcp) for next earnings date if available
 - `get_fundamentals` (momentum-mcp or Finviz) for recent earnings history
 
 ### Decision rules
@@ -106,7 +106,7 @@ This is a supporting factor, not a primary one. Institutional data is delayed
 
 ## Step 4 — News and Sentiment
 
-Use `fetch_ticker_news` (momentum-mcp) and `get_news` (broker adapter) to pull
+Use `fetch_ticker_news` (momentum-mcp) and `get_news` (Equibles MCP) to pull
 recent news. Use `extract_article_text` (momentum-mcp) for full article
 content when headlines are ambiguous.
 

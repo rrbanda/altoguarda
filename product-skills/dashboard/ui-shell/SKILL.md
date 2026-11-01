@@ -2,7 +2,7 @@
 name: ui-shell
 description: >
   Application shell, navigation, layout system, and shared UI
-  infrastructure for the SwingRB web application. Defines the
+  infrastructure for the Altoguarda web application. Defines the
   persistent chrome (sidebar, header, mode badge), routing structure,
   responsive breakpoints, theme system, WebSocket connection management,
   error boundaries, and loading states shared across all dashboard pages.
@@ -40,7 +40,7 @@ within. It is NOT a page itself — it is the persistent infrastructure.**
 ```
 ┌────────────────────────────────────────────────────────────┐
 │ HEADER BAR (persistent)                                    │
-│ ┌──────┐  SwingRB    [PAPER]           🔔 3    👤 User │
+│ ┌──────┐  Altoguarda    [PAPER]           🔔 3    👤 User │
 │ │ Logo │               ▲ mode badge      alerts  avatar   │
 │ └──────┘                                                   │
 ├──────────┬─────────────────────────────────────────────────┤
@@ -73,7 +73,7 @@ within. It is NOT a page itself — it is the persistent infrastructure.**
 ## Header Bar
 
 ### Persistent Elements
-- **Logo**: SwingRB brand mark (click → Overview)
+- **Logo**: Altoguarda brand mark (click → Overview)
 - **Mode Badge**: `PAPER` (blue) or `LIVE` (amber/gold)
   - Always visible, never hidden
   - Cannot be changed from UI (requires config change)

@@ -1,4 +1,4 @@
-# SwingRB PRD v0.1 — DRAFT
+# Altoguarda PRD v0.1 — DRAFT
 
 ## Summary
 A long-only, US-listed stock and ETF swing-trading agent for an initially single user. Typical holding window: 2–20 trading days. Independent PAPER and LIVE execution modes. Every live entry and discretionary material change requires explicit human approval; previously approved protective exits may execute as authorized.

@@ -149,12 +149,12 @@ function PositionCard({ position }: { position: Position }) {
           <span
             className={cn(
               "rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium",
-              position.managedBy === "swingrb"
+              position.managedBy === "altoguarda"
                 ? "text-accent"
                 : "text-muted-foreground"
             )}
           >
-            {position.managedBy === "swingrb" ? "RB" : "User"}
+            {position.managedBy === "altoguarda" ? "RB" : "User"}
           </span>
           <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground uppercase">
             {position.broker}

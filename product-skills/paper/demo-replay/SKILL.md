@@ -1,7 +1,7 @@
 ---
 name: demo-replay
 description: >
-  Demonstrate the complete SwingRB trading lifecycle using historical
+  Demonstrate the complete Altoguarda trading lifecycle using historical
   market data. Replays past market sessions through the full skill pipeline
   (scan → evaluate → plan → execute → manage → review) with clearly labeled
   simulated output. Never implies actual profits. Useful for training,

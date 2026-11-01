@@ -102,7 +102,7 @@ Focus scans on leading sectors. Avoid lagging sectors even if individual charts 
 
 ## Step 4 — Volatility and Risk Environment
 
-1. Get VIX level from `get_stock_latest_quote` (broker adapter) or `scan_lookup_symbol` for VIX.
+1. Get VIX level from `get_stock_latest_quote` (momentum-mcp) or `scan_lookup_symbol` for VIX.
 2. Call `get_historical_data` for VIX to see its trend.
 
 ### VIX interpretation for swing trading

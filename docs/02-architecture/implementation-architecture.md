@@ -87,8 +87,8 @@ CREATE TABLE orders (
     filled_at       TIMESTAMPTZ,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-    managed_by      TEXT NOT NULL DEFAULT 'swingrb'
-                    CHECK (managed_by IN ('swingrb', 'user'))
+    managed_by      TEXT NOT NULL DEFAULT 'altoguarda'
+                    CHECK (managed_by IN ('altoguarda', 'user'))
 );
 
 -- Positions (our tracking, reconciled against broker)
@@ -112,7 +112,7 @@ CREATE TABLE positions (
     exit_date       DATE,
     exit_reason     TEXT,
     r_multiple      NUMERIC(8,4),
-    managed_by      TEXT NOT NULL DEFAULT 'swingrb',
+    managed_by      TEXT NOT NULL DEFAULT 'altoguarda',
     broker          TEXT NOT NULL,
     account_id      TEXT NOT NULL,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -283,24 +283,24 @@ WHERE id = $id AND version = $expected_version;
 
 ### How it works
 
-- Every order SwingRB creates has `managed_by = 'swingrb'` and a
+- Every order Altoguarda creates has `managed_by = 'altoguarda'` and a
   `client_order_id` starting with `ar-`.
-- On reconciliation, any broker position NOT matched to an SwingRB
+- On reconciliation, any broker position NOT matched to an Altoguarda
   `positions` row is tagged `managed_by = 'user'`.
 - Portfolio heat, concentration, and position count calculations ONLY
-  include `managed_by = 'swingrb'` positions.
-- Account equity uses the FULL account value (user + SwingRB positions).
-- If user manually holds the same symbol SwingRB wants to trade,
+  include `managed_by = 'altoguarda'` positions.
+- Account equity uses the FULL account value (user + Altoguarda positions).
+- If user manually holds the same symbol Altoguarda wants to trade,
   flag as `CONFLICT` and require human review.
 
 ### Reconciliation matching
 
 ```
 For each broker position:
-  1. Check if symbol matches an OPEN SwingRB position
+  1. Check if symbol matches an OPEN Altoguarda position
   2. If yes: verify quantity matches (partial fill adjustments)
   3. If no: this is a user-managed position — track but don't manage
-  4. If SwingRB position exists but broker position doesn't:
+  4. If Altoguarda position exists but broker position doesn't:
      → Position was closed externally. Alert and mark CLOSED.
 ```
 
@@ -357,20 +357,20 @@ STARTUP SEQUENCE (must complete before ANY trading):
 
 3. RECONCILE POSITIONS
    - Get all broker positions
-   - Get all SwingRB positions (status = OPEN)
+   - Get all Altoguarda positions (status = OPEN)
    - Match by symbol + quantity
    - Flag mismatches for human review
    - Tag unmatched broker positions as user-managed
 
 4. RECONCILE ORDERS
    - Get all broker open orders
-   - Get all SwingRB orders (status NOT IN terminal states)
+   - Get all Altoguarda orders (status NOT IN terminal states)
    - Match by client_order_id
-   - Cancel any orphaned SwingRB orders (no matching broker order)
+   - Cancel any orphaned Altoguarda orders (no matching broker order)
    - Flag unknown broker orders as user-managed
 
 5. VERIFY STOPS
-   - For every OPEN SwingRB position:
+   - For every OPEN Altoguarda position:
      - Verify a stop-loss order exists and is ACTIVE at broker
      - If missing: ALERT IMMEDIATELY, submit emergency stop
 
@@ -395,7 +395,7 @@ STARTUP SEQUENCE (must complete before ANY trading):
 
 ### Single-user model (V1)
 
-SwingRB is single-user. Auth prevents unauthorized access, not
+Altoguarda is single-user. Auth prevents unauthorized access, not
 multi-tenant isolation.
 
 ### Session authentication

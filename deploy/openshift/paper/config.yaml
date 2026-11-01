@@ -1,0 +1,137 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: altoguarda-paper-config
+  namespace: altoguarda-paper
+data:
+  config.yaml: |
+    model:
+      default: "gemini-2.5-pro"
+      base_url: "https://generativelanguage.googleapis.com/v1beta/openai/"
+      provider: custom
+      api_key: "${OPENAI_API_KEY}"
+    agent:
+      reasoning_effort: medium
+    gateway:
+      enabled: true
+    tools:
+      code_execution:
+        enabled: "on"
+        backend: local
+      file_operations:
+        enabled: "on"
+      web_search:
+        enabled: "off"
+      browser:
+        enabled: "off"
+    terminal:
+      env_passthrough:
+        - ALTOGUARDA_API_URL
+        - ALTOGUARDA_API_KEY
+    toolsets:
+      skills: true
+      memory: true
+      session_search: true
+      delegation: false
+      cronjob: true
+      kanban: false
+    skills:
+      enabled: true
+      directory: /sandbox/.hermes/skills
+      write_approval: false
+    cronjobs:
+      morning-briefing:
+        schedule: "0 13 * * 1-5"
+        timezone: "America/New_York"
+        script: morning-data.py
+        skills:
+          - morning-briefing
+        prompt: >
+          Analyze the trading context above. Produce today's morning briefing:
+          pre-market assessment, position status review, watchlist proximity,
+          calendar events, and regime classification. Use momentum-mcp tools
+          for current market data and breadth analysis. End with today's
+          action plan.
+        deliver: origin
+      watchlist-check:
+        schedule: "*/15 14-20 * * 1-5"
+        timezone: "America/New_York"
+        script: watchlist-check.py
+        skills:
+          - watchlist-alerts
+        prompt: >
+          The watchlist proximity data above shows symbols approaching buy
+          points. For each APPROACHING or IN_ZONE entry, use momentum-mcp
+          to check the current chart setup quality. Report which are
+          actionable and which need more consolidation.
+        deliver: origin
+      eod-review:
+        schedule: "15 16 * * 1-5"
+        timezone: "America/New_York"
+        script: eod-data.py
+        skills:
+          - end-of-day-review
+        prompt: >
+          Analyze the end-of-day trading data above. Produce the EOD review:
+          verify all protective orders are in place, log today's P&L, check
+          after-hours earnings for held positions, note any reconciliation
+          issues, and prepare carryover notes for tomorrow.
+        deliver: origin
+        continuity: true
+      broker-reconciliation:
+        schedule: "30 16 * * 1-5"
+        timezone: "America/New_York"
+        script: reconciliation.py
+        no_agent: true
+        deliver: origin
+      weekly-review:
+        schedule: "0 10 * * 6"
+        timezone: "America/New_York"
+        script: performance-data.py
+        skills:
+          - weekly-review
+        prompt: >
+          Analyze the performance data above. Produce the weekly review:
+          net R for the week, weekend carry risk assessment, regime outlook,
+          strategy adherence check, and one specific improvement focus for
+          next week.
+        deliver: origin
+        context_from: self
+      monthly-review:
+        schedule: "0 10 1-7 * 6"
+        timezone: "America/New_York"
+        script: performance-data.py
+        skills:
+          - monthly-review
+        prompt: >
+          Analyze the performance data above. Produce the monthly review:
+          full performance breakdown, cost basis reconciliation, strategy
+          degradation analysis, and parameter tuning recommendations.
+        deliver: origin
+      quarterly-review:
+        schedule: "0 10 1-7 1,4,7,10 6"
+        timezone: "America/New_York"
+        script: performance-data.py
+        skills:
+          - quarterly-strategy-review
+        prompt: >
+          Analyze the performance data above. Produce the quarterly strategy
+          review: continuation/modification decision, walk-forward validation,
+          and at most one backtested rule change proposal.
+        deliver: origin
+    display:
+      skin:
+        branding:
+          agent_name: "Altoguarda Paper"
+          welcome: |
+            Welcome to Altoguarda Paper Trading. I'm your AI swing-trading copilot
+            running in PAPER mode — no real money is at risk.
+
+            I can scan markets, assess regimes, size positions, backtest strategies,
+            and run demo replays. Every trade proposal requires your approval.
+
+            Try: "Run morning briefing" or "Scan the market for setups"
+          response_label: "Altoguarda Paper"
+    dashboard:
+      title: "Altoguarda Paper Trading"
+      subtitle: "Simulated trading — learn and validate before going live"

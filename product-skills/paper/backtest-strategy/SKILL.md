@@ -1,7 +1,7 @@
 ---
 name: backtest-strategy
 description: >
-  Run historical evaluations of SwingRB's trading strategies using
+  Run historical evaluations of Altoguarda's trading strategies using
   point-in-time data, declared biases, realistic cost models, and
   walk-forward validation. Uses momentum-mcp backtest_strategy tool.
   Produces performance reports with uncertainty bounds and benchmark
@@ -275,9 +275,9 @@ TIMING process.**
 
 ```
 Compare:
-  A. SwingRB's VCP selections (but entered at random times within the base)
+  A. Altoguarda's VCP selections (but entered at random times within the base)
   B. Random selections from the same universe (but entered at VCP pivot points)
-  C. SwingRB's full pipeline (VCP selection + VCP timing)
+  C. Altoguarda's full pipeline (VCP selection + VCP timing)
 
 If A ≈ C: selection is doing the work, timing is noise
 If B ≈ C: timing is doing the work, selection is noise

@@ -1,5 +1,5 @@
 <p align="center">
-  <h1 align="center">SwingRB</h1>
+  <h1 align="center">Altoguarda</h1>
   <p align="center">
     AI-assisted swing trading with human approval for every trade.<br>
     Scans the market, finds setups, manages risk — you stay in control.
@@ -17,9 +17,9 @@
 
 ---
 
-## What Is SwingRB?
+## What Is Altoguarda?
 
-SwingRB is an **AI-assisted swing trading system** for US equities. It scans thousands of stocks, identifies high-probability setups using proven technical criteria, calculates risk-appropriate position sizes, and presents you with a clear trade proposal — but **nothing happens without your explicit approval**.
+Altoguarda is an **AI-assisted swing trading system** for US equities. It scans thousands of stocks, identifies high-probability setups using proven technical criteria, calculates risk-appropriate position sizes, and presents you with a clear trade proposal — but **nothing happens without your explicit approval**.
 
 The AI proposes. You approve. Deterministic code executes.
 
@@ -115,8 +115,8 @@ The AI proposes. You approve. Deterministic code executes.
 ### 1. Clone and install
 
 ```bash
-git clone https://github.com/rrbanda/SwingRB.git
-cd SwingRB/web
+git clone https://github.com/rrbanda/Altoguarda.git
+cd Altoguarda/web
 npm install
 ```
 
@@ -155,14 +155,14 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000) and log in with your passphrase.
 
-> **Default dev passphrase:** `swingrb` (works without setting `AUTH_PASSPHRASE_HASH`)
+> **Default dev passphrase:** `altoguarda` (works without setting `AUTH_PASSPHRASE_HASH`)
 
 ---
 
 ## Project Structure
 
 ```
-SwingRB/
+Altoguarda/
 ├── AGENTS.md                         # Mandatory rules for AI coding agents
 ├── CLAUDE.md                         # Claude Code entry point
 ├── compose.yml                       # PostgreSQL + Redis (Podman/Docker)
@@ -264,7 +264,7 @@ SwingRB/
 
 ## Trading Strategy
 
-SwingRB implements **STRAT-001** — a systematic swing trading methodology based on Mark Minervini's SEPA criteria and Volatility Contraction Patterns (VCP):
+Altoguarda implements **STRAT-001** — a systematic swing trading methodology based on Mark Minervini's SEPA criteria and Volatility Contraction Patterns (VCP):
 
 | Parameter | Value |
 |-----------|-------|
@@ -284,7 +284,7 @@ Full parameters: [`product-skills/common/references/CONFIG.md`](product-skills/c
 
 ## Safety
 
-SwingRB treats your capital as at risk:
+Altoguarda treats your capital as at risk:
 
 - **You approve every live trade** — cryptographic authorization required
 - **Every position has a stop-loss** — verified at the broker, checked daily
@@ -307,7 +307,7 @@ SwingRB treats your capital as at risk:
 
 ## Agent Skills
 
-SwingRB's runtime behavior is defined by **48 product skills** — self-contained procedure documents following the [agentskills.io](https://agentskills.io/specification) SKILL.md format.
+Altoguarda's runtime behavior is defined by **48 product skills** — self-contained procedure documents following the [agentskills.io](https://agentskills.io/specification) SKILL.md format.
 
 <details>
 <summary><strong>View all 48 skills grouped by category</strong></summary>

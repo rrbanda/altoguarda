@@ -5,7 +5,7 @@ description: >
   overnight developments, index futures, open position status, watchlist
   updates, economic calendar, and actionable items. Designed to run as a
   scheduled automation 30-60 minutes before market open (8:30-9:00 AM ET).
-  Uses broker adapter, momentum-mcp, and Equibles/Finviz tools.
+  Uses trading state from context, momentum-mcp, and Equibles/Finviz MCP tools.
 version: 0.1.0
 license: Apache-2.0
 metadata:
@@ -34,12 +34,12 @@ minutes before the US market opens (9:30 AM ET). The briefing should take
 
 Before anything else, confirm today is a trading day.
 
-1. Call broker `get_clock` or `get_calendar` to check:
+1. Check market calendar (via Finviz MCP or system health data):
    - Is the market open today? (Skip briefing on holidays)
    - Is it a half-day? (Early close at 1:00 PM ET on some days)
    - Next market open and close times
 
-2. Check `get_market_calendar` (Finviz) or economic calendar for:
+2. Check economic calendar for:
    - FOMC announcement today? (Expect volatility at 2:00 PM ET)
    - Major economic data release? (Jobs report, CPI, GDP — pre-market)
    - Options expiration? (Monthly OPEX = 3rd Friday, increased volume/pinning)
@@ -56,7 +56,7 @@ Output:
 Assess what happened while the market was closed.
 
 1. Check S&P 500 futures (ES), Nasdaq futures (NQ) via pre-market data:
-   - Call `get_stock_latest_quote` (broker) for SPY, QQQ, IWM
+   - Get latest quotes for SPY, QQQ, IWM (from context or momentum-mcp)
    - Note the pre-market change from prior close
 2. Check international markets (optional context):
    - European markets (if open): direction and magnitude
@@ -79,7 +79,7 @@ Output:
 
 Check for settlement-related buying power restrictions:
 
-1. Call `getAccount()` (broker adapter):
+1. Review account data (from context or `/api/portfolio/account`):
    - Note `cash`, `buying_power`, and `equity`.
    - If yesterday had exits, buying power may be reduced due to T+1
      settlement. The broker settles equity trades on T+1 (next business day).
@@ -118,9 +118,9 @@ Output:
 
 For every open position, provide a quick status check.
 
-1. Call `getPositions()` (broker adapter) for all current holdings
-2. For each position, call `get_stock_latest_quote` for pre-market price
-3. Cross-reference with `getOpenOrders()` for active stop/target orders
+1. Review open positions (from context or `/api/portfolio/positions`)
+2. For each position, get the latest quote (from context or momentum-mcp)
+3. Cross-reference with open orders (from context or `/api/orders?status=open`)
 
 For each position:
 ```

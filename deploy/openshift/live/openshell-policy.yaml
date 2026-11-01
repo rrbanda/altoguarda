@@ -1,12 +1,12 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: swingrb-openshell-policy
-  namespace: swingrb
+  name: altoguarda-live-openshell-policy
+  namespace: altoguarda-live
 data:
   policy.yaml: |
     version: "1"
-    description: "SwingRB agent egress policy"
+    description: "Altoguarda LIVE agent egress policy"
   sandbox-policy.rego: |
     package openshell.policy
 
@@ -18,25 +18,31 @@ data:
         input.destination.port == 443
     }
 
-    # GitHub (for updates, references)
+    # GitHub
     allow {
         input.destination.host == "api.github.com"
         input.destination.port == 443
     }
 
-    # Alpaca paper trading API
-    allow {
-        input.destination.host == "paper-api.alpaca.markets"
-        input.destination.port == 443
-    }
-
-    # Alpaca live trading API (when promoted)
+    # Alpaca LIVE trading API
     allow {
         input.destination.host == "api.alpaca.markets"
         input.destination.port == 443
     }
 
+    # Alpaca PAPER trading API (for reconciliation/comparison)
+    allow {
+        input.destination.host == "paper-api.alpaca.markets"
+        input.destination.port == 443
+    }
+
     # Alpaca market data
+    allow {
+        input.destination.host == "data.alpaca.markets"
+        input.destination.port == 443
+    }
+
+    # Alpaca streaming
     allow {
         endswith(input.destination.host, ".alpaca.markets")
         input.destination.port == 443

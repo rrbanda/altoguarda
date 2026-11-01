@@ -20,7 +20,7 @@ export const mockOrders: Order[] = [
     createdAt: "2026-10-27T09:45:00Z",
     filledAt: "2026-10-27T09:45:02Z",
     updatedAt: "2026-10-27T09:45:02Z",
-    managedBy: "swingrb",
+    managedBy: "altoguarda",
   },
   {
     id: 2,
@@ -40,7 +40,7 @@ export const mockOrders: Order[] = [
     status: "ACKNOWLEDGED",
     createdAt: "2026-10-27T09:45:00Z",
     updatedAt: "2026-10-27T09:45:03Z",
-    managedBy: "swingrb",
+    managedBy: "altoguarda",
   },
   {
     id: 3,
@@ -60,7 +60,7 @@ export const mockOrders: Order[] = [
     status: "ACKNOWLEDGED",
     createdAt: "2026-10-27T09:45:00Z",
     updatedAt: "2026-10-27T09:45:03Z",
-    managedBy: "swingrb",
+    managedBy: "altoguarda",
   },
   // MSFT entry
   {
@@ -82,7 +82,7 @@ export const mockOrders: Order[] = [
     createdAt: "2026-10-28T10:12:00Z",
     filledAt: "2026-10-28T10:12:05Z",
     updatedAt: "2026-10-28T10:12:05Z",
-    managedBy: "swingrb",
+    managedBy: "altoguarda",
   },
   {
     id: 5,
@@ -102,6 +102,6 @@ export const mockOrders: Order[] = [
     status: "ACKNOWLEDGED",
     createdAt: "2026-10-28T10:12:00Z",
     updatedAt: "2026-10-28T10:12:06Z",
-    managedBy: "swingrb",
+    managedBy: "altoguarda",
   },
 ];

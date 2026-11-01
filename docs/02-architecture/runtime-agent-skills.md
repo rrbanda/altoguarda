@@ -2,7 +2,7 @@
 
 ## Separate the two kinds of skills
 - **Development skills** are in `.agents/skills` and `.claude/skills`; used by coding agents to plan, implement, review and test.
-- **Product/runtime skills** are comprehensive domain-knowledge procedures under `product-skills/`. They encode how a skilled swing trader thinks and acts, and are the primary intelligence layer of the SwingRB agent. They follow the [agentskills.io specification](https://agentskills.io/specification) and are compatible with Hermes Agent, Claude Code, and any agentskills.io-compliant runtime.
+- **Product/runtime skills** are comprehensive domain-knowledge procedures under `product-skills/`. They encode how a skilled swing trader thinks and acts, and are the primary intelligence layer of the Altoguarda agent. They follow the [agentskills.io specification](https://agentskills.io/specification) and are compatible with Hermes Agent, Claude Code, and any agentskills.io-compliant runtime.
 
 ## Mode-separated folder layout
 

@@ -58,7 +58,7 @@ behavior before promoting to IBKR live.
 
 ### What this means in practice
 
-For SwingRB's swing trading (2-20 day holds, liquid stocks > $10, reasonable
+For Altoguarda's swing trading (2-20 day holds, liquid stocks > $10, reasonable
 position sizes under $20K):
 
 - **Paper fill prices are reasonably close to live fills.** The bid-ask spread

@@ -50,7 +50,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const setTheme = useCallback(
     (newTheme: Theme) => {
       setThemeState(newTheme);
-      localStorage.setItem("swingrb-theme", newTheme);
+      localStorage.setItem("altoguarda-theme", newTheme);
       const resolved = newTheme === "system" ? getSystemTheme() : newTheme;
       applyTheme(resolved);
     },
@@ -58,7 +58,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   );
 
   useEffect(() => {
-    const stored = localStorage.getItem("swingrb-theme") as Theme | null;
+    const stored = localStorage.getItem("altoguarda-theme") as Theme | null;
     const initial = stored ?? "system";
     setThemeState(initial);
     const resolved = initial === "system" ? getSystemTheme() : initial;

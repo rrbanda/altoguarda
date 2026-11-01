@@ -189,12 +189,12 @@ function OrderRow({
         <span
           className={cn(
             "rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium",
-            order.managedBy === "swingrb"
+            order.managedBy === "altoguarda"
               ? "text-accent"
               : "text-muted-foreground"
           )}
         >
-          {order.managedBy === "swingrb" ? "RB" : "User"}
+          {order.managedBy === "altoguarda" ? "RB" : "User"}
         </span>
       </td>
 
