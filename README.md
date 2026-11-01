@@ -1,190 +1,225 @@
 <p align="center">
   <h1 align="center">SwingRB</h1>
   <p align="center">
-    Your AI trading copilot — scans the market, finds swing trade setups,<br>
-    manages your risk, and only trades when <strong>you</strong> approve.
+    AI-assisted swing trading with human approval for every trade.<br>
+    Scans the market, finds setups, manages risk — you stay in control.
   </p>
 </p>
 
 <p align="center">
-  <a href="#what-does-it-do"><strong>What It Does</strong></a> ·
-  <a href="#how-it-works"><strong>How It Works</strong></a> ·
-  <a href="#safety-first"><strong>Safety</strong></a> ·
-  <a href="#system-overview"><strong>Architecture</strong></a> ·
-  <a href="docs/00-product/open-decisions.md"><strong>Decisions</strong></a>
+  <a href="#features"><strong>Features</strong></a> ·
+  <a href="#screenshots"><strong>Screenshots</strong></a> ·
+  <a href="#getting-started"><strong>Getting Started</strong></a> ·
+  <a href="#architecture"><strong>Architecture</strong></a> ·
+  <a href="#trading-strategy"><strong>Strategy</strong></a> ·
+  <a href="#safety"><strong>Safety</strong></a>
 </p>
 
 ---
 
-## What Does It Do?
+## What Is SwingRB?
 
-**SwingRB is an AI assistant that helps you swing trade US stocks using your existing Interactive Brokers or Charles Schwab account.**
+SwingRB is an **AI-assisted swing trading system** for US equities. It scans thousands of stocks, identifies high-probability setups using proven technical criteria, calculates risk-appropriate position sizes, and presents you with a clear trade proposal — but **nothing happens without your explicit approval**.
 
-Instead of spending hours every morning scanning charts, checking earnings calendars, and calculating position sizes, SwingRB does that work for you — then presents you with a clear trade proposal to approve or reject. Nothing happens to your money without your explicit say-so.
-
-### The daily experience
-
-**☀️ Before the market opens**, SwingRB:
-- Checks the market health (are conditions favorable for new trades?)
-- Scans thousands of stocks for high-quality setups
-- Reviews your open positions (are stops still in place? any earnings coming?)
-- Delivers a morning briefing to your dashboard
-
-**📊 During market hours**, when it finds a setup:
-- Evaluates the stock against 8 proven technical criteria
-- Calculates exactly how many shares to buy and where to place your stop
-- Constructs a complete trade plan: entry price, stop-loss, profit target
-- **Sends you a proposal to review and approve** — with one-click execution
-
-**🌙 After the close**, SwingRB:
-- Verifies all your stops are still in place at the broker
-- Logs the day's results and updates your trade journal
-- Checks for after-hours earnings that might affect your positions
-- Prepares notes for tomorrow
-
-### What makes it different
-
-| Traditional approach | With SwingRB |
-|---------------------|-----------------|
-| Manually scan charts for hours | AI scans 3,000+ stocks in minutes |
-| Forget to check earnings dates | Automatic earnings blackout protection |
-| Emotional position sizing | Rule-based sizing: never risk more than 0.75% per trade |
-| Miss your stop-loss | Broker-confirmed stop on every position, verified daily |
-| Lose track of trades | Automatic journal with R-multiples and lessons |
-| No idea if strategy works | Built-in performance tracking with expectancy analysis |
-
-### Who is it for?
-
-SwingRB is designed for **one person** — a self-directed trader who:
-- Has an existing IBKR or Schwab brokerage account (or is willing to open one)
-- Wants to swing trade US equities (hold 2-20 days)
-- Believes in a systematic, rule-based approach rather than gut-feel trading
-- Wants AI to do the research but keeps full control over every order
-- Has at least $25,000 to avoid pattern day trader restrictions
-
-It is **not** a black-box algorithm that trades for you. You see everything it does and why. You approve every trade. You can override or ignore any suggestion.
+The AI proposes. You approve. Deterministic code executes.
 
 ---
 
-## How It Works
+## Features
 
-**The AI proposes. You approve. Deterministic code executes.**
+### Trading Dashboard (17 pages, 29 API routes)
+
+| Page | What It Does |
+|------|-------------|
+| **Overview** | Equity card, P&L, market regime gauge, tabbed panels (positions / pending / alerts / circuit breakers) |
+| **Positions** | Open positions with entry/stop/target, P&L, progress bars, managed-by badges |
+| **Orders** | Full order lifecycle with state machine, bracket trees, fill details |
+| **Proposals** | Trade proposals with one-click approve/reject, toast notifications, risk gate results |
+| **Approvals** | Pending approval queue with hash verification and drift detection |
+| **Performance** | Equity curve chart, R-distribution histogram, monthly returns heatmap, trade stats |
+| **Risk** | Circuit breaker gauges (daily loss, drawdown, heat, position count), gradient progress bars |
+| **Discover** | Market scanning results, candidate evaluation, regime context |
+| **Watchlist** | Persistent watchlist with price alerts and entry zone proximity |
+| **Alerts** | Notification center with categories, acknowledge actions, deduplication |
+| **Journal** | Trade journal with R-multiples, lessons learned, setup snapshots |
+| **Chat** | AI agent conversation interface with tool rendering |
+| **Briefings** | Morning/EOD/weekly review displays |
+| **Health** | Service status, data freshness indicators, reconciliation status |
+| **Replay** | Historical market replay with timeline and decision log |
+| **Settings** | Strategy config, trading mode (paper/live), kill switch |
+| **Login** | Passphrase auth with animated glassmorphism UI |
+
+### UI / UX
+
+- **Glassmorphism dark theme** — true-black background, backdrop-blur panels, indigo accent glow
+- **Dot grid background** with radial gradient fade
+- **Radix UI primitives** — Tooltip, Dialog, DropdownMenu, Progress, Tabs, Switch (all wrapped and themed)
+- **Trading charts** — TradingView candlestick charts (Lightweight Charts v5), equity curve, R-distribution histogram, monthly returns heatmap (Recharts)
+- **Command palette** — `⌘K` fuzzy search across all pages and actions (cmdk)
+- **Toast notifications** — rich colored toasts on approve/reject actions (sonner)
+- **Animations** — shimmer skeletons, fade-up page transitions, stagger-children entrance, count-up numbers, floating login orbs
+- **Auto-hiding scrollbars** — appear on hover, invisible otherwise (Webkit + Firefox)
+- **Responsive** — sidebar collapses, mobile-aware layouts
+
+### Backend Services
+
+| Service | What It Does |
+|---------|-------------|
+| **Auth** | Bcrypt passphrase login, 24h sessions, session cleanup |
+| **Broker Adapters** | Alpaca (paper + live) and IBKR (Client Portal Gateway) with rate limiter and ConID resolver |
+| **Risk Engine** | Portfolio heat, drawdown, concentration, 12-check deterministic risk gate |
+| **Order Service** | State machine (PENDING → SUBMITTED → FILLED/REJECTED), WAL for crash recovery, bracket orders |
+| **Proposal Service** | CRUD, risk gate evaluation, SHA-256 approval hash binding, drift detection |
+| **Reconciliation** | Startup + periodic + EOD broker-authoritative position/order/cash reconciliation |
+| **Quote Service** | Real-time quotes with Redis cache, SSE streaming, batch API |
+| **Regime Classifier** | SPY/QQQ/VIX/breadth → RISK_ON / MODERATE / CAUTIOUS / RISK_OFF |
+| **Alert Service** | Event-driven creation, deduplication, cooldowns |
+| **Health Service** | Service checks, data freshness SLAs, cron status |
+| **Performance Service** | Stats computation, trade results, R-multiple tracking |
+| **Journal Service** | CRUD with tagging, search, trade linking |
+| **Background Jobs** | Scheduled reconciliation, alert evaluation, session cleanup |
+| **Audit Service** | Immutable event log with hash chain integrity |
+| **Trading Gate** | Mode enforcement (PAPER/LIVE/DISABLED), kill switch |
+
+---
+
+## Tech Stack
+
+| Layer | Technology |
+|-------|-----------|
+| **Framework** | [Next.js 16.4.3](https://nextjs.org/) (App Router, Turbopack) |
+| **Language** | TypeScript, React 19.3 |
+| **Styling** | [Tailwind CSS v4](https://tailwindcss.com/) with CSS custom properties |
+| **UI Primitives** | [Radix UI](https://www.radix-ui.com/) (Tooltip, Dialog, DropdownMenu, Progress, Tabs, Switch) |
+| **Charts** | [Lightweight Charts v5](https://tradingview.github.io/lightweight-charts/) (candlesticks) · [Recharts 3](https://recharts.org/) (equity curve, histograms, sparklines) |
+| **Animations** | [Framer Motion 14](https://www.framer.com/motion/) · CSS keyframes |
+| **Command Palette** | [cmdk](https://cmdk.paco.me/) |
+| **Notifications** | [sonner](https://sonner.emilkowal.dev/) |
+| **Data Fetching** | [SWR 2](https://swr.vercel.app/) with auto-refresh |
+| **Database** | PostgreSQL 16 ([Drizzle ORM](https://orm.drizzle.team/)) |
+| **Cache** | Redis 7 (quotes, rate limits, MCP responses) |
+| **Auth** | bcryptjs + server-side sessions |
+| **Broker APIs** | [Alpaca Trading API](https://docs.alpaca.markets/) · [IBKR Web API](https://www.interactivebrokers.com/campus/ibkr-api-page/cpapi-v1/) |
+| **Infrastructure** | Podman/Docker Compose |
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+- **Node.js 20+** and **npm**
+- **Podman** or **Docker** (for PostgreSQL and Redis)
+- **Alpaca account** (free paper trading) — [sign up here](https://app.alpaca.markets/)
+
+### 1. Clone and install
+
+```bash
+git clone https://github.com/rrbanda/SwingRB.git
+cd SwingRB/web
+npm install
+```
+
+### 2. Start infrastructure
+
+```bash
+# From the repo root
+podman compose up -d    # or: docker compose up -d
+```
+
+This starts PostgreSQL 16 and Redis 7 locally.
+
+### 3. Configure environment
+
+```bash
+# Copy the template
+cp ../.env.example .env.local
+
+# Edit .env.local and fill in:
+#   - ALPACA_KEY_ID and ALPACA_SECRET_KEY (from your Alpaca dashboard)
+#   - SESSION_SECRET (generate: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")
+#   - AUTH_PASSPHRASE_HASH (generate: node -e "require('bcryptjs').hash('your-passphrase',12).then(console.log)")
+```
+
+### 4. Run the database migration
+
+```bash
+npx drizzle-kit push
+```
+
+### 5. Start the dev server
+
+```bash
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000) and log in with your passphrase.
+
+> **Default dev passphrase:** `swingrb` (works without setting `AUTH_PASSPHRASE_HASH`)
+
+---
+
+## Project Structure
 
 ```
-   AI scans the market
-        ↓
-   Finds a promising setup
-        ↓
-   Calculates risk and position size
-        ↓
-   Drafts a trade plan (entry, stop, target)
-        ↓
-   Runs safety checks (risk limits, data quality, portfolio heat)
-        ↓
-   Sends you the proposal  ← YOU ARE HERE
-        ↓
-   You review and approve (or reject)
-        ↓
-   System places the bracket order at your broker
-        ↓
-   Monitors the position, trails stops, manages exits
-        ↓
-   Logs everything in your trade journal
+SwingRB/
+├── AGENTS.md                         # Mandatory rules for AI coding agents
+├── CLAUDE.md                         # Claude Code entry point
+├── compose.yml                       # PostgreSQL + Redis (Podman/Docker)
+├── .env.example                      # Environment template (no secrets)
+│
+├── web/                              # Next.js application (138 source files)
+│   ├── src/
+│   │   ├── app/
+│   │   │   ├── (dashboard)/          # 16 dashboard pages + layout
+│   │   │   ├── api/                  # 29 API route handlers
+│   │   │   ├── login/                # Auth page
+│   │   │   ├── layout.tsx            # Root layout (TooltipProvider, Toaster)
+│   │   │   └── globals.css           # Design system (glassmorphism, animations)
+│   │   ├── components/
+│   │   │   ├── ui/                   # 11 reusable primitives (Card, Dialog, PriceChart…)
+│   │   │   ├── shell/                # Header, Sidebar, CommandPalette, ModeBadge, HealthDot
+│   │   │   ├── overview/             # EquityCard, PnlCard, RegimeCard, AlertFeed…
+│   │   │   ├── performance/          # EquityCurve, RDistribution, MonthlyReturns
+│   │   │   └── chat/                 # ChatThread, AgentToolkit, Markdown
+│   │   ├── lib/
+│   │   │   ├── broker/               # Alpaca + IBKR adapters, rate limiter, ConID resolver
+│   │   │   ├── services/             # 16 backend services (risk, orders, proposals…)
+│   │   │   └── hooks/                # 12 SWR data hooks
+│   │   ├── db/                       # Drizzle schema (12 tables)
+│   │   ├── mocks/                    # Development mock data
+│   │   ├── providers/                # Auth, Theme, TradingMode context
+│   │   └── types/                    # Shared TypeScript types
+│   ├── drizzle.config.ts
+│   ├── package.json
+│   └── tsconfig.json
+│
+├── docs/                             # 43 specification documents
+│   ├── 00-product/                   # PRD, personas, decisions, charter
+│   ├── 01-trading/                   # Strategy, risk, paper trading
+│   ├── 02-architecture/              # System design, ADRs, threat model
+│   ├── 03-contracts/                 # Domain model, broker adapter, events
+│   ├── 04-delivery/                  # Backlog, quality gates, test plan
+│   └── 05-experience/               # UX spec, notifications
+│
+├── product-skills/                   # 48 runtime agent skill definitions
+│   ├── references/CONFIG.md          # 200+ trading parameters
+│   ├── scan-market/                  # Universe screening
+│   ├── execute-entry/                # Order submission
+│   ├── portfolio-risk-gate/          # 12-check risk veto
+│   ├── approve-trade/                # SHA-256 approval binding
+│   └── …                            # 43 more skills
+│
+└── specs/                            # 5 feature specifications
+    ├── AR-001-discovery.md           # Setup discovery and ranking
+    ├── AR-002-approved-execution.md  # Human-approved order submission
+    ├── AR-003-position-lifecycle.md  # Position management
+    └── AR-004-risk-controls.md       # Risk gates and emergencies
 ```
 
-You interact with SwingRB through a **web dashboard** that shows your positions, performance, and pending proposals, plus a **chat interface** where you can ask questions like "Why did you pick AAPL?" or "What's my risk exposure right now?"
-
 ---
 
-## Safety First
-
-SwingRB treats your money as at risk and is built to protect it:
-
-- **You approve every live trade.** The AI cannot spend your money without your cryptographic authorization.
-- **Every position has a stop-loss.** Verified at the broker, checked daily. If a stop is ever missing, the system alerts you immediately.
-- **Risk limits are enforced automatically.** Even if you approve a trade, it's blocked if it would exceed your daily loss limit (2%), drawdown threshold (6%), or portfolio heat ceiling.
-- **Starts in paper trading.** Uses simulated money until you've proven the system works and explicitly promote to live.
-- **Your broker is the source of truth.** SwingRB never assumes it knows your positions — it checks with your broker and reconciles every day.
-- **Kill switch.** One command cancels all pending entries instantly. Protective stops are never cancelled.
-
-<details>
-<summary><strong>Technical safety details</strong></summary>
-
-| Control | Mechanism |
-|---------|-----------|
-| Triple safety gate | `validate-data` → `portfolio-risk-gate` → `approve-trade` before any order |
-| Approval hash binding | SHA-256 hash of 22 order fields; any change invalidates approval |
-| Portfolio circuit breakers | 2% daily loss, 6% drawdown pause, 10% hard stop |
-| Regime-adaptive sizing | 0.75% risk-on → 0.50% moderate → 0.25% cautious → 0% risk-off |
-| Reconcile before retry | Never resubmit on timeout; query broker state by `client_order_id` first |
-| Paper/live isolation | Separate credentials, separate endpoints, separate environments |
-
-</details>
-
----
-
-## Supported Brokers
-
-| Broker | Paper Trading | Live Trading | Notes |
-|--------|:------------:|:------------:|-------|
-| **Interactive Brokers** | ✅ | ✅ | Primary broker. Best execution, international markets. |
-| **Charles Schwab** | ❌ (use IBKR paper) | ✅ | $0 commissions. Requires weekly re-auth. |
-| ~~Fidelity~~ | — | — | No retail trading API exists (confirmed Oct 2026). |
-
-Works with your **existing** brokerage account — no need to open a new one.
-
----
-
-## Trading Strategy
-
-SwingRB uses a **proven, systematic swing trading methodology** based on Mark Minervini's work (*Trade Like a Stock Market Wizard*):
-
-- **Only buys stocks in strong uptrends** — price above rising moving averages, near 52-week highs
-- **Waits for low-risk entries** — looks for Volatility Contraction Patterns (price tightens before breakout)
-- **Sizes positions by risk, not conviction** — never risks more than 0.75% of your account on one trade
-- **Always has an exit plan** — stop-loss, profit target, and time stop defined before entry
-- **Adapts to market conditions** — reduces exposure in weak markets, stops trading entirely in bear markets
-- **Holds 2-20 days** — long enough to capture a swing, short enough to limit exposure
-
-<details>
-<summary><strong>Detailed strategy parameters</strong></summary>
-
-| Parameter | Value |
-|-----------|-------|
-| Per-trade risk (risk-on) | 0.75% of equity |
-| Per-trade risk (cautious) | 0.25% of equity |
-| Max portfolio heat | 3.0% (risk-on) |
-| Max positions | 5-6 (risk-on) |
-| Daily loss limit | 2% → block new entries |
-| Drawdown pause | 6% from high-water mark |
-| Drawdown hard stop | 10% → managed closure |
-| Universe | US-listed, price ≥ $5, volume ≥ 500K, market cap ≥ $500M |
-| Excluded | OTC, ADRs, SPACs, leveraged ETFs, options |
-
-Full parameters: [`product-skills/references/CONFIG.md`](product-skills/references/CONFIG.md) (200+ named variables).
-
-</details>
-
----
-
-## System Overview
-
-<details>
-<summary><strong>Trading pipeline (7 stages)</strong></summary>
-
-| Stage | What happens | Key skill |
-|-------|-------------|-----------|
-| **Intelligence** | Morning briefing, market regime assessment, universe screening | `morning-briefing` · `assess-market-regime` · `scan-market` |
-| **Evaluation** | Setup validation (SEPA/VCP), catalyst screening, risk/reward analysis | `evaluate-setup` · `analyze-catalysts` · `risk-sizing` |
-| **Planning** | Exact order construction with entry, stop, target, expiry | `draft-trade-plan` |
-| **Safety gates** | Data quality → portfolio risk gate → human approval (triple gate) | `validate-data` · `portfolio-risk-gate` · `approve-trade` |
-| **Execution** | Bracket order submission, fill confirmation, protective order verification | `execute-entry` · `execute-exit` |
-| **Lifecycle** | Stop trailing, scaling, corporate actions, error recovery | `manage-position` · `handle-order-error` · `reconcile-broker` |
-| **Review** | Trade journal, daily/weekly/monthly/quarterly reviews | `end-of-day-review` · `weekly-review` · `monthly-review` |
-
-</details>
-
-### Architecture
+## Architecture
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
@@ -209,204 +244,102 @@ Full parameters: [`product-skills/references/CONFIG.md`](product-skills/referenc
 │                    ┌─────────▼──────────┐                       │
 │                    │  Broker Adapter    │                       │
 │                    │  ┌──────┬────────┐ │                       │
-│                    │  │ IBKR │ Schwab │ │                       │
-│                    │  │(pri) │ (sec)  │ │                       │
+│                    │  │Alpaca│  IBKR  │ │                       │
+│                    │  │(paper│  (alt)  │ │                       │
+│                    │  │+live)│        │ │                       │
 │                    │  └──────┴────────┘ │                       │
 │                    └────────────────────┘                       │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
-### Technology Stack
+### Key Design Principles
 
-<details>
-<summary><strong>Full stack details</strong></summary>
-
-| Layer | Technology |
-|-------|-----------|
-| Language | Python 3.12+ |
-| Agent framework | [Hermes](https://github.com/hermes-ai) — MCP-native, persistent memory, cron blueprints |
-| Broker | [IBKR Web API](https://www.interactivebrokers.com/docs/web-api) (primary) · [Schwab Trader API](https://developer.schwab.com) (secondary) |
-| Market data | Broker-provided data · [momentum-mcp](https://github.com/momentum-mcp) (101 tools) · Equibles · Finviz |
-| Database | PostgreSQL 16 (audit trail, events, positions) |
-| Cache | Redis 7 (MCP response caching, rate limits) |
-| Secrets | HashiCorp Vault (paper/live credential isolation) |
-| Deployment | Docker Compose on VPS |
-| CI/CD | GitHub Actions |
-
-</details>
+1. **No direct LLM trading authority** — the AI proposes; deterministic code with human approval executes
+2. **Triple safety gate** — `validate-data` → `portfolio-risk-gate` → `approve-trade` before any order
+3. **Broker is source of truth** — positions reconciled against broker, never assumed
+4. **Fail closed** — uncertain data, missing stops, or exceeded limits → block, don't guess
+5. **Paper by default** — `TRADING_MODE=PAPER` is the server-enforced default; live requires promotion gates
 
 ---
 
-## Project Structure
+## Trading Strategy
 
-```
-SwingRB/
-├── AGENTS.md                    # Mandatory instructions for AI coding agents
-├── CLAUDE.md                    # Claude Code entry point → AGENTS.md
-├── LICENSE                      # MIT
-├── README.md                    # ← You are here
-│
-├── docs/                        # 35 specification documents
-│   ├── 00-product/              # PRD, personas, decisions, charter
-│   ├── 01-trading/              # Strategy, risk, market data, paper trading
-│   ├── 02-architecture/         # System design, threat model, ADRs
-│   │   └── adrs/                # Architecture Decision Records
-│   ├── 03-contracts/            # Domain model, broker adapter, events
-│   ├── 04-delivery/             # Backlog, quality gates, test plan, CI/CD
-│   └── 05-experience/           # UX, notifications
-│
-├── product-skills/              # 48 runtime trading agent skills
-│   ├── references/CONFIG.md     # Centralized trading parameters
-│   ├── scan-market/             # Universe screening and candidate ranking
-│   ├── evaluate-setup/          # SEPA/VCP pattern validation
-│   ├── draft-trade-plan/        # Order construction with entry/stop/target
-│   ├── execute-entry/           # Bracket order submission and fill confirmation
-│   ├── manage-position/         # Stop trailing, scaling, corporate actions
-│   ├── portfolio-risk-gate/     # 12-check deterministic risk veto
-│   ├── approve-trade/           # SHA-256 hash-bound approval with expiry
-│   ├── emergency-procedures/    # Kill switch, managed closure, disconnect recovery
-│   └── ... (26 more skills)     # See docs/02-architecture/runtime-agent-skills.md
-│
-└── specs/                       # 5 implementable feature specifications
-    ├── AR-000-readiness.md      # Repository readiness contract
-    ├── AR-001-discovery.md      # Setup discovery and ranking
-    ├── AR-002-approved-execution.md  # Human-approved order submission
-    ├── AR-003-position-lifecycle.md  # Position and protective order management
-    └── AR-004-risk-controls.md  # Risk gates and emergency controls
-```
+SwingRB implements **STRAT-001** — a systematic swing trading methodology based on Mark Minervini's SEPA criteria and Volatility Contraction Patterns (VCP):
+
+| Parameter | Value |
+|-----------|-------|
+| Per-trade risk (risk-on) | 0.75% of equity |
+| Per-trade risk (cautious) | 0.25% of equity |
+| Max portfolio heat | 3.0% |
+| Max positions | 5–6 |
+| Daily loss limit | 2% → block new entries |
+| Drawdown pause | 6% from high-water mark |
+| Drawdown hard stop | 10% → managed closure |
+| Hold period | 2–20 days |
+| Universe | US-listed, price ≥ $5, volume ≥ 500K, market cap ≥ $500M |
+
+Full parameters: [`product-skills/references/CONFIG.md`](product-skills/references/CONFIG.md) (200+ named variables)
+
+---
+
+## Safety
+
+SwingRB treats your capital as at risk:
+
+- **You approve every live trade** — cryptographic authorization required
+- **Every position has a stop-loss** — verified at the broker, checked daily
+- **Risk limits enforced automatically** — even approved trades are blocked if they breach limits
+- **Starts in paper trading** — simulated money until promotion gates are passed
+- **Reconcile before retry** — never resubmit on timeout; check broker state first
+- **Kill switch** — one click cancels all pending entries (protective stops are never cancelled)
+
+---
+
+## Supported Brokers
+
+| Broker | Paper | Live | Notes |
+|--------|:-----:|:----:|-------|
+| **Alpaca** | ✅ | ✅ | Recommended. Free paper trading, no gateway needed. |
+| **Interactive Brokers** | ✅ | ✅ | Requires Client Portal Gateway running locally. |
+| ~~Fidelity~~ | — | — | No retail trading API (confirmed Oct 2026). |
 
 ---
 
 ## Agent Skills
 
-SwingRB's runtime behavior is defined by **48 product skills** — each a self-contained procedure following the [agentskills.io](https://agentskills.io/specification) SKILL.md format with YAML frontmatter, Hermes metadata, and step-by-step procedures.
-
-### Complete Skill Map
+SwingRB's runtime behavior is defined by **48 product skills** — self-contained procedure documents following the [agentskills.io](https://agentskills.io/specification) SKILL.md format.
 
 <details>
-<summary><strong>Intelligence & Discovery</strong> (6 skills)</summary>
+<summary><strong>View all 48 skills grouped by category</strong></summary>
 
-| Skill | Purpose | Schedule |
-|-------|---------|----------|
-| `morning-briefing` | Pre-market regime, positions, settlement, catalysts | 08:30 ET daily |
-| `assess-market-regime` | SPY/QQQ/VIX/breadth → RISK_ON/MODERATE/CAUTIOUS/OFF | On demand |
-| `scan-market` | 5 scan strategies across universe, scored and ranked | 09:15 ET daily |
-| `evaluate-setup` | SEPA 8-point template, VCP validation, R:R geometry | Per candidate |
-| `analyze-catalysts` | Earnings, SEC filings, news with provenance | Per candidate |
-| `watchlist-alerts` | Persistent watchlist with entry zone proximity alerts | Every 15 min |
+**Intelligence & Discovery** (6): `morning-briefing` · `assess-market-regime` · `scan-market` · `evaluate-setup` · `analyze-catalysts` · `watchlist-alerts`
 
-</details>
+**Planning & Approval** (4): `risk-sizing` · `draft-trade-plan` · `validate-data` · `approve-trade`
 
-<details>
-<summary><strong>Planning & Approval</strong> (4 skills)</summary>
+**Execution & Lifecycle** (6): `portfolio-risk-gate` · `execute-entry` · `execute-exit` · `manage-position` · `handle-order-error` · `reconcile-broker`
 
-| Skill | Purpose |
-|-------|---------|
-| `risk-sizing` | Position size from R-multiple framework, regime-adjusted |
-| `draft-trade-plan` | Complete order specification with entry/stop/target/expiry |
-| `validate-data` | 4-level data quality system (PASS/DEGRADED/STALE/UNAVAILABLE) |
-| `approve-trade` | SHA-256 hash-bound approval with authentication and expiry |
+**Review & Performance** (7): `end-of-day-review` · `trade-journal` · `explain-performance` · `weekly-review` · `monthly-review` · `quarterly-strategy-review` · `backtest-strategy`
 
-</details>
+**Operations & Safety** (6): `emergency-procedures` · `corporate-action-handler` · `market-calendar` · `tax-tracking` · `audit-trail` · `configure-notifications`
 
-<details>
-<summary><strong>Execution & Lifecycle</strong> (6 skills)</summary>
+**Setup & Configuration** (5): `onboard-account` · `configure-strategy` · `promote-to-live` · `demo-replay` · `agent-conversation`
 
-| Skill | Purpose |
-|-------|---------|
-| `portfolio-risk-gate` | 12 deterministic checks, fail-fast, ALLOW/BLOCK/REQUIRES_REVIEW |
-| `execute-entry` | Bracket order submission, fill confirmation, protective verification |
-| `execute-exit` | Discretionary exits (time stop, thesis broken, earnings proximity) |
-| `manage-position` | Stop trailing, scaling in, ex-dividend adjustment, halt handling |
-| `handle-order-error` | 9 error scenarios with deterministic recovery procedures |
-| `reconcile-broker` | Broker-authoritative position/order/cash comparison |
-
-</details>
-
-<details>
-<summary><strong>Review & Performance</strong> (7 skills)</summary>
-
-| Skill | Purpose | Schedule |
-|-------|---------|----------|
-| `end-of-day-review` | Reconciliation, stop verification, P&L log, next-day prep | 16:15 ET daily |
-| `trade-journal` | Entry/exit recording with R-multiples and lessons | Per trade |
-| `explain-performance` | Attribution analysis (strategy, market, execution) | On demand |
-| `weekly-review` | Net R, weekend risk, adherence scoring, one improvement | Saturday |
-| `monthly-review` | Setup breakdown, MFE/MAE, degradation detection | 1st Saturday |
-| `quarterly-strategy-review` | Walk-forward validation, continuation decision | Quarterly |
-| `backtest-strategy` | Historical evaluation with bias declaration and go/no-go | On demand |
-
-</details>
-
-<details>
-<summary><strong>Operations & Safety</strong> (6 skills)</summary>
-
-| Skill | Purpose |
-|-------|---------|
-| `emergency-procedures` | Kill switch, managed closure, broker disconnect, credential rotation |
-| `corporate-action-handler` | Split/dividend/merger detection and position adjustment |
-| `market-calendar` | NYSE holidays, half days, FOMC, earnings seasons |
-| `tax-tracking` | Wash sales, cost basis, Form 8949 preparation |
-| `audit-trail` | Immutable event log with hash chain integrity |
-| `configure-notifications` | Channel routing, quiet hours, escalation chain |
-
-</details>
-
-<details>
-<summary><strong>Setup & Configuration</strong> (5 skills)</summary>
-
-| Skill | Purpose |
-|-------|---------|
-| `onboard-account` | IBKR/Schwab account setup, API configuration, smoke test |
-| `configure-strategy` | CONFIG.md parameter walkthrough, versioned snapshots |
-| `promote-to-live` | Paper→live gate: 25+ prerequisite checklist, graduated exposure |
-| `demo-replay` | Historical market replay through the full pipeline |
-| `agent-conversation` | Explanation patterns, ambiguous request handling, refusal guardrails |
-
-</details>
-
-<details>
-<summary><strong>UI / Dashboard</strong> (14 skills)</summary>
-
-| Skill | Purpose |
-|-------|---------|
-| `ui-shell` | App shell, navigation, layout, theme, WebSocket management, error boundaries |
-| `agent-chat-interface` | Agent conversation UI with @assistant-ui/react, Hermes relay, tool rendering |
-| `dashboard-overview` | Landing page: equity, positions, approvals, alerts, circuit breakers |
-| `dashboard-positions` | Position detail, order lifecycle, trade history, equity curve |
-| `dashboard-discovery` | Scan results, candidate evaluation, watchlist, regime context |
-| `dashboard-performance` | Equity curves, R-multiples, MFE/MAE, benchmark comparison |
-| `dashboard-risk` | Circuit breaker gauges, heat map, correlation, sector exposure |
-| `dashboard-approval` | Approval form with hash verification, drift check, Ed25519, expiry |
-| `dashboard-orders` | Order tracking, bracket trees, fill details, state machines |
-| `dashboard-journal` | Journal entries, setup snapshots, rule adherence, pattern recognition |
-| `dashboard-health` | Service status, data freshness, cron jobs, reconciliation |
-| `dashboard-alerts` | Notification center, categories, preferences, escalation |
-| `dashboard-briefing` | Morning/EOD/weekly review displays with history |
-| `dashboard-replay` | Historical replay with timeline, decision log, demo scenarios |
+**UI / Dashboard** (14): `ui-shell` · `agent-chat-interface` · `dashboard-overview` · `dashboard-positions` · `dashboard-discovery` · `dashboard-performance` · `dashboard-risk` · `dashboard-approval` · `dashboard-orders` · `dashboard-journal` · `dashboard-health` · `dashboard-alerts` · `dashboard-briefing` · `dashboard-replay`
 
 </details>
 
 ---
 
-## Decision Register
+## Documentation
 
-All 15 product decisions have been approved. Key selections:
-
-| Decision | Selection |
-|----------|-----------|
-| Broker | **IBKR** (primary) + **Schwab** (secondary) — existing accounts, bracket orders, multi-market |
-| Market data | IBKR/Schwab market data + momentum-mcp + Equibles + Finviz |
-| Paper trading | IBKR paper account (Schwab has no API paper trading) |
-| Account | Individual cash, US-domiciled, no margin, $25K minimum |
-| Strategy | STRAT-001: Minervini SEPA + VCP + pullback (single strategy) |
-| Tech stack | Python 3.12 + Hermes + FastAPI + PostgreSQL + Redis |
-| Hosting | Docker Compose on VPS + HashiCorp Vault |
-| Approval UX | CLI + Ed25519 signing + SHA-256 hash binding |
-| Go-live gates | 100+ backtest trades, 50+ paper trades, 60 days paper, Sharpe > 0.5 |
-| ~~Fidelity~~ | Not supported — no public retail trading API exists (confirmed Oct 2026) |
-
-Full decision records with rejected alternatives and supporting evidence: [`docs/00-product/open-decisions.md`](docs/00-product/open-decisions.md)
+| Area | Documents |
+|------|-----------|
+| **Product** | [PRD](docs/00-product/prd.md) · [Decisions](docs/00-product/open-decisions.md) · [Charter](docs/00-product/product-charter.md) · [Personas](docs/00-product/personas.md) |
+| **Trading** | [Strategy](docs/01-trading/strategy-spec.md) · [Risk Policy](docs/01-trading/risk-policy.md) · [Market Data](docs/01-trading/market-data-policy.md) · [Paper Trading](docs/01-trading/paper-trading-strategy.md) · [User Journeys](docs/01-trading/user-journeys.md) |
+| **Architecture** | [System](docs/02-architecture/system-architecture.md) · [Agent Orchestration](docs/02-architecture/agent-orchestration.md) · [Runtime Skills](docs/02-architecture/runtime-agent-skills.md) · [Threat Model](docs/02-architecture/threat-model.md) · [ADRs](docs/02-architecture/adrs/) |
+| **Contracts** | [Broker Adapter](docs/03-contracts/broker-adapter.md) · [Domain Model](docs/03-contracts/domain-model.md) · [Trade Proposal](docs/03-contracts/trade-proposal.md) · [Events](docs/03-contracts/events.md) |
+| **Delivery** | [Backlog](docs/04-delivery/backlog.md) · [Quality Gates](docs/04-delivery/quality-gates.md) · [Test Plan](docs/04-delivery/test-plan.md) · [Stack](docs/04-delivery/stack-and-environments.md) |
+| **Experience** | [UX Spec](docs/05-experience/ux-spec.md) · [Notifications](docs/05-experience/notifications.md) |
 
 ---
 
@@ -414,123 +347,43 @@ Full decision records with rejected alternatives and supporting evidence: [`docs
 
 | Area | Status |
 |------|--------|
-| Product specifications | ✅ 35 documents, all decisions approved |
-| Architecture decisions | ✅ 3 ADRs accepted |
-| Feature specifications | ✅ 5 specs READY (unblocked) |
-| Trading agent skills | ✅ 48 skills written and cross-referenced (34 trading + 14 UI/dashboard) |
+| Product specifications | ✅ 43 documents, all decisions approved |
+| Architecture decisions | ✅ 4 ADRs accepted |
+| Feature specifications | ✅ 5 specs READY |
+| Trading agent skills | ✅ 48 skills written (34 trading + 14 dashboard) |
 | Configuration | ✅ 200+ parameters in CONFIG.md |
-| Quality gates | ✅ Gate 0 (design readiness) complete |
-| **Application code** | ⬜ Not started — Gate 0 just cleared |
-| Paper trading | ⬜ Pending M1 implementation |
-| Live trading | ⬜ Pending paper validation (DEC-15 gates) |
-
-### Milestones
-
-| Milestone | Scope | Status |
-|-----------|-------|--------|
-| **M0** — Design readiness | Specs, decisions, skills, quality gates | ✅ Complete |
-| **M1** — Intelligence & control | Data ingestion, strategy engine, risk service, approval | ⬜ Ready to start |
-| **M2** — Broker execution | Paper adapter, portfolio snapshot, live gateway, error handling | ⬜ Blocked by M1 |
-| **M3** — Experience & evaluation | Dashboard, alerts, replay, demo, operator runbooks | ⬜ Blocked by M2 |
-
----
-
-## Getting Started
-
-### For AI coding agents
-
-```bash
-# 1. Read the mandatory instructions
-cat AGENTS.md
-
-# 2. Read the relevant spec for your task
-cat specs/AR-001-discovery.md  # or whichever spec applies
-
-# 3. Read the skill(s) you'll implement
-cat product-skills/scan-market/SKILL.md
-cat product-skills/references/CONFIG.md
-
-# 4. Implement the smallest accepted scope, link to requirements
-```
-
-### For the product owner
-
-1. Review the [decision register](docs/00-product/open-decisions.md) — all 15 decisions are approved
-2. Review [quality gates](docs/04-delivery/quality-gates.md) — Gate 0 is clear
-3. Authorize M1 implementation from the [backlog](docs/04-delivery/backlog.md)
-4. Set up an IBKR paper trading account (via Client Portal) or connect an existing IBKR/Schwab account
-
-### For reviewers
-
-- [Threat model](docs/02-architecture/threat-model.md) — 10 threats with mandatory controls
-- [Risk policy](docs/01-trading/risk-policy.md) — safety invariants and emergency controls
-- [Broker adapter contract](docs/03-contracts/broker-adapter.md) — API invariants and test scenarios
-- [Paper trading strategy](docs/01-trading/paper-trading-strategy.md) — what paper proves and what it can't
-
----
-
-## Documentation Map
-
-| Document | Purpose |
-|----------|---------|
-| **Product** | |
-| [`prd.md`](docs/00-product/prd.md) | 16 capabilities (AR-F01–F16), non-functional requirements, V1 scope |
-| [`open-decisions.md`](docs/00-product/open-decisions.md) | 15 approved decisions with evidence and rejected alternatives |
-| [`product-charter.md`](docs/00-product/product-charter.md) | Vision, guiding principles, north-star metrics |
-| [`personas.md`](docs/00-product/personas.md) | Target user jobs-to-be-done |
-| [`uk-market-expansion.md`](docs/00-product/uk-market-expansion.md) | UK/LSE expansion gap analysis (future) |
-| **Trading** | |
-| [`strategy-spec.md`](docs/01-trading/strategy-spec.md) | STRAT-001 definition and acceptance tests |
-| [`risk-policy.md`](docs/01-trading/risk-policy.md) | Safety invariants, position limits, emergency controls |
-| [`market-data-policy.md`](docs/01-trading/market-data-policy.md) | Data categories, quality requirements, freshness SLAs |
-| [`paper-trading-strategy.md`](docs/01-trading/paper-trading-strategy.md) | What paper trading proves, bot mode, testing matrix |
-| [`user-journeys.md`](docs/01-trading/user-journeys.md) | 6 end-to-end user journeys (J1–J6) |
-| **Architecture** | |
-| [`system-architecture.md`](docs/02-architecture/system-architecture.md) | 10 bounded contexts, trust boundaries, runtime path |
-| [`agent-orchestration.md`](docs/02-architecture/agent-orchestration.md) | Agent roles, state machine, tool boundaries |
-| [`runtime-agent-skills.md`](docs/02-architecture/runtime-agent-skills.md) | 48-skill map, pipeline diagram, MCP dependency matrix |
-| [`threat-model.md`](docs/02-architecture/threat-model.md) | 10 threats with controls and required negative tests |
-| **Contracts** | |
-| [`broker-adapter.md`](docs/03-contracts/broker-adapter.md) | Broker API contract invariants and test scenarios |
-| [`domain-model.md`](docs/03-contracts/domain-model.md) | Core domain objects and relationships |
-| [`trade-proposal.md`](docs/03-contracts/trade-proposal.md) | Typed proposal format with all required fields |
-| [`events.md`](docs/03-contracts/events.md) | Event taxonomy and schema |
-| **Delivery** | |
-| [`backlog.md`](docs/04-delivery/backlog.md) | Milestones M0–M3 with dependency chains |
-| [`quality-gates.md`](docs/04-delivery/quality-gates.md) | Gates 0–4 checklists (design → paper → live → expansion) |
-| [`test-plan.md`](docs/04-delivery/test-plan.md) | Test strategy and negative path requirements |
-| [`stack-and-environments.md`](docs/04-delivery/stack-and-environments.md) | Technology stack, environments, deployment |
-
----
-
-## Safety and Disclaimers
-
-> **This software is for personal educational and research use.** It is not financial advice, not a registered investment advisory service, and not a recommendation to buy or sell any security.
->
-> **Trading involves substantial risk of loss.** Past performance — including backtests and paper trading results — does not guarantee future results. Paper trading results are simulated and may differ significantly from live trading outcomes.
->
-> **No autonomous live trading.** The system is designed so that no order can reach a live broker without explicit human approval through a cryptographically signed authorization. However, software can have bugs. The user is solely responsible for all trading decisions and their consequences.
->
-> **Stop-loss orders do not guarantee execution at the stop price.** Price gaps, trading halts, and low liquidity can result in fills significantly worse than the stop level.
+| **Web application** | ✅ **Built** — 17 pages, 29 API routes, 138 source files |
+| **Backend services** | ✅ **Built** — 16 services, dual broker adapter, risk engine |
+| **UI/UX** | ✅ **Built** — glassmorphism theme, trading charts, command palette |
+| Paper trading | 🔄 Ready for Alpaca paper account connection |
+| Live trading | ⬜ Pending paper validation and promotion gates |
 
 ---
 
 ## Contributing
 
-This project is currently in specification phase (M0 complete, M1 not started). Contributions should follow the rules in [`AGENTS.md`](AGENTS.md):
+Follow the rules in [`AGENTS.md`](AGENTS.md):
 
 1. **Read before writing.** Read `AGENTS.md` and the relevant spec before changing any file.
-2. **One issue, one PR.** Every change links to a requirement, includes tests, and passes quality gates.
-3. **No credentials in code.** No API keys, account IDs, or trading data in commits, fixtures, or logs.
-4. **No unsafe scope expansion.** No margin, short selling, options, or autonomous live orders without separate approval.
-5. **Test negative paths.** Stale data, rejected fills, partial fills, duplicate callbacks, disconnects, halts.
+2. **One issue, one PR.** Link requirements, include tests, pass quality gates.
+3. **No credentials in code.** No API keys, account IDs, or trading data in commits.
+4. **No unsafe scope expansion.** No margin, short selling, options, or autonomous live orders.
+5. **Test negative paths.** Stale data, rejected fills, partial fills, disconnects, halts.
+
+---
+
+## Disclaimers
+
+> **This software is for personal educational and research use.** It is not financial advice, not a registered investment advisory service, and not a recommendation to buy or sell any security.
+>
+> **Trading involves substantial risk of loss.** Past performance does not guarantee future results. Paper trading results are simulated and may differ significantly from live outcomes.
+>
+> **No autonomous live trading.** No order can reach a live broker without explicit human approval. However, software can have bugs. The user is solely responsible for all trading decisions.
+>
+> **Stop-loss orders do not guarantee execution at the stop price.** Price gaps, halts, and low liquidity can result in fills worse than the stop level.
 
 ---
 
 ## License
 
 [MIT](LICENSE) © 2026 Raghu Banda
-
----
-
-<sub>Built spec-first with AI coding agents. No application code exists yet — and that's by design. The specifications come first; the code follows when the design is proven.</sub>
