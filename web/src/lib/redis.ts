@@ -22,10 +22,9 @@ function getRedis(): Redis {
     globalForRedis.redis = new Redis(url, {
       maxRetriesPerRequest: 3,
       retryStrategy(times) {
-        if (times > 5) return null; // stop retrying
+        if (times > 5) return null;
         return Math.min(times * 200, 2000);
       },
-      lazyConnect: true,
     });
   }
   return globalForRedis.redis;
