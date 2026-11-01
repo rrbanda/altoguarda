@@ -35,8 +35,10 @@ import {
 } from "@assistant-ui/react";
 import { useChat } from "@ai-sdk/react";
 import { AssistantChatTransport, useAISDKRuntime } from "@assistant-ui/ai-sdk";
+import { createPortal } from "react-dom";
 import { ChatMarkdown } from "./markdown";
 import { agentToolkit } from "./agent-toolkit";
+import { ThreadListSidebar } from "./ThreadListSidebar";
 import { useTradingMode } from "@/providers/TradingModeProvider";
 
 /* ── Public entry point ─────────────────────────────────── */
@@ -147,9 +149,24 @@ function ChatThreadInner({
 
   return (
     <AssistantRuntimeProvider runtime={runtime} config={config}>
+      <ThreadListSidebarPortal />
       <Thread onNewChat={onNewChat} />
     </AssistantRuntimeProvider>
   );
+}
+
+/* ── Thread List Sidebar Portal ─────────────────────────── */
+
+function ThreadListSidebarPortal() {
+  const [target, setTarget] = useState<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const el = document.getElementById("thread-sidebar-portal");
+    setTarget(el);
+  }, []);
+
+  if (!target) return null;
+  return createPortal(<ThreadListSidebar />, target);
 }
 
 /* ── Clear Chat Dialog ──────────────────────────────────── */

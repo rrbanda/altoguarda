@@ -16,7 +16,7 @@ export async function GET() {
     return NextResponse.json({
       accountId: account.accountId.slice(-4), // last 4 only (AGENTS.md rule #7)
       mode: account.mode,
-      broker: "ibkr",
+      broker: broker.broker,
       equity: balances.equity,
       buyingPower: balances.buyingPower,
       cash: balances.cash,

@@ -22,7 +22,7 @@ const SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
  * In production, always set AUTH_PASSPHRASE_HASH via env.
  */
 const DEV_PASSPHRASE_HASH =
-  "$2b$12$E9UIjLT0BI5G6sdvHQlpH.qK4pYDg3PE7mHayD4lk6T4VZ8VaK0S2";
+  "$2b$12$J9q99cMkI9Dv/qyVPwmRoeWzJg.9Wu78Eca24uIo1NbFuYMO/IUg6";
 
 export async function verifyPassphrase(passphrase: string): Promise<boolean> {
   const hash = process.env.AUTH_PASSPHRASE_HASH || DEV_PASSPHRASE_HASH;

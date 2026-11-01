@@ -110,7 +110,7 @@ export async function runStartupReconciliation(): Promise<ReconciliationResult> 
 
   await db.insert(reconciliationRuns).values({
     runType: "STARTUP",
-    broker: "ibkr",
+    broker: getBroker().broker,
     positionsMatch,
     ordersMatch,
     cashMatch,
@@ -155,7 +155,7 @@ export async function runPeriodicReconciliation(): Promise<ReconciliationResult>
 
   await db.insert(reconciliationRuns).values({
     runType: "PERIODIC",
-    broker: "ibkr",
+    broker: getBroker().broker,
     positionsMatch,
     ordersMatch: true,
     cashMatch: true,
@@ -171,7 +171,7 @@ export async function runEodReconciliation(): Promise<ReconciliationResult> {
   // Override run type
   await db.insert(reconciliationRuns).values({
     runType: "EOD",
-    broker: "ibkr",
+    broker: getBroker().broker,
     positionsMatch: result.positionsMatch,
     ordersMatch: result.ordersMatch,
     cashMatch: result.cashMatch,

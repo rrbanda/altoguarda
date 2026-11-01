@@ -12,8 +12,13 @@ export async function GET(req: NextRequest) {
   if (error) return error;
 
   const mode = process.env.TRADING_MODE ?? "PAPER";
-  const broker = "ibkr";
-  const accountId = process.env.IBKR_ACCOUNT_ID ?? "";
+
+  // Detect broker from env
+  const isAlpaca = !!(process.env.ALPACA_KEY_ID && process.env.ALPACA_SECRET_KEY);
+  const broker = isAlpaca ? "alpaca" : "ibkr";
+  const accountId = isAlpaca
+    ? (process.env.ALPACA_KEY_ID ?? "")
+    : (process.env.IBKR_ACCOUNT_ID ?? "");
   // Mask to last 4 digits per AGENTS.md rule #7
   const maskedAccountId = accountId
     ? `****${accountId.slice(-4)}`
@@ -26,7 +31,7 @@ export async function GET(req: NextRequest) {
     serverControlled: true,
     message:
       mode === "PAPER"
-        ? "Running in PAPER mode. All orders go to IBKR paper account."
+        ? `Running in PAPER mode. All orders go to ${broker} paper account.`
         : "LIVE mode requires verified human approval for every order.",
   });
 }

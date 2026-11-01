@@ -226,7 +226,8 @@ export async function approveProposal(
 
   // Execute: submit bracket order
   try {
-    const accountId = process.env.IBKR_ACCOUNT_ID ?? "";
+    const broker = getBroker();
+    const account = await broker.getAccount();
     const mode = process.env.TRADING_MODE ?? "PAPER";
 
     const result = await submitBracketWithWal({
@@ -238,8 +239,8 @@ export async function approveProposal(
       targetPrice: parseFloat(proposal.targetPrice),
       quantity: proposal.quantity,
       entryOrderType: "LIMIT",
-      broker: "ibkr",
-      accountId,
+      broker: broker.broker,
+      accountId: account.accountId,
       mode,
     });
 
