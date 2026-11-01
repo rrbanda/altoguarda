@@ -1,0 +1,85 @@
+/**
+ * SWR hook for discovery / scan candidates
+ */
+
+"use client";
+
+import useSWR from "swr";
+import useSWRMutation from "swr/mutation";
+import { fetcher } from "@/lib/api/fetcher";
+
+interface ScanRun {
+  scanId: string;
+  status: "RUNNING" | "COMPLETED" | "FAILED" | "NO_TRADE";
+  regime: string | null;
+  candidateCount: number | null;
+  noTradeReason: string | null;
+  triggeredBy: string;
+  startedAt: string;
+  completedAt: string | null;
+}
+
+interface ScanCandidateRow {
+  id: number;
+  scanId: string;
+  symbol: string;
+  companyName: string | null;
+  score: number;
+  rank: number;
+  setupType: string;
+  currentPrice: string | null;
+  entryZone: string | null;
+  stopArea: string | null;
+  targetArea: string | null;
+  rewardToRisk: string | null;
+  volumeSignal: string | null;
+  relativeStrength: number | null;
+  sector: string | null;
+  earningsDays: number | null;
+  scansMatched: string[] | null;
+  riskNote: string | null;
+  trendStatus: string | null;
+  dataTimestamp: string | null;
+  createdAt: string;
+}
+
+interface DiscoveryResponse {
+  scan: ScanRun | null;
+  candidates: ScanCandidateRow[];
+}
+
+interface TriggerScanResponse {
+  scanId: string;
+  status: string;
+  message: string;
+}
+
+export type { ScanRun, ScanCandidateRow };
+
+export function useDiscovery() {
+  const swr = useSWR<DiscoveryResponse>("/api/discover", fetcher, {
+    refreshInterval: 10_000,
+  });
+
+  const isScanning = swr.data?.scan?.status === "RUNNING";
+
+  return {
+    ...swr,
+    scan: swr.data?.scan ?? null,
+    candidates: swr.data?.candidates ?? [],
+    isScanning,
+  };
+}
+
+async function triggerScan(url: string) {
+  const resp = await fetch(url, { method: "POST" });
+  if (!resp.ok) {
+    const body = await resp.json().catch(() => ({ error: "Scan failed" }));
+    throw new Error(body.error ?? `Scan trigger failed (${resp.status})`);
+  }
+  return resp.json() as Promise<TriggerScanResponse>;
+}
+
+export function useTriggerScan() {
+  return useSWRMutation("/api/discover/scan", triggerScan);
+}

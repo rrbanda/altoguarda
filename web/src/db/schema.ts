@@ -272,6 +272,55 @@ export const alerts = pgTable("alerts", {
     .defaultNow(),
 });
 
+// ── Scan Results (Discovery candidates) ──
+
+export const scanResults = pgTable(
+  "scan_results",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    scanId: uuid("scan_id").notNull(),
+    symbol: text("symbol").notNull(),
+    companyName: text("company_name"),
+    score: integer("score").notNull(),
+    rank: integer("rank").notNull(),
+    setupType: text("setup_type").notNull(),
+    currentPrice: numeric("current_price", { precision: 12, scale: 4 }),
+    entryZone: text("entry_zone"),
+    stopArea: text("stop_area"),
+    targetArea: text("target_area"),
+    rewardToRisk: numeric("reward_to_risk", { precision: 6, scale: 2 }),
+    volumeSignal: text("volume_signal"), // ACCUMULATION | DISTRIBUTION | NEUTRAL
+    relativeStrength: integer("relative_strength"),
+    sector: text("sector"),
+    earningsDays: integer("earnings_days"),
+    scansMatched: text("scans_matched").array(),
+    riskNote: text("risk_note"),
+    trendStatus: text("trend_status"),
+    dataTimestamp: timestamp("data_timestamp", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    index("idx_scan_results_scan_id").on(t.scanId),
+    index("idx_scan_results_score").on(t.score),
+  ]
+);
+
+export const scanRuns = pgTable("scan_runs", {
+  scanId: uuid("scan_id").primaryKey().defaultRandom(),
+  status: text("status").notNull().default("RUNNING"),
+  // RUNNING | COMPLETED | FAILED | NO_TRADE
+  regime: text("regime"),
+  candidateCount: integer("candidate_count"),
+  noTradeReason: text("no_trade_reason"),
+  triggeredBy: text("triggered_by").notNull().default("user"),
+  startedAt: timestamp("started_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+});
+
 // ── Config Snapshots ──
 
 export const configSnapshots = pgTable("config_snapshots", {

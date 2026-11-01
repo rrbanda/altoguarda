@@ -1,25 +1,680 @@
 "use client";
 
-import { Radar } from "lucide-react";
+import {
+  Radar,
+  AlertTriangle,
+  Play,
+  Loader2,
+  TrendingUp,
+  Clock,
+  ShieldAlert,
+  ArrowUpRight,
+  BarChart3,
+  Target,
+  Ban,
+} from "lucide-react";
+import { cn, formatCurrency } from "@/lib/utils";
+import { Card } from "@/components/ui/Card";
+import { Skeleton, TableRowSkeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
+import {
+  useDiscovery,
+  useTriggerScan,
+  type ScanCandidateRow,
+} from "@/lib/hooks/use-discovery";
+import type { SetupType } from "@/types/trading";
 
-export default function DiscoverPage() {
+/* ── Helpers ──────────────────────────────────────────────── */
+
+function setupBadgeColor(setup: string): string {
+  switch (setup) {
+    case "VCP":
+      return "bg-accent/10 text-accent";
+    case "PULLBACK":
+      return "bg-regime-moderate/10 text-regime-moderate";
+    case "BREAKOUT":
+      return "bg-profit/10 text-profit";
+    case "PEAD":
+      return "bg-regime-cautious/10 text-regime-cautious";
+    case "RS_LEADER":
+      return "bg-blue-500/10 text-blue-600 dark:text-blue-400";
+    case "CANSLIM":
+      return "bg-purple-500/10 text-purple-600 dark:text-purple-400";
+    default:
+      return "bg-muted text-muted-foreground";
+  }
+}
+
+function volumeIcon(signal: string | null) {
+  switch (signal) {
+    case "ACCUMULATION":
+      return (
+        <span className="inline-flex items-center gap-1 text-xs font-medium text-profit">
+          <TrendingUp className="h-3 w-3" /> Accum
+        </span>
+      );
+    case "DISTRIBUTION":
+      return (
+        <span className="inline-flex items-center gap-1 text-xs font-medium text-loss">
+          <TrendingUp className="h-3 w-3 rotate-180" /> Dist
+        </span>
+      );
+    default:
+      return (
+        <span className="text-xs text-muted-foreground">Neutral</span>
+      );
+  }
+}
+
+function scoreColor(score: number): string {
+  if (score >= 80) return "text-profit";
+  if (score >= 60) return "text-regime-moderate";
+  if (score >= 40) return "text-regime-cautious";
+  return "text-loss";
+}
+
+function formatRelativeTime(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime();
+  const mins = Math.floor(diff / 60_000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  return `${days}d ago`;
+}
+
+/* ── Score Bar ──────────────────────────────────────────── */
+
+function ScoreBar({ score }: { score: number }) {
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Discovery</h1>
-        <p className="text-sm text-muted-foreground">
-          AI-powered market scans and setup detection
-        </p>
+    <div className="flex items-center gap-2">
+      <div className="h-1.5 w-16 rounded-full bg-muted">
+        <div
+          className={cn(
+            "h-full rounded-full transition-all",
+            score >= 80
+              ? "bg-profit"
+              : score >= 60
+                ? "bg-regime-moderate"
+                : score >= 40
+                  ? "bg-regime-cautious"
+                  : "bg-loss"
+          )}
+          style={{ width: `${Math.min(score, 100)}%` }}
+        />
+      </div>
+      <span className={cn("text-xs font-bold tabular-nums", scoreColor(score))}>
+        {score}
+      </span>
+    </div>
+  );
+}
+
+/* ── Candidate Card (mobile) ──────────────────────────────── */
+
+function CandidateCard({ c }: { c: ScanCandidateRow }) {
+  const price = c.currentPrice != null ? parseFloat(c.currentPrice) : null;
+  const rr = c.rewardToRisk != null ? parseFloat(c.rewardToRisk) : null;
+
+  return (
+    <Card className="p-4 space-y-3">
+      <div className="flex items-start justify-between">
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-bold">{c.symbol}</span>
+            <span
+              className={cn(
+                "rounded-md px-2 py-0.5 text-[10px] font-semibold uppercase",
+                setupBadgeColor(c.setupType)
+              )}
+            >
+              {c.setupType}
+            </span>
+          </div>
+          {c.companyName && (
+            <p className="text-xs text-muted-foreground mt-0.5">
+              {c.companyName}
+            </p>
+          )}
+        </div>
+        <ScoreBar score={c.score} />
       </div>
 
-      <EmptyState
-        icon={Radar}
-        title="Agent scanning not connected"
-        description="Discovery requires the Hermes agent to scan for VCP, pullback, and breakout setups. Connect the agent via the Chat page to run market scans."
-        actionLabel="Open Agent Chat"
-        actionHref="/chat"
-      />
+      <div className="grid grid-cols-3 gap-3 text-xs">
+        <div>
+          <span className="text-muted-foreground">Price</span>
+          <p className="font-medium tabular-nums">
+            {price != null ? formatCurrency(price) : "–"}
+          </p>
+        </div>
+        <div>
+          <span className="text-muted-foreground">R:R</span>
+          <p className="font-medium tabular-nums">
+            {rr != null ? `${rr.toFixed(1)}:1` : "–"}
+          </p>
+        </div>
+        <div>
+          <span className="text-muted-foreground">Volume</span>
+          {volumeIcon(c.volumeSignal)}
+        </div>
+      </div>
+
+      {c.entryZone && (
+        <div className="flex gap-4 text-[11px]">
+          <span className="text-muted-foreground">
+            Entry: <span className="text-foreground font-medium">{c.entryZone}</span>
+          </span>
+          {c.stopArea && (
+            <span className="text-muted-foreground">
+              Stop: <span className="text-loss font-medium">{c.stopArea}</span>
+            </span>
+          )}
+          {c.targetArea && (
+            <span className="text-muted-foreground">
+              Target: <span className="text-profit font-medium">{c.targetArea}</span>
+            </span>
+          )}
+        </div>
+      )}
+
+      {c.trendStatus && (
+        <p className="text-[11px] text-muted-foreground leading-relaxed">
+          {c.trendStatus}
+        </p>
+      )}
+
+      <div className="flex items-center justify-between pt-1 border-t border-border/50">
+        <div className="flex items-center gap-2">
+          {c.sector && (
+            <span className="text-[10px] text-muted-foreground bg-muted/60 rounded px-1.5 py-0.5">
+              {c.sector}
+            </span>
+          )}
+          {c.scansMatched && c.scansMatched.length > 1 && (
+            <span className="text-[10px] font-medium text-accent bg-accent/10 rounded px-1.5 py-0.5">
+              {c.scansMatched.length} scans
+            </span>
+          )}
+        </div>
+        {c.relativeStrength != null && (
+          <span className="text-[10px] text-muted-foreground">
+            RS {c.relativeStrength}
+          </span>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+/* ── Scan Status Banner ──────────────────────────────────── */
+
+function ScanStatusBanner({
+  scan,
+}: {
+  scan: NonNullable<ReturnType<typeof useDiscovery>["scan"]>;
+}) {
+  if (scan.status === "NO_TRADE") {
+    return (
+      <Card className="flex items-center gap-3 border-regime-cautious/30 bg-regime-cautious/[0.06] px-4 py-3">
+        <Ban className="h-5 w-5 text-regime-cautious shrink-0" />
+        <div>
+          <p className="text-sm font-medium">No Trade — {formatRelativeTime(scan.startedAt)}</p>
+          <p className="text-xs text-muted-foreground">
+            {scan.noTradeReason ?? "No valid setups found in the current market conditions."}
+          </p>
+        </div>
+      </Card>
+    );
+  }
+
+  if (scan.status === "FAILED") {
+    return (
+      <Card className="flex items-center gap-3 border-loss/30 bg-loss/[0.06] px-4 py-3">
+        <AlertTriangle className="h-5 w-5 text-loss shrink-0" />
+        <div>
+          <p className="text-sm font-medium">Scan failed — {formatRelativeTime(scan.startedAt)}</p>
+          <p className="text-xs text-muted-foreground">
+            The agent encountered an error during scanning. Try again or check agent status.
+          </p>
+        </div>
+      </Card>
+    );
+  }
+
+  return null;
+}
+
+/* ── Page ──────────────────────────────────────────────────── */
+
+export default function DiscoverPage() {
+  const { candidates, scan, isLoading, error, isScanning, mutate } =
+    useDiscovery();
+  const { trigger: triggerScan, isMutating: isTriggeringRaw } =
+    useTriggerScan();
+  const isTriggering = isTriggeringRaw || isScanning;
+
+  async function handleRunScan() {
+    try {
+      await triggerScan();
+      mutate();
+    } catch (err) {
+      console.error("Scan trigger failed:", err);
+    }
+  }
+
+  /* ── Loading ──────────────────────────────────────────── */
+
+  if (isLoading) {
+    return (
+      <div className="space-y-6">
+        <div className="flex items-center justify-between">
+          <div>
+            <Skeleton className="h-8 w-40" />
+            <Skeleton className="mt-1 h-4 w-56" />
+          </div>
+          <Skeleton className="h-9 w-28 rounded-lg" />
+        </div>
+        <div className="grid gap-4 md:grid-cols-3">
+          <Skeleton className="h-24 rounded-xl" />
+          <Skeleton className="h-24 rounded-xl" />
+          <Skeleton className="h-24 rounded-xl" />
+        </div>
+        <Card className="overflow-hidden p-0">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border bg-muted/50">
+                  {[
+                    "#",
+                    "Symbol",
+                    "Setup",
+                    "Score",
+                    "Price",
+                    "Entry Zone",
+                    "R:R",
+                    "Volume",
+                    "RS",
+                    "Sector",
+                  ].map((h) => (
+                    <th
+                      key={h}
+                      className="whitespace-nowrap px-4 py-3 text-left text-xs font-medium text-muted-foreground"
+                    >
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                <TableRowSkeleton cols={10} />
+                <TableRowSkeleton cols={10} />
+                <TableRowSkeleton cols={10} />
+                <TableRowSkeleton cols={10} />
+                <TableRowSkeleton cols={10} />
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      </div>
+    );
+  }
+
+  /* ── Error ────────────────────────────────────────────── */
+
+  if (error) {
+    return (
+      <div className="space-y-6">
+        <h1 className="text-2xl font-bold">Discovery</h1>
+        <EmptyState
+          icon={AlertTriangle}
+          title="Failed to load scan results"
+          description={
+            error.message ?? "An unexpected error occurred. Try again."
+          }
+        />
+      </div>
+    );
+  }
+
+  /* ── Scanning in progress ──────────────────────────────── */
+
+  const hasCandidates = candidates.length > 0;
+
+  /* ── Summary stats ────────────────────────────────────── */
+
+  const vcpCount = candidates.filter((c) => c.setupType === "VCP").length;
+  const pullbackCount = candidates.filter(
+    (c) => c.setupType === "PULLBACK"
+  ).length;
+  const breakoutCount = candidates.filter(
+    (c) => c.setupType === "BREAKOUT"
+  ).length;
+  const otherCount = candidates.length - vcpCount - pullbackCount - breakoutCount;
+  const avgScore =
+    candidates.length > 0
+      ? Math.round(
+          candidates.reduce((s, c) => s + c.score, 0) / candidates.length
+        )
+      : 0;
+  const multiScanCount = candidates.filter(
+    (c) => c.scansMatched && c.scansMatched.length > 1
+  ).length;
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold">Discovery</h1>
+          <p className="text-sm text-muted-foreground">
+            AI-powered market scans and setup detection
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          {scan && scan.status !== "RUNNING" && (
+            <span className="text-xs text-muted-foreground flex items-center gap-1">
+              <Clock className="h-3 w-3" />
+              {formatRelativeTime(scan.completedAt ?? scan.startedAt)}
+            </span>
+          )}
+          <button
+            onClick={handleRunScan}
+            disabled={isTriggering}
+            className={cn(
+              "inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition-all shadow-[var(--shadow-sm)]",
+              isTriggering
+                ? "bg-muted text-muted-foreground cursor-not-allowed"
+                : "bg-accent text-accent-foreground hover:shadow-[var(--shadow-md)] hover:brightness-110 active:scale-[0.98]"
+            )}
+          >
+            {isTriggering ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Scanning…
+              </>
+            ) : (
+              <>
+                <Play className="h-4 w-4" />
+                Run Scan
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* Scanning indicator */}
+      {isScanning && (
+        <Card className="flex items-center gap-3 border-accent/30 bg-accent/[0.06] px-4 py-3">
+          <Loader2 className="h-5 w-5 text-accent animate-spin shrink-0" />
+          <div>
+            <p className="text-sm font-medium">Agent is scanning the market…</p>
+            <p className="text-xs text-muted-foreground">
+              Running VCP, pullback, breakout, and momentum scans across the tradeable universe.
+              Results will appear here automatically.
+            </p>
+          </div>
+        </Card>
+      )}
+
+      {/* Status banners for NO_TRADE / FAILED */}
+      {scan && !isScanning && <ScanStatusBanner scan={scan} />}
+
+      {/* Empty state — no scan ever run */}
+      {!scan && !isScanning && (
+        <EmptyState
+          icon={Radar}
+          title="No scans yet"
+          description="Click &ldquo;Run Scan&rdquo; to have the agent scan for VCP, pullback, and breakout setups across the US equity universe."
+        />
+      )}
+
+      {/* Summary cards */}
+      {hasCandidates && (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <Card className="flex items-center gap-3 p-4">
+              <div className="rounded-lg bg-accent/10 p-2">
+                <Target className="h-5 w-5 text-accent" />
+              </div>
+              <div>
+                <p className="text-2xl font-bold tabular-nums">
+                  {candidates.length}
+                </p>
+                <p className="text-xs text-muted-foreground">Candidates</p>
+              </div>
+            </Card>
+            <Card className="flex items-center gap-3 p-4">
+              <div className="rounded-lg bg-profit/10 p-2">
+                <BarChart3 className="h-5 w-5 text-profit" />
+              </div>
+              <div>
+                <p className="text-2xl font-bold tabular-nums">{avgScore}</p>
+                <p className="text-xs text-muted-foreground">Avg Score</p>
+              </div>
+            </Card>
+            <Card className="flex items-center gap-3 p-4">
+              <div className="rounded-lg bg-regime-moderate/10 p-2">
+                <ArrowUpRight className="h-5 w-5 text-regime-moderate" />
+              </div>
+              <div>
+                <p className="text-2xl font-bold tabular-nums">
+                  {multiScanCount}
+                </p>
+                <p className="text-xs text-muted-foreground">Multi-scan</p>
+              </div>
+            </Card>
+            <Card className="flex items-center gap-3 p-4">
+              <div className="rounded-lg bg-muted p-2">
+                <ShieldAlert className="h-5 w-5 text-muted-foreground" />
+              </div>
+              <div>
+                <p className="text-sm font-medium">
+                  {scan?.regime ?? "Unknown"}
+                </p>
+                <p className="text-xs text-muted-foreground">Regime</p>
+              </div>
+            </Card>
+          </div>
+
+          {/* Setup type breakdown */}
+          <div className="flex flex-wrap gap-2">
+            {vcpCount > 0 && (
+              <span className={cn("rounded-lg px-3 py-1 text-xs font-medium", setupBadgeColor("VCP"))}>
+                VCP ({vcpCount})
+              </span>
+            )}
+            {pullbackCount > 0 && (
+              <span className={cn("rounded-lg px-3 py-1 text-xs font-medium", setupBadgeColor("PULLBACK"))}>
+                Pullback ({pullbackCount})
+              </span>
+            )}
+            {breakoutCount > 0 && (
+              <span className={cn("rounded-lg px-3 py-1 text-xs font-medium", setupBadgeColor("BREAKOUT"))}>
+                Breakout ({breakoutCount})
+              </span>
+            )}
+            {otherCount > 0 && (
+              <span className="rounded-lg bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
+                Other ({otherCount})
+              </span>
+            )}
+          </div>
+
+          {/* Mobile: card grid */}
+          <div className="grid gap-4 sm:grid-cols-2 lg:hidden">
+            {candidates.map((c) => (
+              <CandidateCard key={c.id} c={c} />
+            ))}
+          </div>
+
+          {/* Desktop: table */}
+          <Card className="hidden overflow-hidden p-0 lg:block">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border bg-muted/50">
+                    {[
+                      "#",
+                      "Symbol",
+                      "Setup",
+                      "Score",
+                      "Price",
+                      "Entry Zone",
+                      "Stop",
+                      "Target",
+                      "R:R",
+                      "Volume",
+                      "RS",
+                      "Sector",
+                      "Earnings",
+                    ].map((h) => (
+                      <th
+                        key={h}
+                        className="whitespace-nowrap px-4 py-3 text-left text-xs font-medium text-muted-foreground"
+                      >
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {candidates.map((c) => {
+                    const price =
+                      c.currentPrice != null
+                        ? parseFloat(c.currentPrice)
+                        : null;
+                    const rr =
+                      c.rewardToRisk != null
+                        ? parseFloat(c.rewardToRisk)
+                        : null;
+                    return (
+                      <tr
+                        key={c.id}
+                        className={cn(
+                          "border-b border-border transition-colors hover:bg-muted/30",
+                          c.score >= 80 && "bg-profit/[0.03]"
+                        )}
+                      >
+                        {/* Rank */}
+                        <td className="px-4 py-3 text-muted-foreground tabular-nums">
+                          {c.rank}
+                        </td>
+
+                        {/* Symbol */}
+                        <td className="px-4 py-3">
+                          <span className="font-bold">{c.symbol}</span>
+                          {c.companyName && (
+                            <div className="text-xs text-muted-foreground truncate max-w-[140px]">
+                              {c.companyName}
+                            </div>
+                          )}
+                        </td>
+
+                        {/* Setup */}
+                        <td className="px-4 py-3">
+                          <span
+                            className={cn(
+                              "rounded-md px-2 py-0.5 text-xs font-semibold",
+                              setupBadgeColor(c.setupType)
+                            )}
+                          >
+                            {c.setupType}
+                          </span>
+                          {c.scansMatched && c.scansMatched.length > 1 && (
+                            <span className="ml-1 text-[10px] text-accent font-medium">
+                              ×{c.scansMatched.length}
+                            </span>
+                          )}
+                        </td>
+
+                        {/* Score */}
+                        <td className="px-4 py-3">
+                          <ScoreBar score={c.score} />
+                        </td>
+
+                        {/* Price */}
+                        <td className="px-4 py-3 tabular-nums">
+                          {price != null ? formatCurrency(price) : "–"}
+                        </td>
+
+                        {/* Entry Zone */}
+                        <td className="px-4 py-3 text-xs">
+                          {c.entryZone ?? "–"}
+                        </td>
+
+                        {/* Stop */}
+                        <td className="px-4 py-3 text-xs text-loss">
+                          {c.stopArea ?? "–"}
+                        </td>
+
+                        {/* Target */}
+                        <td className="px-4 py-3 text-xs text-profit">
+                          {c.targetArea ?? "–"}
+                        </td>
+
+                        {/* R:R */}
+                        <td className="px-4 py-3 tabular-nums">
+                          {rr != null ? (
+                            <span
+                              className={cn(
+                                "font-medium",
+                                rr >= 3
+                                  ? "text-profit"
+                                  : rr >= 2
+                                    ? "text-foreground"
+                                    : "text-regime-cautious"
+                              )}
+                            >
+                              {rr.toFixed(1)}:1
+                            </span>
+                          ) : (
+                            "–"
+                          )}
+                        </td>
+
+                        {/* Volume Signal */}
+                        <td className="px-4 py-3">
+                          {volumeIcon(c.volumeSignal)}
+                        </td>
+
+                        {/* RS */}
+                        <td className="px-4 py-3 tabular-nums text-xs">
+                          {c.relativeStrength ?? "–"}
+                        </td>
+
+                        {/* Sector */}
+                        <td className="max-w-[100px] truncate px-4 py-3 text-xs text-muted-foreground">
+                          {c.sector ?? "–"}
+                        </td>
+
+                        {/* Earnings */}
+                        <td className="px-4 py-3 text-xs">
+                          {c.earningsDays != null ? (
+                            <span
+                              className={cn(
+                                c.earningsDays <= 5
+                                  ? "text-loss font-medium"
+                                  : c.earningsDays <= 14
+                                    ? "text-regime-cautious"
+                                    : "text-muted-foreground"
+                              )}
+                            >
+                              {c.earningsDays}d
+                            </span>
+                          ) : (
+                            "–"
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </>
+      )}
     </div>
   );
 }
