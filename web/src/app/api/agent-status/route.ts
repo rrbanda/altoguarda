@@ -5,7 +5,13 @@
  * Cached for 15 seconds to avoid hammering the agent.
  */
 
-const HERMES_DASHBOARD_URL = process.env.HERMES_DASHBOARD_URL || "";
+/**
+ * Read at request time — not module scope — so the runtime env var
+ * is used instead of the empty build-time value.
+ */
+function dashboardUrl(): string {
+  return process.env.HERMES_DASHBOARD_URL || "";
+}
 const CACHE_TTL_MS = 15_000;
 
 interface CachedStatus {
@@ -35,12 +41,13 @@ export async function GET() {
     return Response.json(_cached.data);
   }
 
-  if (!HERMES_DASHBOARD_URL) {
+  const url = dashboardUrl();
+  if (!url) {
     return Response.json(offlineStatus());
   }
 
   try {
-    const resp = await fetch(`${HERMES_DASHBOARD_URL}/api/status`, {
+    const resp = await fetch(`${url}/api/status`, {
       signal: AbortSignal.timeout(5_000),
     });
 

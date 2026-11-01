@@ -14,10 +14,11 @@ import { allowRequest, clientAddress } from "@/lib/rate-limit";
 
 export const maxDuration = 120;
 
-const HERMES_API_URL = process.env.HERMES_API_URL ?? "";
-const HERMES_API_KEY = process.env.HERMES_API_KEY ?? "";
-const HERMES_MODEL = process.env.HERMES_MODEL ?? "altoguarda-paper";
-const HERMES_TIMEOUT = parseInt(process.env.HERMES_TIMEOUT_MS ?? "120000", 10);
+/** Read at request time — not module scope — so runtime env is used */
+function hermesApiUrl() { return process.env.HERMES_API_URL ?? ""; }
+function hermesApiKey() { return process.env.HERMES_API_KEY ?? ""; }
+function hermesModel() { return process.env.HERMES_MODEL ?? "altoguarda-paper"; }
+function hermesTimeout() { return parseInt(process.env.HERMES_TIMEOUT_MS ?? "120000", 10); }
 
 const RATE_LIMIT_MAX = parseInt(process.env.CHAT_RATE_LIMIT_MAX ?? "30", 10);
 const RATE_LIMIT_WINDOW = parseInt(
@@ -56,7 +57,7 @@ export async function POST(req: NextRequest) {
     return text("Send a message to continue.", 400);
   }
 
-  if (!HERMES_API_URL || !HERMES_API_KEY) {
+  if (!hermesApiUrl() || !hermesApiKey()) {
     return fallbackResponse(messages);
   }
 
@@ -82,18 +83,18 @@ async function agentApiMode(messages: UIMessage[]) {
 
   let resp: Response;
   try {
-    resp = await fetch(`${HERMES_API_URL}/chat/completions`, {
+    resp = await fetch(`${hermesApiUrl()}/chat/completions`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${HERMES_API_KEY}`,
+        Authorization: `Bearer ${hermesApiKey()}`,
       },
       body: JSON.stringify({
-        model: HERMES_MODEL,
+        model: hermesModel(),
         messages: apiMessages,
         stream: true,
       }),
-      signal: AbortSignal.timeout(HERMES_TIMEOUT),
+      signal: AbortSignal.timeout(hermesTimeout()),
     });
   } catch (e) {
     console.error("[chat] fetch error:", e);

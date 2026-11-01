@@ -11,9 +11,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/api/auth-guard";
 import { createScanRun, getLatestScan } from "@/lib/services/discovery-service";
 
-const HERMES_API_URL = process.env.HERMES_API_URL ?? "";
-const HERMES_API_KEY = process.env.HERMES_API_KEY ?? "";
-const HERMES_MODEL = process.env.HERMES_MODEL ?? "altoguarda-paper";
+/** Read at request time — not module scope — so runtime env is used */
+function hermesApiUrl() { return process.env.HERMES_API_URL ?? ""; }
+function hermesApiKey() { return process.env.HERMES_API_KEY ?? ""; }
+function hermesModel() { return process.env.HERMES_MODEL ?? "altoguarda-paper"; }
 
 const SCAN_COOLDOWN_MS = 5 * 60 * 1000; // 5 minutes between scans
 
@@ -50,7 +51,7 @@ export async function POST(req: NextRequest) {
   const { error } = await requireAuth();
   if (error) return error;
 
-  if (!HERMES_API_URL || !HERMES_API_KEY) {
+  if (!hermesApiUrl() || !hermesApiKey()) {
     return NextResponse.json(
       {
         error: "Agent not configured",
@@ -96,14 +97,14 @@ export async function POST(req: NextRequest) {
 }
 
 async function triggerAgentScan() {
-  const resp = await fetch(`${HERMES_API_URL}/chat/completions`, {
+  const resp = await fetch(`${hermesApiUrl()}/chat/completions`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${HERMES_API_KEY}`,
+      Authorization: `Bearer ${hermesApiKey()}`,
     },
     body: JSON.stringify({
-      model: HERMES_MODEL,
+      model: hermesModel(),
       messages: [
         {
           role: "system",

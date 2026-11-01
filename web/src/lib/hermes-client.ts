@@ -8,10 +8,11 @@
  * Adapted from portal/src/lib/hermes-client.ts
  */
 
-const HERMES_DASHBOARD_URL = process.env.HERMES_DASHBOARD_URL || "";
-const HERMES_AUTH_PROVIDER = process.env.HERMES_AUTH_PROVIDER || "basic";
-const HERMES_AUTH_USERNAME = process.env.HERMES_AUTH_USERNAME || "admin";
-const HERMES_AUTH_PASSWORD = process.env.HERMES_AUTH_PASSWORD || "";
+/** Read at request time — not module scope — so runtime env is used */
+function hermesDashboardUrl() { return process.env.HERMES_DASHBOARD_URL || ""; }
+function hermesAuthProvider() { return process.env.HERMES_AUTH_PROVIDER || "basic"; }
+function hermesAuthUsername() { return process.env.HERMES_AUTH_USERNAME || "admin"; }
+function hermesAuthPassword() { return process.env.HERMES_AUTH_PASSWORD || ""; }
 
 let _cachedToken: { token: string; expiresAt: number } | null = null;
 
@@ -20,8 +21,8 @@ export async function hermesAccessToken(): Promise<string> {
     return _cachedToken.token;
   }
 
-  if (HERMES_AUTH_PROVIDER === "guest") {
-    const resp = await fetch(`${HERMES_DASHBOARD_URL}/auth/guest-login`, {
+  if (hermesAuthProvider() === "guest") {
+    const resp = await fetch(`${hermesDashboardUrl()}/auth/guest-login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
     });
@@ -39,13 +40,13 @@ export async function hermesAccessToken(): Promise<string> {
     return token;
   }
 
-  const resp = await fetch(`${HERMES_DASHBOARD_URL}/auth/password-login`, {
+  const resp = await fetch(`${hermesDashboardUrl()}/auth/password-login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      provider: HERMES_AUTH_PROVIDER,
-      username: HERMES_AUTH_USERNAME,
-      password: HERMES_AUTH_PASSWORD,
+      provider: hermesAuthProvider(),
+      username: hermesAuthUsername(),
+      password: hermesAuthPassword(),
     }),
   });
 
@@ -88,7 +89,7 @@ export function hermesCookieHeader(token: string): string {
 
 export async function hermesGet(path: string): Promise<Response> {
   const token = await hermesAccessToken();
-  return fetch(`${HERMES_DASHBOARD_URL}${path}`, {
+  return fetch(`${hermesDashboardUrl()}${path}`, {
     headers: { Cookie: hermesCookieHeader(token) },
   });
 }
@@ -98,7 +99,7 @@ export async function hermesPost(
   body?: unknown
 ): Promise<Response> {
   const token = await hermesAccessToken();
-  return fetch(`${HERMES_DASHBOARD_URL}${path}`, {
+  return fetch(`${hermesDashboardUrl()}${path}`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -113,7 +114,7 @@ export async function hermesPatch(
   body: unknown
 ): Promise<Response> {
   const token = await hermesAccessToken();
-  return fetch(`${HERMES_DASHBOARD_URL}${path}`, {
+  return fetch(`${hermesDashboardUrl()}${path}`, {
     method: "PATCH",
     headers: {
       "Content-Type": "application/json",
@@ -125,10 +126,10 @@ export async function hermesPatch(
 
 export async function hermesDelete(path: string): Promise<Response> {
   const token = await hermesAccessToken();
-  return fetch(`${HERMES_DASHBOARD_URL}${path}`, {
+  return fetch(`${hermesDashboardUrl()}${path}`, {
     method: "DELETE",
     headers: { Cookie: hermesCookieHeader(token) },
   });
 }
 
-export { HERMES_DASHBOARD_URL };
+export { hermesDashboardUrl };
