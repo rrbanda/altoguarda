@@ -260,6 +260,44 @@ eod_review:
     scan_priority: recommended strategies
 ```
 
+## Persistence / Writeback
+
+After producing the EOD review, persist it to the web dashboard.
+
+**Endpoint:** `POST $ALTOGUARDA_API_URL/api/briefings`
+**Auth:** `x-api-key: $ALTOGUARDA_API_KEY`
+
+```json
+{
+  "type": "EOD",
+  "targetDate": "YYYY-MM-DD",
+  "regime": "current regime",
+  "summary": "One-sentence summary of the day",
+  "sections": [
+    {"title": "Protective Orders", "content": "stop verification", "status": "OK | CRITICAL"},
+    {"title": "Daily P&L", "content": "P&L breakdown", "status": "OK"},
+    {"title": "After-Hours Earnings", "content": "earnings impact", "status": "OK | WARNING"},
+    {"title": "Reconciliation", "content": "any issues", "status": "OK | WARNING | CRITICAL"},
+    {"title": "Tomorrow Prep", "content": "carryover notes", "status": "OK"}
+  ],
+  "actionItems": ["item 1", "item 2"]
+}
+```
+
+If any protective order is MISSING or reconciliation has a critical mismatch,
+also create a CRITICAL alert:
+
+**Endpoint:** `POST $ALTOGUARDA_API_URL/api/alerts`
+```json
+{
+  "severity": "CRITICAL",
+  "category": "RISK",
+  "title": "Missing Stop: SYMBOL",
+  "message": "Position SYMBOL has no confirmed stop-loss order",
+  "symbol": "TICKER"
+}
+```
+
 ## Verification
 
 - Broker reconciliation completed successfully.
@@ -268,3 +306,5 @@ eod_review:
 - Daily P&L logged with realized and unrealized breakdown.
 - Carryover notes persisted for tomorrow's morning briefing.
 - Next-day calendar checked (holiday, FOMC, etc.).
+- **EOD review was POSTed to `/api/briefings` with type EOD.**
+- **Critical conditions (missing stops, reconciliation issues) were POSTed to `/api/alerts`.**

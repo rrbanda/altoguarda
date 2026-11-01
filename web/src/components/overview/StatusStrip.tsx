@@ -1,9 +1,11 @@
 "use client";
 
 import { useMarketClock } from "@/lib/hooks/use-market-clock";
+import { useAgentStatus } from "@/lib/hooks/use-agent-status";
+import { useLatestBriefing } from "@/lib/hooks/use-briefings";
 import { cn, formatCurrency, formatPct, regimeBgColor } from "@/lib/utils";
 import type { MarketRegime } from "@/types/trading";
-import { Activity } from "lucide-react";
+import { Activity, Bot } from "lucide-react";
 
 interface StatusStripProps {
   equity: number;
@@ -27,6 +29,8 @@ export function StatusStrip({
   pendingCount,
 }: StatusStripProps) {
   const { data: clock } = useMarketClock();
+  const { data: agentStatus } = useAgentStatus();
+  const { data: latestBriefing } = useLatestBriefing("MORNING");
 
   const isOpen = clock?.is_open ?? false;
   const nextEvent = isOpen ? clock?.next_close : clock?.next_open;
@@ -126,6 +130,40 @@ export function StatusStrip({
         >
           {heatCurrent.toFixed(1)}% / {heatMax.toFixed(1)}%
         </span>
+      </div>
+
+      <Separator />
+
+      {/* Agent status — hidden on small screens */}
+      <div className="hidden lg:flex items-center gap-1.5 shrink-0">
+        <Bot className="h-3 w-3 text-muted-foreground" />
+        <span
+          className={cn(
+            "h-2 w-2 rounded-full shrink-0",
+            agentStatus?.online
+              ? "bg-profit animate-pulse"
+              : "bg-muted-foreground"
+          )}
+        />
+        <span className={cn(
+          "text-[10px] font-medium",
+          agentStatus?.online ? "text-profit" : "text-muted-foreground"
+        )}>
+          {agentStatus?.online
+            ? agentStatus.overall === "degraded"
+              ? "Degraded"
+              : "Online"
+            : "Offline"}
+        </span>
+        {latestBriefing?.briefing?.generatedAt && (
+          <span className="text-muted-foreground text-[10px]">
+            · Last:{" "}
+            {new Date(latestBriefing.briefing.generatedAt).toLocaleDateString("en-US", {
+              month: "short",
+              day: "numeric",
+            })}
+          </span>
+        )}
       </div>
 
       {/* Spacer + summary badges */}

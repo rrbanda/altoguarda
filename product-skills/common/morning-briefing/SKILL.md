@@ -254,6 +254,48 @@ On Friday after close (or Saturday morning), produce a weekly summary:
   preparation. Focus on: What do I own? Is my protection in place? Is anything
   at an entry level?
 
+## Persistence / Writeback
+
+After producing the briefing, persist it to the web dashboard so it appears
+in the Briefings tab and is available for the user to review asynchronously.
+
+**Endpoint:** `POST $ALTOGUARDA_API_URL/api/briefings`
+**Auth:** `x-api-key: $ALTOGUARDA_API_KEY`
+
+```json
+{
+  "type": "MORNING",
+  "targetDate": "YYYY-MM-DD",
+  "regime": "RISK_ON | RISK_MODERATE | RISK_CAUTIOUS | RISK_OFF",
+  "summary": "One-sentence summary of the briefing",
+  "sections": [
+    {"title": "Market Calendar", "content": "...", "status": "OK | WARNING | CRITICAL"},
+    {"title": "Pre-Market Context", "content": "...", "status": "OK"},
+    {"title": "Position Review", "content": "...", "status": "OK"},
+    {"title": "Watchlist", "content": "...", "status": "OK"},
+    {"title": "Regime Assessment", "content": "...", "status": "OK"},
+    {"title": "Action Plan", "content": "...", "status": "OK"}
+  ],
+  "actionItems": ["item 1", "item 2"]
+}
+```
+
+Set `status` to `WARNING` or `CRITICAL` on sections that need immediate
+attention (e.g., missing stops, earnings today, regime downgrade).
+
+If any urgent risk conditions are detected, also create an alert:
+
+**Endpoint:** `POST $ALTOGUARDA_API_URL/api/alerts`
+```json
+{
+  "severity": "WARNING | CRITICAL",
+  "category": "RISK | TRADE | SYSTEM",
+  "title": "Alert title",
+  "message": "Description of the condition",
+  "symbol": "TICKER (if applicable)"
+}
+```
+
 ## Verification
 
 - Market calendar was checked and the briefing notes the correct trading hours.
@@ -262,3 +304,5 @@ On Friday after close (or Saturday morning), produce a weekly summary:
 - Action items are prioritized by urgency (red/yellow/green).
 - The briefing was generated within 90 minutes of market open.
 - Pre-market data timestamps are noted (they're thin and may not persist).
+- **Briefing was POSTed to `/api/briefings` and a 201 response was received.**
+- **Critical/warning conditions were POSTed to `/api/alerts`.**

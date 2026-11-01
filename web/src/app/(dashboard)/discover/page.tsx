@@ -448,10 +448,47 @@ export default function DiscoverPage() {
           <EmptyState
             icon={Radar}
             title="Ready to discover opportunities"
-            description="The AI agent will scan the entire US equity universe for VCP consolidations, pullback entries, breakout setups, and momentum leaders — ranked by quality score."
+            description="The AI agent scans the US equity universe daily for VCP consolidations, pullback entries, breakout setups, and momentum leaders — ranked by quality score. Scans run automatically at 8:15 AM ET or on-demand."
             actionLabel="Run First Scan"
             mood="info"
           />
+          <div className="mt-4 flex flex-wrap gap-3 text-xs text-muted-foreground px-4 pb-4">
+            <span className="flex items-center gap-1">
+              <Clock className="h-3 w-3" />
+              Auto-scan: 8:15 AM ET (market days)
+            </span>
+            <span className="flex items-center gap-1">
+              <Radar className="h-3 w-3" />
+              6 strategies: VCP, Pullback, Breakout, PEAD, RS Leaders, CANSLIM
+            </span>
+          </div>
+        </Card>
+      )}
+
+      {/* Latest scan hero banner — when we have results */}
+      {scan && !isScanning && scan.status === "COMPLETED" && hasCandidates && (
+        <Card className="p-4 bg-gradient-to-r from-accent/5 to-transparent border-accent/20">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="rounded-lg bg-accent/10 p-2.5">
+                <Radar className="h-6 w-6 text-accent" />
+              </div>
+              <div>
+                <h2 className="text-sm font-semibold">
+                  Latest Scan — {candidates.length} Candidates Found
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  {scan.regime && `Regime: ${scan.regime.replace(/_/g, " ")} · `}
+                  Scanned {formatRelativeTime(scan.completedAt ?? scan.startedAt)}
+                  {scan.triggeredBy && ` · Triggered by ${scan.triggeredBy}`}
+                </p>
+              </div>
+            </div>
+            <div className="hidden sm:flex items-center gap-4 text-xs text-muted-foreground">
+              <span>Top score: <strong className="text-profit">{candidates[0]?.score ?? "–"}</strong></span>
+              <span>Top: <strong className="text-foreground">{candidates[0]?.symbol ?? "–"}</strong></span>
+            </div>
+          </div>
         </Card>
       )}
 

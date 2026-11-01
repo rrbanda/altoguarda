@@ -322,6 +322,38 @@ data_timestamp: when data was observed
 - **Forcing setups**: If the evaluation keeps finding excuses for GO, step back.
   The best setups don't need excuses — they're obviously clean.
 
+## Persistence / Writeback
+
+After producing a GO verdict, create an alert so the user is notified
+that a high-quality setup has been identified:
+
+**Endpoint:** `POST $ALTOGUARDA_API_URL/api/alerts`
+**Auth:** `x-api-key: $ALTOGUARDA_API_KEY`
+
+```json
+{
+  "severity": "INFO",
+  "category": "TRADE",
+  "title": "Setup GO: SYMBOL (SETUP_TYPE)",
+  "message": "SYMBOL scored X/100. Entry zone: $A-$B, stop: $C, target: $D. R:R X:1.",
+  "symbol": "TICKER",
+  "actionLabel": "View Proposals",
+  "actionHref": "/proposals"
+}
+```
+
+For WAIT verdicts, update the watchlist entry instead:
+
+**Endpoint:** `POST $ALTOGUARDA_API_URL/api/watchlist`
+```json
+{
+  "symbol": "TICKER",
+  "action": "update",
+  "status": "WATCHING",
+  "notes": "WAIT — reason. Re-evaluate when condition is met."
+}
+```
+
 ## Verification
 
 - Entry, stop, and target levels are specific prices (not "around $50").
@@ -330,3 +362,5 @@ data_timestamp: when data was observed
 - Volume analysis used actual data, not assumptions.
 - Weekly and daily timeframes were both evaluated.
 - Verdict is one of GO, WAIT, or NO_GO — never ambiguous.
+- **GO verdicts were POSTed to `/api/alerts` to notify the user.**
+- **WAIT verdicts updated the watchlist via `/api/watchlist`.**

@@ -250,6 +250,42 @@ weekly_review:
 
 Persist to Hermes memory as `weekly_review:<date>`.
 
+## Persistence / Writeback
+
+After producing the weekly review, persist it to the web dashboard.
+
+**Endpoint:** `POST $ALTOGUARDA_API_URL/api/briefings`
+**Auth:** `x-api-key: $ALTOGUARDA_API_KEY`
+
+```json
+{
+  "type": "WEEKLY",
+  "targetDate": "YYYY-MM-DD (Saturday date)",
+  "regime": "current regime",
+  "summary": "One-sentence weekly summary",
+  "sections": [
+    {"title": "Weekly Performance", "content": "net R, wins/losses, return %", "status": "OK"},
+    {"title": "Weekend Carry Risk", "content": "open position risk assessment", "status": "OK | WARNING"},
+    {"title": "Regime Outlook", "content": "next week outlook", "status": "OK"},
+    {"title": "Strategy Adherence", "content": "adherence rate and deviations", "status": "OK | WARNING"},
+    {"title": "Improvement Focus", "content": "one thing to improve", "status": "OK"}
+  ],
+  "actionItems": ["item 1"]
+}
+```
+
+If weekend carry risk is elevated, also create a warning alert:
+
+**Endpoint:** `POST $ALTOGUARDA_API_URL/api/alerts`
+```json
+{
+  "severity": "WARNING",
+  "category": "RISK",
+  "title": "Elevated Weekend Risk",
+  "message": "Description of the weekend risk factors"
+}
+```
+
 ## Verification
 
 - All daily P&L logs for the week are aggregated.
@@ -259,3 +295,4 @@ Persist to Hermes memory as `weekly_review:<date>`.
 - Every trade entered and exited this week is checked for adherence.
 - Exactly ONE improvement focus is identified (not zero, not multiple).
 - Last week's improvement focus is reviewed.
+- **Weekly review was POSTed to `/api/briefings` with type WEEKLY.**

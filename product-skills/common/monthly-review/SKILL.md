@@ -284,6 +284,29 @@ monthly_review:
 
 Persist to Hermes memory as `monthly_review:<YYYY-MM>`.
 
+## Persistence / Writeback
+
+After producing the monthly review, persist it to the web dashboard.
+
+**Endpoint:** `POST $ALTOGUARDA_API_URL/api/briefings`
+**Auth:** `x-api-key: $ALTOGUARDA_API_KEY`
+
+```json
+{
+  "type": "MONTHLY",
+  "targetDate": "YYYY-MM-01",
+  "regime": "current regime",
+  "summary": "One-sentence monthly summary",
+  "sections": [
+    {"title": "Performance Breakdown", "content": "detailed stats", "status": "OK"},
+    {"title": "Cost Basis", "content": "reconciliation", "status": "OK"},
+    {"title": "Strategy Health", "content": "degradation check", "status": "OK | WARNING"},
+    {"title": "Parameter Tuning", "content": "recommendations", "status": "OK"}
+  ],
+  "actionItems": ["item 1"]
+}
+```
+
 ## Verification
 
 - All weekly reviews for the month are aggregated.
@@ -293,3 +316,4 @@ Persist to Hermes memory as `monthly_review:<YYYY-MM>`.
 - Strategy degradation signals are checked against thresholds.
 - At most ONE parameter change recommendation (not multiple).
 - Equity curve trend is assessed.
+- **Monthly review was POSTed to `/api/briefings` with type MONTHLY.**

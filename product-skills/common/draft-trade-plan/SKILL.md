@@ -325,6 +325,65 @@ before any order is submitted.
 - **Anchoring to the plan**: Markets change. If conditions shift between drafting
   and approval, update the plan or cancel it. Don't force a stale plan.
 
+## Persistence / Writeback
+
+After drafting the trade plan, persist it as a proposal to the web dashboard.
+This makes it visible in the Proposals view and available for human approval.
+
+**Endpoint:** `POST $ALTOGUARDA_API_URL/api/proposals`
+**Auth:** `x-api-key: $ALTOGUARDA_API_KEY`
+
+```json
+{
+  "symbol": "AAPL",
+  "side": "BUY",
+  "setupType": "PULLBACK | VCP | BREAKOUT | PEAD",
+  "entryPrice": 180.00,
+  "stopPrice": 174.00,
+  "targetPrice": 196.00,
+  "quantity": 41,
+  "rationale": "One-paragraph thesis with supporting evidence",
+  "catalyst": "Catalyst if applicable",
+  "bullCase": "Bull case summary from multi-perspective analysis",
+  "bearCase": "Bear case summary",
+  "debateSummary": "Bull vs bear debate conclusion",
+  "riskAssessment": "Key risks identified",
+  "confidence": 0.75,
+  "timeHorizon": "5-10 trading days",
+  "convictionRating": "BUY | STRONG_BUY"
+}
+```
+
+The web app's risk gate will evaluate the proposal and return ALLOW or BLOCK.
+If ALLOW, the proposal enters the approval queue for human review.
+
+Also create an alert to notify the user:
+
+**Endpoint:** `POST $ALTOGUARDA_API_URL/api/alerts`
+```json
+{
+  "severity": "INFO",
+  "category": "TRADE",
+  "title": "New Proposal: BUY SYMBOL",
+  "message": "Trade proposal for SYMBOL: entry $X, stop $Y, target $Z. R:R X:1. Awaiting approval.",
+  "symbol": "TICKER",
+  "actionLabel": "Review Proposal",
+  "actionHref": "/proposals"
+}
+```
+
+In **bot mode** (PAPER_AUTO_APPROVE=true and TRADING_MODE=PAPER), after
+creating the proposal with status ALLOW, also approve it:
+
+**Endpoint:** `POST $ALTOGUARDA_API_URL/api/proposals/{proposalId}/approve`
+```json
+{
+  "approvedBy": "bot-mode-auto"
+}
+```
+
+**Never auto-approve in LIVE mode.** The server enforces this constraint.
+
 ## Verification
 
 - Every field in the output is populated (no blanks, no TBD).
@@ -337,3 +396,6 @@ before any order is submitted.
 - Target produces R:R ≥ 2:1.
 - The plan includes a time stop.
 - The plan explicitly states that approval is required.
+- **Proposal was POSTed to `/api/proposals` and a 201 response received.**
+- **Alert was POSTed to `/api/alerts` to notify the user.**
+- **In bot mode: proposal was auto-approved (PAPER mode only).**

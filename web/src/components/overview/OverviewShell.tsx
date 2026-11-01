@@ -6,7 +6,7 @@ import {
   Wallet,
   ClipboardList,
   ShieldAlert,
-  BarChart3,
+  Bot,
   Radio,
 } from "lucide-react";
 
@@ -14,7 +14,7 @@ const TABS = [
   { id: "portfolio", label: "Portfolio", icon: Wallet },
   { id: "orders", label: "Orders", icon: ClipboardList },
   { id: "risk", label: "Risk", icon: ShieldAlert },
-  { id: "market", label: "Market", icon: BarChart3 },
+  { id: "briefings", label: "Briefings", icon: Bot },
   { id: "activity", label: "Activity", icon: Radio },
 ] as const;
 

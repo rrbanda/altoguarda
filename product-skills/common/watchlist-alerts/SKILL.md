@@ -200,6 +200,42 @@ All watchlist data is stored in Hermes persistent memory:
 - Key: `watchlist:_index` for the list of all symbols being watched.
 - Key: `watchlist:_last_check` for the last alert check timestamp.
 
+## Persistence / Writeback
+
+When a watchlist alert fires, persist it to the web dashboard so it appears
+in the Alerts feed and Risk tab.
+
+**Endpoint:** `POST $ALTOGUARDA_API_URL/api/alerts`
+**Auth:** `x-api-key: $ALTOGUARDA_API_KEY`
+
+```json
+{
+  "severity": "INFO | WARNING",
+  "category": "WATCHLIST",
+  "title": "Buy Zone Alert: SYMBOL",
+  "message": "SYMBOL is X% from buy point at $Y. Setup: Z. Quality: good/weak.",
+  "symbol": "TICKER"
+}
+```
+
+Use `severity: "WARNING"` when the symbol is IN_ZONE (very close to entry),
+`severity: "INFO"` when APPROACHING. For breakdown alerts (setup invalidated),
+use `severity: "INFO"` with `category: "WATCHLIST"`.
+
+Also update the watchlist in the web app if a persistent endpoint exists:
+
+**Endpoint:** `POST $ALTOGUARDA_API_URL/api/watchlist`
+```json
+{
+  "symbol": "TICKER",
+  "action": "add | update | remove",
+  "setupType": "VCP | PULLBACK | BREAKOUT | PEAD",
+  "buyPoint": 196.00,
+  "status": "WATCHING | IN_ZONE | EXPIRED | TRIGGERED",
+  "notes": "Current assessment"
+}
+```
+
 ## Verification
 
 - Watchlist entries include all required fields (entry zone, key levels, alerts).
@@ -208,3 +244,5 @@ All watchlist data is stored in Hermes persistent memory:
 - Every WATCHING entry has at least a price approach and zone entry alert.
 - Notifications contain no sensitive account data.
 - Watchlist size does not exceed `MAX_WATCHLIST_SIZE`.
+- **Alerts were POSTed to `/api/alerts` for each triggered alert.**
+- **Watchlist changes were POSTed to `/api/watchlist`.**

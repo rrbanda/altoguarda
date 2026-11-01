@@ -6,7 +6,7 @@ import type { OverviewTabId } from "@/components/overview/OverviewShell";
 import { PortfolioTab } from "@/components/overview/PortfolioTab";
 import { OrdersTab } from "@/components/overview/OrdersTab";
 import { RiskTab } from "@/components/overview/RiskTab";
-import { MarketTab } from "@/components/overview/MarketTab";
+import { BriefingsTab } from "@/components/overview/BriefingsTab";
 import { ActivityTab } from "@/components/overview/ActivityTab";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useAccount } from "@/lib/hooks/use-account";
@@ -272,8 +272,8 @@ export default function OverviewPage() {
                   buyingPower={buyingPower}
                 />
               );
-            case "market":
-              return <MarketTab />;
+            case "briefings":
+              return <BriefingsTab />;
             case "activity":
               return <ActivityTab />;
           }

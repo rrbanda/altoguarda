@@ -445,6 +445,60 @@ position_status:
 - **Ignoring sector context**: Your stock can be fine individually, but if the
   sector is rolling over, the drag will eventually catch up.
 
+## Persistence / Writeback
+
+When position management actions are taken or significant events occur,
+persist alerts to the web dashboard.
+
+**Endpoint:** `POST $ALTOGUARDA_API_URL/api/alerts`
+**Auth:** `x-api-key: $ALTOGUARDA_API_KEY`
+
+For stop trail adjustments:
+```json
+{
+  "severity": "INFO",
+  "category": "TRADE",
+  "title": "Stop Trailed: SYMBOL",
+  "message": "SYMBOL stop raised from $X to $Y (method: swing-low trail). Locking in X.XR profit.",
+  "symbol": "TICKER"
+}
+```
+
+For missing protective orders (EMERGENCY):
+```json
+{
+  "severity": "CRITICAL",
+  "category": "RISK",
+  "title": "Missing Stop: SYMBOL",
+  "message": "Position SYMBOL has no confirmed stop-loss order. Immediate action required.",
+  "symbol": "TICKER",
+  "actionLabel": "Fix Now",
+  "actionHref": "/orders"
+}
+```
+
+For earnings proximity warnings:
+```json
+{
+  "severity": "WARNING",
+  "category": "TRADE",
+  "title": "Earnings in N Days: SYMBOL",
+  "message": "SYMBOL reports earnings in N days. Position is at X.XR. Recommend: exit/hold decision.",
+  "symbol": "TICKER"
+}
+```
+
+For time stop approaching:
+```json
+{
+  "severity": "WARNING",
+  "category": "TRADE",
+  "title": "Time Stop: SYMBOL Day N of M",
+  "message": "SYMBOL has been held N of M days. Position at X.XR. Exit if not profitable by close.",
+  "symbol": "TICKER"
+}
+```
+
 ## Verification
 
 - Every open position has a confirmed stop-loss order with the broker
@@ -453,3 +507,5 @@ position_status:
 - Positions approaching earnings have been evaluated per the earnings rules
 - Daily position review was conducted during market hours
 - Any recommended action that modifies orders includes an approval requirement
+- **Position events were POSTed to `/api/alerts` with appropriate severity.**
+- **Critical conditions (missing stops) triggered CRITICAL alerts.**

@@ -238,6 +238,47 @@ force a trade. The best traders spend most of their time NOT trading.
   then narrow. Better to manually review 20 charts than to auto-filter to 2
   and miss the best setup.
 
+## Persistence / Writeback
+
+After producing the scan results, persist them to the web dashboard so they
+appear on the Discover page and in the Briefings tab.
+
+**Endpoint:** `POST $ALTOGUARDA_API_URL/api/discover`
+**Auth:** `x-api-key: $ALTOGUARDA_API_KEY`
+
+```json
+{
+  "status": "COMPLETED | NO_TRADE",
+  "regime": "current regime",
+  "noTradeReason": "reason (if NO_TRADE)",
+  "triggeredBy": "cron | user",
+  "candidates": [
+    {
+      "symbol": "AAPL",
+      "companyName": "Apple Inc.",
+      "score": 85,
+      "rank": 1,
+      "setupType": "VCP",
+      "currentPrice": 175.50,
+      "entryZone": "$173-$176",
+      "stopArea": "$168",
+      "targetArea": "$190",
+      "rewardToRisk": 2.8,
+      "volumeSignal": "ACCUMULATION",
+      "relativeStrength": 88,
+      "sector": "Technology",
+      "earningsDays": 45,
+      "scansMatched": ["VCP", "RS_LEADER"],
+      "riskNote": "Near all-time high",
+      "trendStatus": "Strong uptrend, above all major MAs"
+    }
+  ]
+}
+```
+
+Include all candidates ranked by score. Set `status: "NO_TRADE"` with a
+`noTradeReason` when regime is RISK_OFF or no valid setups pass filters.
+
 ## Verification
 
 - Every candidate has a valid ticker trading on NYSE/NASDAQ/AMEX.
@@ -246,3 +287,4 @@ force a trade. The best traders spend most of their time NOT trading.
 - NO_TRADE was returned when appropriate (RISK_OFF, stale data, no valid setups).
 - At least 3 different scan methodologies were used.
 - Chart images were generated for top candidates.
+- **Scan results were POSTed to `/api/discover` and a 201/200 response received.**

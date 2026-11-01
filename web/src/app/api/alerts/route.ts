@@ -1,10 +1,17 @@
 /**
- * GET /api/alerts?category=...&acknowledged=false&limit=50
+ * GET  /api/alerts?category=...&acknowledged=false&limit=50
+ * POST /api/alerts — agent writes a new alert
  */
 
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/api/auth-guard";
-import { listAlerts, getUnreadAlertCount } from "@/lib/services/alert-service";
+import {
+  listAlerts,
+  getUnreadAlertCount,
+  createAlert,
+  type AlertSeverity,
+  type AlertCategory,
+} from "@/lib/services/alert-service";
 
 export async function GET(req: NextRequest) {
   const { error } = await requireAuth();
@@ -26,6 +33,71 @@ export async function GET(req: NextRequest) {
     console.error("[alerts] List error:", err);
     return NextResponse.json(
       { error: "Failed to list alerts" },
+      { status: 500 }
+    );
+  }
+}
+
+const VALID_SEVERITIES: AlertSeverity[] = ["CRITICAL", "WARNING", "INFO"];
+const VALID_CATEGORIES: AlertCategory[] = [
+  "TRADE",
+  "RISK",
+  "DATA",
+  "SYSTEM",
+  "WATCHLIST",
+];
+
+export async function POST(req: NextRequest) {
+  const { error } = await requireAuth();
+  if (error) return error;
+
+  try {
+    const body = await req.json();
+    const { severity, category, title, message, symbol, actionLabel, actionHref } = body;
+
+    if (!severity || !VALID_SEVERITIES.includes(severity)) {
+      return NextResponse.json(
+        { error: `severity is required (${VALID_SEVERITIES.join(", ")})` },
+        { status: 400 }
+      );
+    }
+
+    if (!category || !VALID_CATEGORIES.includes(category)) {
+      return NextResponse.json(
+        { error: `category is required (${VALID_CATEGORIES.join(", ")})` },
+        { status: 400 }
+      );
+    }
+
+    if (!title || typeof title !== "string") {
+      return NextResponse.json(
+        { error: "title is required (string)" },
+        { status: 400 }
+      );
+    }
+
+    if (!message || typeof message !== "string") {
+      return NextResponse.json(
+        { error: "message is required (string)" },
+        { status: 400 }
+      );
+    }
+
+    const result = await createAlert({
+      severity,
+      category,
+      title,
+      message,
+      symbol: symbol ?? undefined,
+      actionLabel: actionLabel ?? undefined,
+      actionHref: actionHref ?? undefined,
+    });
+
+    return NextResponse.json(result, { status: 201 });
+  } catch (err) {
+    console.error("[alerts] POST error:", err);
+    return NextResponse.json(
+      { error: "Failed to create alert" },
       { status: 500 }
     );
   }
