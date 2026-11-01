@@ -1,28 +1,72 @@
 /**
  * API route auth guard
  *
- * Validates session cookie on every API request.
- * Returns 401 if no valid session exists.
+ * Two auth modes:
+ * 1. Session cookie — browser UI login (passphrase → bcrypt → HTTP-only cookie)
+ * 2. API key header  — agent/service calls (x-api-key or Authorization: Bearer)
+ *
+ * The agent on OpenShift uses (2) via ALTOGUARDA_API_KEY env var.
+ * The dashboard UI uses (1) via login page.
  */
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { sessions } from "@/db/schema";
-import { eq, gt } from "drizzle-orm";
+import { eq } from "drizzle-orm";
+import { timingSafeEqual } from "crypto";
 
 const SESSION_COOKIE = "altoguarda_session";
 
 export interface AuthSession {
   sessionId: string;
   expiresAt: Date;
+  authMethod: "session" | "api-key";
+}
+
+/* ── API Key validation ─────────────────────────────────── */
+
+function safeCompare(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(Buffer.from(a), Buffer.from(b));
 }
 
 /**
- * Validate the current request's session.
- * Returns the session if valid, null otherwise.
+ * Validate API key from request headers.
+ * Checks x-api-key header and Authorization: Bearer header.
  */
-export async function getSession(): Promise<AuthSession | null> {
+async function validateApiKey(): Promise<AuthSession | null> {
+  const agentApiKey = process.env.AGENT_API_KEY;
+  if (!agentApiKey) return null;
+
+  const headerStore = await headers();
+  const xApiKey = headerStore.get("x-api-key");
+  const authHeader = headerStore.get("authorization");
+
+  let providedKey: string | null = null;
+
+  if (xApiKey) {
+    providedKey = xApiKey;
+  } else if (authHeader?.startsWith("Bearer ")) {
+    providedKey = authHeader.slice(7);
+  }
+
+  if (!providedKey) return null;
+
+  if (safeCompare(providedKey, agentApiKey)) {
+    return {
+      sessionId: "agent-api-key",
+      expiresAt: new Date(Date.now() + 86400000),
+      authMethod: "api-key",
+    };
+  }
+
+  return null;
+}
+
+/* ── Session cookie validation ──────────────────────────── */
+
+async function validateSession(): Promise<AuthSession | null> {
   try {
     const cookieStore = await cookies();
     const sessionId = cookieStore.get(SESSION_COOKIE)?.value;
@@ -40,15 +84,29 @@ export async function getSession(): Promise<AuthSession | null> {
     return {
       sessionId: session.sessionId,
       expiresAt: new Date(session.expiresAt),
+      authMethod: "session",
     };
   } catch {
     return null;
   }
 }
 
+/* ── Public API ─────────────────────────────────────────── */
+
 /**
- * Require a valid session or return 401.
- * Use at the top of protected API routes.
+ * Get the current session (cookie or API key).
+ */
+export async function getSession(): Promise<AuthSession | null> {
+  // API key takes priority (agent calls don't have cookies)
+  const apiKeySession = await validateApiKey();
+  if (apiKeySession) return apiKeySession;
+
+  return validateSession();
+}
+
+/**
+ * Require valid auth or return 401.
+ * Accepts either session cookie or API key.
  */
 export async function requireAuth(): Promise<
   | { session: AuthSession; error: null }
@@ -59,7 +117,7 @@ export async function requireAuth(): Promise<
     return {
       session: null,
       error: NextResponse.json(
-        { error: "Unauthorized", message: "Valid session required" },
+        { error: "Unauthorized", message: "Valid session or API key required" },
         { status: 401 }
       ),
     };

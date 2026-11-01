@@ -44,9 +44,9 @@ data:
     risk, alerts) into your conversation context. For additional data, use your
     terminal tool to call the web app API:
     ```
-    curl -s $ALTOGUARDA_API_URL/api/portfolio/positions
-    curl -s $ALTOGUARDA_API_URL/api/risk
-    curl -s $ALTOGUARDA_API_URL/api/watchlist
+    curl -s -H "x-api-key: $ALTOGUARDA_API_KEY" $ALTOGUARDA_API_URL/api/portfolio/positions
+    curl -s -H "x-api-key: $ALTOGUARDA_API_KEY" $ALTOGUARDA_API_URL/api/risk
+    curl -s -H "x-api-key: $ALTOGUARDA_API_KEY" $ALTOGUARDA_API_URL/api/watchlist
     ```
 
     **In scheduled cron jobs:** A pre-run script fetches relevant data and injects
