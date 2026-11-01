@@ -19,7 +19,7 @@ export function MarketMoversPanel() {
   if (error) return null;
 
   return (
-    <Card variant="glass" className="p-6">
+    <Card variant="glass" className="p-6 h-full flex flex-col">
       <CardTitle className="text-xs mb-4">Market Movers</CardTitle>
 
       {isLoading ? (

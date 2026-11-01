@@ -20,7 +20,7 @@ export function TradeUpdatesPanel() {
   const { updates, isConnected } = useTradeUpdates(30);
 
   return (
-    <Card variant="glass" className="p-6">
+    <Card variant="glass" className="p-6 h-full flex flex-col">
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
           <Radio className={cn("h-4 w-4", isConnected ? "text-gain" : "text-muted-foreground")} />
@@ -46,7 +46,7 @@ export function TradeUpdatesPanel() {
             : "Connecting to Alpaca stream..."}
         </div>
       ) : (
-        <div className="space-y-1 max-h-[300px] overflow-y-auto">
+        <div className="space-y-1 flex-1 overflow-y-auto">
           {updates.map((update, i) => {
             const config = EVENT_CONFIG[update.event] ?? {
               icon: Radio,

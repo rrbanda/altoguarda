@@ -45,13 +45,13 @@ export default function DashboardLayout({
       />
       <main
         className={cn(
-          "pt-[var(--header-height)] transition-[margin-left] duration-200",
+          "pt-[var(--header-height)] transition-[margin-left] duration-200 h-screen",
           sidebarCollapsed
             ? "ml-[var(--sidebar-collapsed-width)]"
             : "ml-[var(--sidebar-width)]"
         )}
       >
-        <div className="p-6 animate-fade-up">{children}</div>
+        <div className="h-[calc(100vh-var(--header-height))] overflow-auto">{children}</div>
       </main>
     </>
   );

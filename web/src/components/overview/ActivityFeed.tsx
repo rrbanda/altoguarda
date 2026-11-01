@@ -49,7 +49,7 @@ export function ActivityFeed() {
   const activities = data?.activities ?? [];
 
   return (
-    <Card variant="glass" className="p-6">
+    <Card variant="glass" className="p-6 h-full flex flex-col">
       <div className="flex items-center justify-between mb-4">
         <CardTitle className="text-xs">Recent Activity</CardTitle>
         <span className="text-[10px] text-muted-foreground tabular-nums">

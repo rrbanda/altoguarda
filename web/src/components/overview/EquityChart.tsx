@@ -77,8 +77,8 @@ export function EquityChart() {
     : "";
 
   return (
-    <Card variant="glass" className="p-6">
-      <div className="flex items-center justify-between mb-4">
+    <Card variant="glass" className="p-6 h-full flex flex-col">
+      <div className="flex items-center justify-between mb-4 shrink-0">
         <div>
           <CardTitle className="text-xs">Portfolio Equity</CardTitle>
           <div className="flex items-baseline gap-3 mt-1">
@@ -122,7 +122,7 @@ export function EquityChart() {
       </div>
 
       {/* Chart */}
-      <div className="relative h-[120px] w-full">
+      <div className="relative flex-1 min-h-[80px] w-full">
         {isLoading ? (
           <div className="h-full w-full rounded-lg bg-muted/30 animate-pulse" />
         ) : equity.length === 0 ? (

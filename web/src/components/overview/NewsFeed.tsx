@@ -22,7 +22,7 @@ export function NewsFeed({ symbols }: { symbols?: string }) {
   const articles = data?.news ?? [];
 
   return (
-    <Card variant="glass" className="p-6">
+    <Card variant="glass" className="p-6 h-full flex flex-col">
       <div className="flex items-center gap-2 mb-4">
         <Newspaper className="h-4 w-4 text-accent" />
         <CardTitle className="text-xs">Market News</CardTitle>
@@ -42,7 +42,7 @@ export function NewsFeed({ symbols }: { symbols?: string }) {
           No news articles
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-3 flex-1 overflow-y-auto">
           {articles.map((article) => (
             <a
               key={article.id}
