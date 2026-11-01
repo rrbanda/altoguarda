@@ -24,7 +24,7 @@ export function ThreadListSidebar() {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex h-8 w-8 items-center justify-center rounded-lg border border-border/70 bg-card/80 text-muted-foreground shadow-sm backdrop-blur-sm transition-colors hover:text-foreground"
+        className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground shadow-sm backdrop-blur-sm transition-colors hover:text-foreground"
         aria-label={open ? "Close sidebar" : "Open history"}
       >
         {open ? <XIcon /> : <MenuIcon />}
@@ -39,11 +39,11 @@ export function ThreadListSidebar() {
       )}
 
       <div
-        className={`fixed inset-y-0 left-0 z-50 flex w-72 flex-col border-r border-border/40 bg-background shadow-xl transition-transform duration-200 ${
+        className={`fixed inset-y-0 left-0 z-50 flex w-72 flex-col border-r border-border bg-background shadow-xl transition-transform duration-200 ${
           open ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        <div className="flex items-center justify-between border-b border-border/40 px-4 py-3">
+        <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <h2 className="text-sm font-semibold text-foreground">
             History
           </h2>
@@ -52,7 +52,7 @@ export function ThreadListSidebar() {
             <button
               type="button"
               onClick={() => setOpen(false)}
-              className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
+              className="flex h-7 w-7 items-center justify-center rounded-md text-foreground/60 transition-colors hover:text-foreground"
               aria-label="Close sidebar"
             >
               <XIcon />
@@ -101,7 +101,7 @@ function NewChatButton({ onClose }: { onClose: () => void }) {
         aui.threads.switchToNewThread();
         onClose();
       }}
-      className="flex h-7 items-center gap-1 rounded-md border border-border/70 px-2 text-xs font-medium text-muted-foreground transition-colors hover:border-border hover:text-foreground"
+      className="flex h-7 items-center gap-1 rounded-md border border-border px-2 text-xs font-medium text-muted-foreground transition-colors hover:border-accent/40 hover:text-foreground"
     >
       <PlusIcon />
       New

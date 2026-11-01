@@ -50,7 +50,7 @@
   /* Text */
   --text-primary: #0f172a;
   --text-secondary: #475569;
-  --text-muted: #94a3b8;
+  --text-muted: #64748b;
 
   /* Trading-specific */
   --color-profit-raw: #10b981;
@@ -68,12 +68,12 @@
   /* Interactive */
   --accent: #6366f1;
   --accent-hover: #4f46e5;
-  --border: rgba(0, 0, 0, 0.06);
+  --border: rgba(0, 0, 0, 0.12);
   --border-focus: #6366f1;
 
   /* Glass */
   --glass-blur: 16px;
-  --glass-border: rgba(0, 0, 0, 0.08);
+  --glass-border: rgba(0, 0, 0, 0.12);
 
   /* Glow */
   --glow-profit: 0 0 20px rgba(16, 185, 129, 0.15);

@@ -13,6 +13,7 @@
 
 import {
   Component,
+  Suspense,
   useEffect,
   useRef,
   useState,
@@ -46,8 +47,18 @@ import { useTradingMode } from "@/providers/TradingModeProvider";
 export function ChatThread() {
   return (
     <ChatErrorBoundary>
-      <ChatThreadOuter />
+      <Suspense fallback={<ChatLoadingFallback />}>
+        <ChatThreadOuter />
+      </Suspense>
     </ChatErrorBoundary>
+  );
+}
+
+function ChatLoadingFallback() {
+  return (
+    <div className="flex h-full items-center justify-center">
+      <div className="text-sm text-muted-foreground">Loading chat…</div>
+    </div>
   );
 }
 
@@ -192,7 +203,7 @@ function ClearChatDialog({
       onClick={onCancel}
     >
       <div
-        className="relative w-full max-w-sm rounded-2xl border border-border/60 bg-card p-6 shadow-2xl"
+        className="relative w-full max-w-sm rounded-2xl border border-border bg-card p-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <button
@@ -363,7 +374,7 @@ const SUGGESTIONS = [
 function EmptyState() {
   return (
     <div className="flex flex-1 flex-col items-center justify-center px-2 text-center">
-      <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-accent/20 bg-accent/10">
+      <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-accent/30 bg-accent/15">
         <span className="text-2xl">📡</span>
       </div>
       <h1 className="text-2xl font-bold tracking-tight text-foreground">
@@ -379,7 +390,7 @@ function EmptyState() {
             key={s.prompt}
             prompt={s.prompt}
             send
-            className="rounded-full border border-border/60 bg-card/30 px-4 py-2 text-sm text-muted-foreground transition-colors hover:border-border hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            className="rounded-full border border-border bg-muted/50 px-4 py-2 text-sm text-foreground/70 transition-colors hover:border-accent/40 hover:bg-muted/80 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           >
             {s.label}
           </ThreadPrimitive.Suggestion>
@@ -397,7 +408,7 @@ function Composer({ onNewChat }: { onNewChat?: () => void }) {
   );
 
   return (
-    <ComposerPrimitive.Root className="flex items-end gap-2 rounded-[1.75rem] border border-border/70 bg-card/40 py-2 pl-2 pr-2 backdrop-blur-md transition-colors focus-within:border-accent/50">
+    <ComposerPrimitive.Root className="flex items-end gap-2 rounded-[1.75rem] border border-border bg-muted/40 py-2 pl-2 pr-2 backdrop-blur-md transition-colors focus-within:border-accent/50">
       {onNewChat && hasMessages && (
         <button
           type="button"
@@ -479,7 +490,7 @@ function StopButton() {
 function UserMessage() {
   return (
     <MessagePrimitive.Root className="mb-6 flex justify-end">
-      <div className="max-w-[85%] whitespace-pre-wrap rounded-3xl rounded-br-lg border border-accent/20 bg-accent/5 px-4 py-2.5 text-[15px] leading-relaxed text-foreground">
+      <div className="max-w-[85%] whitespace-pre-wrap rounded-3xl rounded-br-lg border border-accent/25 bg-accent/10 px-4 py-2.5 text-[15px] leading-relaxed text-foreground">
         <MessagePrimitive.Parts>
           {({ part }) =>
             part.type === "text" ? <UserText /> : null
@@ -598,7 +609,7 @@ function ReasoningDisplay() {
         )}
       </button>
       {visible && text && (
-        <div className="mt-1.5 max-h-60 overflow-y-auto whitespace-pre-wrap rounded-xl border border-border/40 bg-muted/30 px-3 py-2 font-mono text-xs leading-relaxed text-muted-foreground">
+        <div className="mt-1.5 max-h-60 overflow-y-auto whitespace-pre-wrap rounded-xl border border-border bg-muted/40 px-3 py-2 font-mono text-xs leading-relaxed text-muted-foreground">
           {text}
         </div>
       )}
@@ -638,7 +649,7 @@ function DataPartDisplay() {
       typeof data?.text === "string" ? data.text : "";
     if (!logText) return null;
     return (
-      <div className="my-1.5 rounded-lg border border-border/30 bg-muted/20 px-3 py-1.5 text-xs text-muted-foreground">
+      <div className="my-1.5 rounded-lg border border-border bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground">
         {logText}
       </div>
     );
@@ -694,7 +705,7 @@ function ToolCallUI() {
 
   if (isRunning) {
     return (
-      <div className="my-2 flex items-center gap-2 rounded-xl border border-border/50 bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+      <div className="my-2 flex items-center gap-2 rounded-xl border border-border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
         <span className="inline-flex items-center gap-1.5">
           <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
           <span>{emoji}</span>
@@ -708,7 +719,7 @@ function ToolCallUI() {
   }
 
   return (
-    <div className="my-2 flex items-center gap-2 rounded-xl border border-border/50 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+    <div className="my-2 flex items-center gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
       <span className="inline-flex items-center gap-1.5">
         <span className="text-profit">✓</span>
         <span>{emoji}</span>
@@ -720,7 +731,7 @@ function ToolCallUI() {
         </span>
       </span>
       {duration !== null && (
-        <span className="ml-auto tabular-nums text-muted-foreground/60">
+        <span className="ml-auto tabular-nums text-muted-foreground/80">
           {duration < 1
             ? `${Math.round(duration * 1000)}ms`
             : `${duration.toFixed(1)}s`}
@@ -759,7 +770,7 @@ function CopyButton() {
         setCopied(true);
         setTimeout(() => setCopied(false), 1500);
       }}
-      className="inline-flex h-7 items-center gap-1 rounded-full border border-border/50 px-2.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-border hover:text-foreground"
+      className="inline-flex h-7 items-center gap-1 rounded-full border border-border px-2.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-accent/40 hover:text-foreground"
     >
       {copied ? (
         <>
@@ -835,7 +846,7 @@ function StallDetector() {
   if (!stalled) return null;
 
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-border/50 bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
+    <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
       <span>The response is taking longer than expected.</span>
       <button
         type="button"
