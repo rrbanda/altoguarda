@@ -1,0 +1,136 @@
+# Documentation Index
+
+> All documentation is DRAFT unless an approval record explicitly states otherwise.
+> Document text is not authorization to place orders.
+
+---
+
+## Product (`00-product/`)
+
+| Document | Status | Purpose |
+|----------|--------|---------|
+| [PRD](00-product/prd.md) | DRAFT | 16 capabilities, non-functional requirements, V1 definition of done |
+| [Open decisions](00-product/open-decisions.md) | **15/15 APPROVED** | Decision register with evidence, alternatives, and impact |
+| [Product charter](00-product/product-charter.md) | DRAFT | Vision, guiding principles, north-star metrics |
+| [Personas](00-product/personas.md) | DRAFT | Target user and jobs-to-be-done |
+| [UK market expansion](00-product/uk-market-expansion.md) | DRAFT | LSE/UK gap analysis for future expansion |
+
+## Trading (`01-trading/`)
+
+| Document | Status | Purpose |
+|----------|--------|---------|
+| [Strategy spec](01-trading/strategy-spec.md) | READY | STRAT-001 definition, acceptance tests |
+| [Risk policy](01-trading/risk-policy.md) | APPROVED (DEC-06) | Safety invariants, limits, emergency controls |
+| [Market data policy](01-trading/market-data-policy.md) | DRAFT | Data categories, quality requirements, freshness |
+| [Paper trading strategy](01-trading/paper-trading-strategy.md) | APPROVED | What paper proves, bot mode, testing matrix, evidence ladder |
+| [Performance and validation](01-trading/performance-and-validation.md) | DRAFT | Metrics, benchmarks, promotion gates |
+| [User journeys](01-trading/user-journeys.md) | DRAFT | 6 end-to-end journeys (J1–J6) |
+| [VCP detection algorithm](01-trading/vcp-detection-algorithm.md) | DRAFT | Mechanical VCP detection pipeline — SEPA gate, base, contractions, taper, volume, pivot |
+
+## Architecture (`02-architecture/`)
+
+| Document | Status | Purpose |
+|----------|--------|---------|
+| [System architecture](02-architecture/system-architecture.md) | DRAFT | 10 bounded contexts, trust boundaries, runtime path |
+| [Agent orchestration](02-architecture/agent-orchestration.md) | DRAFT | Agent roles, state machine, tool boundaries |
+| [Runtime agent skills](02-architecture/runtime-agent-skills.md) | APPROVED | 48-skill map, pipeline diagram, MCP dependency matrix |
+| [Threat model](02-architecture/threat-model.md) | DRAFT | 10 threats with controls and required negative tests |
+| [Implementation architecture](02-architecture/implementation-architecture.md) | DRAFT | DB schema, WAL, state machine, event bus, position tagging, auth |
+| [Operational architecture](02-architecture/operational-architecture.md) | DRAFT | External watchdog, IB Gateway mgmt, market data arch, silent death detection |
+
+### Architecture Decision Records (`02-architecture/adrs/`)
+
+| ADR | Status | Decision |
+|-----|--------|----------|
+| [ADR-0001](02-architecture/adrs/0001-deterministic-execution-boundary.md) | **ACCEPTED** | LLM cannot directly submit live orders |
+| [ADR-0002](02-architecture/adrs/0002-paper-live-isolation.md) | **ACCEPTED** | Strict paper/live credential and endpoint separation |
+| [ADR-0003](02-architecture/adrs/0003-broker-selection.md) | **SUPERSEDED** | Originally Alpaca — replaced by ADR-0004 |
+| [ADR-0004](02-architecture/adrs/0004-multi-broker-architecture.md) | **ACCEPTED** | Multi-broker: IBKR (primary) + Schwab (secondary). Fidelity not viable. |
+
+## Contracts (`03-contracts/`)
+
+| Document | Status | Purpose |
+|----------|--------|---------|
+| [Broker adapter](03-contracts/broker-adapter.md) | DRAFT | API contract invariants and test scenarios |
+| [Domain model](03-contracts/domain-model.md) | DRAFT | Core domain objects and relationships |
+| [Trade proposal](03-contracts/trade-proposal.md) | DRAFT | Typed proposal format with required fields |
+| [Events](03-contracts/events.md) | DRAFT | Event taxonomy and schema |
+
+## Delivery (`04-delivery/`)
+
+| Document | Status | Purpose |
+|----------|--------|---------|
+| [Backlog](04-delivery/backlog.md) | DRAFT | Milestones M0–M3 with dependency chains |
+| [Quality gates](04-delivery/quality-gates.md) | DRAFT | Gates 0–4 (design → paper → live → expansion) |
+| [Stack and environments](04-delivery/stack-and-environments.md) | READY (DEC-09/10) | Technology stack, environments, deployment |
+| [Test plan](04-delivery/test-plan.md) | DRAFT | Test strategy and negative path requirements |
+| [Agentic SDLC](04-delivery/agentic-sdlc.md) | DRAFT | How AI agents develop this repository |
+| [Agent bootstrap](04-delivery/agent-bootstrap.md) | DRAFT | Agent onboarding procedure |
+| [Demo plan](04-delivery/demo-plan.md) | DRAFT | Demonstration and replay procedures |
+| [Gap analysis](04-delivery/gap-analysis.md) | **RESOLVED** | 22 gaps across strategy, operations, broker, architecture, testing |
+| [UI implementation plan](04-delivery/ui-implementation-plan.md) | DRAFT | ~370h task breakdown: 11 phases, ~160 components, 8-sprint roadmap |
+| [Operations](04-delivery/operations.md) | DRAFT | Operational runbooks and incident handling |
+| [Traceability](04-delivery/traceability.md) | DRAFT | Requirement → test → evidence mapping |
+
+## Experience (`05-experience/`)
+
+| Document | Status | Purpose |
+|----------|--------|---------|
+| [UX spec](05-experience/ux-spec.md) | DRAFT | Dashboard, approval UX, mode indicators |
+| [Notifications](05-experience/notifications.md) | APPROVED (DEC-13) | Channels, routing, quiet hours, escalation |
+
+## Specifications (`specs/`)
+
+| Spec | Status | Scope |
+|------|--------|-------|
+| [AR-000](../specs/AR-000-readiness.md) | **READY** | Repository implementation-readiness contract |
+| [AR-001](../specs/AR-001-discovery.md) | **READY** | Discover explainable swing setups |
+| [AR-002](../specs/AR-002-approved-execution.md) | **READY** | Human-approved order execution |
+| [AR-003](../specs/AR-003-position-lifecycle.md) | **READY** | Position and protective order lifecycle |
+| [AR-004](../specs/AR-004-risk-controls.md) | **READY** | Deterministic risk and emergency controls |
+
+## Product Skills (`product-skills/`)
+
+48 runtime trading agent skills (34 trading + 14 UI/dashboard) + centralized CONFIG.md. See
+[`runtime-agent-skills.md`](02-architecture/runtime-agent-skills.md) for the
+complete map, pipeline diagram, and MCP tool dependency matrix.
+
+### UI / Dashboard Skills (14)
+| Skill | Purpose |
+|-------|---------|
+| `ui-shell` | App shell, navigation, layout, theme, WebSocket, error boundaries |
+| `agent-chat-interface` | Agent conversation UI, @assistant-ui/react, Hermes relay |
+| `dashboard-overview` | Landing page with equity, positions, alerts, circuit breakers |
+| `dashboard-positions` | Position detail, order lifecycle, trade history, P&L |
+| `dashboard-discovery` | Scan results, candidate evaluation, watchlist, regime |
+| `dashboard-performance` | Equity curves, R-multiples, MFE/MAE, benchmarks |
+| `dashboard-risk` | Circuit breakers, heat map, correlation, sector exposure |
+| `dashboard-approval` | Approval form, hash verification, Ed25519 signing |
+| `dashboard-orders` | Order tracking, bracket trees, fills, state machines |
+| `dashboard-journal` | Journal entries, setup snapshots, pattern recognition |
+| `dashboard-health` | Service status, data freshness, cron jobs, reconciliation |
+| `dashboard-alerts` | Notification center, categories, preferences, escalation |
+| `dashboard-briefing` | Morning/EOD/weekly review displays with navigation |
+| `dashboard-replay` | Historical replay, timeline controls, demo scenarios |
+
+---
+
+## Governance
+
+- **Owner** approves product tradeoffs, risk values, brokerage choice, live deployment, and credential grants.
+- **Product/architecture reviewers** approve requirements and ADRs before coding dependent stories.
+- **Independent risk/security review** required for order submission, policy engine, and credential handling.
+- Every significant change must trace: `requirement → design/contract → test → evidence → release gate`.
+- DRAFT content is a proposal, not authorization.
+
+## Source References
+
+| Resource | URL |
+|----------|-----|
+| Agent Skills standard | https://agentskills.io/specification |
+| IBKR Web API (primary broker) | https://www.interactivebrokers.com/docs/web-api |
+| Schwab Trader API (secondary broker) | https://developer.schwab.com |
+| schwab-py library | https://schwab-py.readthedocs.io |
+| Hermes Agent Framework | (project URL) |
+
+These sources are guidance, not permanent guarantees of broker API behavior or account eligibility.

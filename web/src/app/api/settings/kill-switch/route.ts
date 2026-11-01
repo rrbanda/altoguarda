@@ -1,0 +1,88 @@
+/**
+ * POST /api/settings/kill-switch — activate emergency kill switch
+ *
+ * Cancels all entry orders, preserves protective stops, blocks new proposals.
+ */
+
+import { NextRequest, NextResponse } from "next/server";
+import { requireAuth } from "@/lib/api/auth-guard";
+import { activateKillSwitch, isTradingAllowed, openTradingGate } from "@/lib/services/trading-gate";
+import { getBroker } from "@/lib/broker";
+import { db } from "@/lib/db";
+import { orders } from "@/db/schema";
+import { and, eq, ne, inArray } from "drizzle-orm";
+import { emitEvent } from "@/lib/services/event-emitter";
+
+export async function POST(req: NextRequest) {
+  const { error } = await requireAuth();
+  if (error) return error;
+
+  try {
+    const body = await req.json().catch(() => ({}));
+    const action = body.action ?? "activate";
+
+    if (action === "deactivate") {
+      await openTradingGate();
+      return NextResponse.json({
+        success: true,
+        message: "Kill switch deactivated. Trading gate reopened.",
+      });
+    }
+
+    // Activate kill switch
+    await activateKillSwitch();
+
+    // Cancel all ENTRY orders (preserve STOP_LOSS and TAKE_PROFIT)
+    const entryOrders = await db
+      .select()
+      .from(orders)
+      .where(
+        and(
+          eq(orders.bracketRole, "ENTRY"),
+          inArray(orders.status, ["PENDING_NEW", "SUBMITTED"])
+        )
+      );
+
+    let cancelled = 0;
+    const broker = getBroker();
+    for (const order of entryOrders) {
+      if (order.brokerOrderId) {
+        try {
+          const result = await broker.cancelOrder(order.brokerOrderId);
+          if (result.success) cancelled++;
+        } catch {
+          // Best effort
+        }
+      }
+    }
+
+    await emitEvent("kill_switch.activated", {
+      entriesCancelled: cancelled,
+      timestamp: new Date().toISOString(),
+    });
+
+    return NextResponse.json({
+      success: true,
+      message: `Kill switch activated. ${cancelled} entry orders cancelled. Protective stops preserved.`,
+      entriesCancelled: cancelled,
+    });
+  } catch (err) {
+    console.error("[kill-switch] Error:", err);
+    return NextResponse.json(
+      { error: "Kill switch activation failed" },
+      { status: 500 }
+    );
+  }
+}
+
+/** GET /api/settings/kill-switch — check current status */
+export async function GET(req: NextRequest) {
+  const { error } = await requireAuth();
+  if (error) return error;
+
+  const gate = await isTradingAllowed();
+  return NextResponse.json({
+    active: !gate.allowed,
+    reason: gate.reason,
+  });
+}

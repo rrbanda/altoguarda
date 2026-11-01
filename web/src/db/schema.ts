@@ -1,0 +1,313 @@
+/**
+ * SwingRB database schema — Drizzle ORM
+ *
+ * Mirrors the SQL from docs/02-architecture/implementation-architecture.md §1.
+ * All prices use numeric(12,4) for decimal-safe arithmetic.
+ */
+
+import {
+  pgTable,
+  bigserial,
+  text,
+  uuid,
+  timestamp,
+  jsonb,
+  integer,
+  numeric,
+  boolean,
+  date,
+  inet,
+  index,
+} from "drizzle-orm/pg-core";
+
+// ── Audit Events (immutable hash chain) ──
+
+export const auditEvents = pgTable(
+  "audit_events",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    eventId: uuid("event_id").notNull().unique().defaultRandom(),
+    eventType: text("event_type").notNull(),
+    timestamp: timestamp("timestamp", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    payload: jsonb("payload").notNull(),
+    prevHash: text("prev_hash").notNull(),
+    eventHash: text("event_hash").notNull(),
+    source: text("source").notNull(),
+  },
+  (t) => [
+    index("idx_audit_type").on(t.eventType),
+    index("idx_audit_timestamp").on(t.timestamp),
+  ]
+);
+
+// ── Proposals ──
+
+export const proposals = pgTable("proposals", {
+  proposalId: uuid("proposal_id").primaryKey().defaultRandom(),
+  symbol: text("symbol").notNull(),
+  companyName: text("company_name"),
+  side: text("side").notNull(), // BUY | SELL
+  setupType: text("setup_type").notNull(), // VCP | PULLBACK | BREAKOUT | PEAD
+  entryPrice: numeric("entry_price", { precision: 12, scale: 4 }).notNull(),
+  stopPrice: numeric("stop_price", { precision: 12, scale: 4 }).notNull(),
+  targetPrice: numeric("target_price", { precision: 12, scale: 4 }).notNull(),
+  quantity: integer("quantity").notNull(),
+  riskAmount: numeric("risk_amount", { precision: 12, scale: 4 }).notNull(),
+  riskPct: numeric("risk_pct", { precision: 6, scale: 4 }).notNull(),
+  rewardToRisk: numeric("reward_to_risk", { precision: 6, scale: 2 }),
+  planPayload: jsonb("plan_payload").notNull(),
+  regimeAtPlan: text("regime_at_plan").notNull(),
+  strategyVersion: text("strategy_version").notNull(),
+  configHash: text("config_hash").notNull(),
+  rationale: text("rationale"),
+  catalyst: text("catalyst"),
+  sepaScore: text("sepa_score"),
+  rsRating: integer("rs_rating"),
+  heatBefore: numeric("heat_before", { precision: 6, scale: 4 }),
+  heatAfter: numeric("heat_after", { precision: 6, scale: 4 }),
+  maxHeat: numeric("max_heat", { precision: 6, scale: 4 }),
+  positionCountBefore: integer("position_count_before"),
+  positionCountAfter: integer("position_count_after"),
+  maxPositions: integer("max_positions"),
+  sectorExposure: text("sector_exposure"),
+  riskGateDecision: text("risk_gate_decision"), // ALLOW | BLOCK
+  riskGateId: text("risk_gate_id"),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  status: text("status").notNull().default("PENDING"),
+  // PENDING | APPROVED | REJECTED | EXPIRED | EXECUTED | INVALIDATED
+});
+
+// ── Approvals ──
+
+export const approvals = pgTable("approvals", {
+  approvalId: uuid("approval_id").primaryKey().defaultRandom(),
+  proposalId: uuid("proposal_id")
+    .notNull()
+    .references(() => proposals.proposalId),
+  approvalHash: text("approval_hash").notNull(),
+  approvedBy: text("approved_by").notNull(),
+  signature: text("signature"), // Ed25519 for LIVE mode
+  approvedAt: timestamp("approved_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  consumedAt: timestamp("consumed_at", { withTimezone: true }),
+  status: text("status").notNull().default("ACTIVE"),
+  // ACTIVE | CONSUMED | EXPIRED | REVOKED | DRIFT_INVALIDATED
+});
+
+// ── Orders ──
+
+export const orders = pgTable(
+  "orders",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    clientOrderId: text("client_order_id").notNull().unique(),
+    brokerOrderId: text("broker_order_id"),
+    proposalId: uuid("proposal_id").references(() => proposals.proposalId),
+    approvalId: uuid("approval_id").references(() => approvals.approvalId),
+    symbol: text("symbol").notNull(),
+    side: text("side").notNull(), // BUY | SELL
+    orderType: text("order_type").notNull(), // MARKET | LIMIT | STOP | STOP_LIMIT
+    quantity: integer("quantity").notNull(),
+    filledQty: integer("filled_qty").notNull().default(0),
+    limitPrice: numeric("limit_price", { precision: 12, scale: 4 }),
+    stopPrice: numeric("stop_price", { precision: 12, scale: 4 }),
+    avgFillPrice: numeric("avg_fill_price", { precision: 12, scale: 4 }),
+    timeInForce: text("time_in_force").notNull(), // DAY | GTC | IOC | GTD
+    broker: text("broker").notNull(), // ibkr | schwab
+    accountId: text("account_id").notNull(),
+    mode: text("mode").notNull(), // PAPER | LIVE
+    parentOrderId: bigserial("parent_order_id", { mode: "number" }),
+    bracketRole: text("bracket_role"), // ENTRY | STOP_LOSS | TAKE_PROFIT
+    status: text("status").notNull().default("PENDING_NEW"),
+    filledAt: timestamp("filled_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    managedBy: text("managed_by").notNull().default("swingrb"),
+    version: integer("version").notNull().default(0), // optimistic locking
+  },
+  (t) => [
+    index("idx_orders_symbol").on(t.symbol),
+    index("idx_orders_status").on(t.status),
+    index("idx_orders_client_id").on(t.clientOrderId),
+  ]
+);
+
+// ── Write-Ahead Log (crash recovery) ──
+
+export const orderWal = pgTable("order_wal", {
+  walId: bigserial("wal_id", { mode: "number" }).primaryKey(),
+  clientOrderId: text("client_order_id").notNull(),
+  intent: text("intent").notNull(), // SUBMIT | CANCEL | REPLACE
+  payload: jsonb("payload").notNull(),
+  writtenAt: timestamp("written_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  brokerResponse: jsonb("broker_response"),
+  respondedAt: timestamp("responded_at", { withTimezone: true }),
+  reconciled: boolean("reconciled").notNull().default(false),
+  reconciledAt: timestamp("reconciled_at", { withTimezone: true }),
+});
+
+// ── Positions ──
+
+export const positions = pgTable(
+  "positions",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    symbol: text("symbol").notNull(),
+    companyName: text("company_name"),
+    quantity: integer("quantity").notNull(),
+    avgEntryPrice: numeric("avg_entry_price", {
+      precision: 12,
+      scale: 4,
+    }).notNull(),
+    currentPrice: numeric("current_price", { precision: 12, scale: 4 }),
+    entryOrderId: bigserial("entry_order_id", { mode: "number" }),
+    stopOrderId: bigserial("stop_order_id", { mode: "number" }),
+    targetOrderId: bigserial("target_order_id", { mode: "number" }),
+    proposalId: uuid("proposal_id").references(() => proposals.proposalId),
+    setupType: text("setup_type").notNull(),
+    entryDate: date("entry_date").notNull(),
+    regimeAtEntry: text("regime_at_entry").notNull(),
+    initialRisk: numeric("initial_risk", { precision: 12, scale: 4 }).notNull(),
+    currentStop: numeric("current_stop", { precision: 12, scale: 4 }).notNull(),
+    stopMethod: text("stop_method").notNull().default("INITIAL"),
+    // INITIAL | TRAILING | BREAKEVEN
+    targetPrice: numeric("target_price", { precision: 12, scale: 4 }),
+    timeStopDays: integer("time_stop_days"),
+    status: text("status").notNull().default("OPEN"),
+    // OPEN | CLOSED | PARTIAL
+    exitPrice: numeric("exit_price", { precision: 12, scale: 4 }),
+    exitDate: date("exit_date"),
+    exitReason: text("exit_reason"),
+    rMultiple: numeric("r_multiple", { precision: 8, scale: 4 }),
+    managedBy: text("managed_by").notNull().default("swingrb"),
+    broker: text("broker").notNull(),
+    accountId: text("account_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    index("idx_positions_status").on(t.status),
+    index("idx_positions_symbol").on(t.symbol),
+  ]
+);
+
+// ── Journal Entries ──
+
+export const journalEntries = pgTable("journal_entries", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  positionId: bigserial("position_id", { mode: "number" }),
+  symbol: text("symbol").notNull(),
+  setupType: text("setup_type").notNull(),
+  entryDate: date("entry_date"),
+  exitDate: date("exit_date"),
+  entryPrice: numeric("entry_price", { precision: 12, scale: 4 }),
+  exitPrice: numeric("exit_price", { precision: 12, scale: 4 }),
+  rMultiple: numeric("r_multiple", { precision: 8, scale: 4 }),
+  entryRationale: text("entry_rationale"),
+  exitAnalysis: text("exit_analysis"),
+  lessons: text("lessons"),
+  ruleAdherence: jsonb("rule_adherence"),
+  tags: text("tags").array(),
+  wouldTakeAgain: text("would_take_again"), // YES | NO | MAYBE
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+// ── Watchlist ──
+
+export const watchlist = pgTable("watchlist", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  symbol: text("symbol").notNull().unique(),
+  companyName: text("company_name"),
+  setupType: text("setup_type"),
+  buyPoint: numeric("buy_point", { precision: 12, scale: 4 }),
+  alertPrice: numeric("alert_price", { precision: 12, scale: 4 }),
+  currentPrice: numeric("current_price", { precision: 12, scale: 4 }),
+  distancePct: numeric("distance_pct", { precision: 6, scale: 2 }),
+  notes: text("notes"),
+  addedAt: timestamp("added_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
+  status: text("status").notNull().default("MONITORING"),
+  // MONITORING | APPROACHING | IN_ZONE | TRIGGERED | EXPIRED | REMOVED
+});
+
+// ── Alerts ──
+
+export const alerts = pgTable("alerts", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  severity: text("severity").notNull(), // CRITICAL | WARNING | INFO
+  category: text("category").notNull(), // TRADE | RISK | DATA | SYSTEM | WATCHLIST
+  title: text("title").notNull(),
+  message: text("message").notNull(),
+  symbol: text("symbol"),
+  actionLabel: text("action_label"),
+  actionHref: text("action_href"),
+  acknowledged: boolean("acknowledged").notNull().default(false),
+  acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+// ── Config Snapshots ──
+
+export const configSnapshots = pgTable("config_snapshots", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  version: text("version").notNull(),
+  configHash: text("config_hash").notNull(),
+  configContent: text("config_content").notNull(),
+  changedBy: text("changed_by").notNull(),
+  changeReason: text("change_reason"),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+// ── Reconciliation Runs ──
+
+export const reconciliationRuns = pgTable("reconciliation_runs", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  runType: text("run_type").notNull(), // STARTUP | PERIODIC | EOD | MANUAL
+  broker: text("broker").notNull(),
+  positionsMatch: boolean("positions_match").notNull(),
+  ordersMatch: boolean("orders_match").notNull(),
+  cashMatch: boolean("cash_match").notNull(),
+  discrepancies: jsonb("discrepancies"),
+  resolved: boolean("resolved").notNull().default(false),
+  runAt: timestamp("run_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// ── Sessions ──
+
+export const sessions = pgTable("sessions", {
+  sessionId: text("session_id").primaryKey(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  ipAddress: inet("ip_address"),
+  userAgent: text("user_agent"),
+});

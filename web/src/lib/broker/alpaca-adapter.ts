@@ -1,0 +1,577 @@
+/**
+ * Alpaca Broker Adapter
+ *
+ * Implements BrokerAdapter for Alpaca paper trading.
+ * Uses the Alpaca Trading API v2 + Market Data API v2.
+ *
+ * Advantages over IBKR:
+ *  - No gateway to run locally
+ *  - Symbol-based (no conID resolution)
+ *  - Free paper trading with IEX data
+ *  - Simple API key auth
+ *
+ * Docs: https://docs.alpaca.markets/reference
+ */
+
+import type {
+  BrokerAdapter,
+  BrokerAccount,
+  BrokerBalances,
+  BrokerPosition,
+  BrokerOrder,
+  BrokerQuote,
+  BrokerFill,
+  SubmitOrderPayload,
+  SubmitBracketPayload,
+  SubmitOrderResult,
+  InstrumentInfo,
+  SessionHealth,
+} from "./types";
+
+export class AlpacaAdapter implements BrokerAdapter {
+  readonly broker = "alpaca" as const;
+
+  private tradingUrl: string;
+  private dataUrl: string;
+  private keyId: string;
+  private secretKey: string;
+
+  constructor(config: {
+    tradingUrl: string;
+    keyId: string;
+    secretKey: string;
+  }) {
+    this.tradingUrl = config.tradingUrl.replace(/\/$/, "");
+    this.dataUrl = "https://data.alpaca.markets/v2";
+    this.keyId = config.keyId;
+    this.secretKey = config.secretKey;
+  }
+
+  // ── Internal fetch ──
+
+  private async request<T>(
+    url: string,
+    options: RequestInit = {}
+  ): Promise<T> {
+    const res = await fetch(url, {
+      ...options,
+      headers: {
+        "APCA-API-KEY-ID": this.keyId,
+        "APCA-API-SECRET-KEY": this.secretKey,
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      throw new AlpacaError(
+        `Alpaca API error ${res.status}: ${body}`,
+        res.status,
+        url
+      );
+    }
+
+    const text = await res.text();
+    if (!text) return {} as T;
+    return JSON.parse(text) as T;
+  }
+
+  private async trading<T>(
+    path: string,
+    options: RequestInit = {}
+  ): Promise<T> {
+    return this.request<T>(`${this.tradingUrl}${path}`, options);
+  }
+
+  private async data<T>(
+    path: string,
+    options: RequestInit = {}
+  ): Promise<T> {
+    return this.request<T>(`${this.dataUrl}${path}`, options);
+  }
+
+  // ── Session ──
+
+  async authenticate(): Promise<void> {
+    // Alpaca validates on every request via headers — no session to establish
+    await this.trading<AlpacaAccount>("/account");
+  }
+
+  async getSessionHealth(): Promise<SessionHealth> {
+    try {
+      const account = await this.trading<AlpacaAccount>("/account");
+      return {
+        connected: true,
+        authenticated: true,
+        competing: false,
+        message: `Account ${account.status}`,
+      };
+    } catch (err) {
+      return {
+        connected: false,
+        authenticated: false,
+        competing: false,
+        message: err instanceof Error ? err.message : "Connection failed",
+      };
+    }
+  }
+
+  // ── Account ──
+
+  async getAccount(): Promise<BrokerAccount> {
+    const account = await this.trading<AlpacaAccount>("/account");
+    return {
+      accountId: account.account_number,
+      accountType: account.account_type ?? "individual",
+      mode: "PAPER",
+      currency: account.currency ?? "USD",
+    };
+  }
+
+  async getBalances(): Promise<BrokerBalances> {
+    const account = await this.trading<AlpacaAccount>("/account");
+    const equity = parseFloat(account.equity);
+    const lastEquity = parseFloat(account.last_equity);
+    const dailyPnl = equity - lastEquity;
+
+    return {
+      equity,
+      buyingPower: parseFloat(account.buying_power),
+      cash: parseFloat(account.cash),
+      unsettledCash: parseFloat(account.pending_transfer_in ?? "0"),
+      portfolioValue: parseFloat(account.portfolio_value),
+      dailyPnl,
+      dailyPnlPct: lastEquity > 0 ? (dailyPnl / lastEquity) * 100 : 0,
+    };
+  }
+
+  // ── Positions ──
+
+  async getPositions(): Promise<BrokerPosition[]> {
+    const positions = await this.trading<AlpacaPosition[]>("/positions");
+    if (!Array.isArray(positions)) return [];
+
+    return positions.map((p) => ({
+      symbol: p.symbol,
+      quantity: Math.abs(parseInt(p.qty, 10)),
+      avgEntryPrice: parseFloat(p.avg_entry_price),
+      currentPrice: parseFloat(p.current_price),
+      marketValue: Math.abs(parseFloat(p.market_value)),
+      unrealizedPnl: parseFloat(p.unrealized_pl),
+      unrealizedPnlPct: parseFloat(p.unrealized_plpc) * 100,
+      realizedPnl: 0,
+    }));
+  }
+
+  // ── Orders ──
+
+  async getOpenOrders(): Promise<BrokerOrder[]> {
+    const orders = await this.trading<AlpacaOrder[]>(
+      "/orders?status=open&limit=100"
+    );
+    if (!Array.isArray(orders)) return [];
+    return orders.map(mapAlpacaOrder);
+  }
+
+  async getOrder(orderId: string): Promise<BrokerOrder | null> {
+    try {
+      const order = await this.trading<AlpacaOrder>(`/orders/${orderId}`);
+      return mapAlpacaOrder(order);
+    } catch (err) {
+      if (err instanceof AlpacaError && err.statusCode === 404) return null;
+      throw err;
+    }
+  }
+
+  async getFills(startDate: string, endDate: string): Promise<BrokerFill[]> {
+    const orders = await this.trading<AlpacaOrder[]>(
+      `/orders?status=closed&after=${startDate}&until=${endDate}&limit=500`
+    );
+    if (!Array.isArray(orders)) return [];
+
+    return orders
+      .filter((o) => o.filled_qty && parseFloat(o.filled_qty) > 0)
+      .map((o) => ({
+        orderId: o.id,
+        symbol: o.symbol,
+        side: o.side.toUpperCase() === "BUY" ? ("BUY" as const) : ("SELL" as const),
+        quantity: parseFloat(o.filled_qty ?? "0"),
+        price: parseFloat(o.filled_avg_price ?? "0"),
+        commission: 0, // Alpaca is commission-free
+        timestamp: o.filled_at ?? o.updated_at,
+      }));
+  }
+
+  // ── Market Data ──
+
+  async getQuote(symbol: string): Promise<BrokerQuote> {
+    const snap = await this.data<AlpacaSnapshot>(
+      `/stocks/${symbol.toUpperCase()}/snapshot`
+    );
+
+    const last = snap.latestTrade?.p ?? snap.minuteBar?.c ?? 0;
+    const prevClose = snap.prevDailyBar?.c ?? last;
+    const change = last - prevClose;
+    const changePct = prevClose > 0 ? (change / prevClose) * 100 : 0;
+
+    return {
+      symbol: symbol.toUpperCase(),
+      bid: snap.latestQuote?.bp ?? last,
+      ask: snap.latestQuote?.ap ?? last,
+      last,
+      change,
+      changePct,
+      volume: snap.minuteBar?.v ?? snap.dailyBar?.v ?? 0,
+      timestamp: snap.latestTrade?.t ?? new Date().toISOString(),
+    };
+  }
+
+  async getQuotes(symbols: string[]): Promise<BrokerQuote[]> {
+    if (symbols.length === 0) return [];
+
+    const symbolList = symbols.map((s) => s.toUpperCase()).join(",");
+    const snaps = await this.data<Record<string, AlpacaSnapshot>>(
+      `/stocks/snapshots?symbols=${symbolList}`
+    );
+
+    return Object.entries(snaps).map(([sym, snap]) => {
+      const last = snap.latestTrade?.p ?? snap.minuteBar?.c ?? 0;
+      const prevClose = snap.prevDailyBar?.c ?? last;
+      const change = last - prevClose;
+      const changePct = prevClose > 0 ? (change / prevClose) * 100 : 0;
+
+      return {
+        symbol: sym,
+        bid: snap.latestQuote?.bp ?? last,
+        ask: snap.latestQuote?.ap ?? last,
+        last,
+        change,
+        changePct,
+        volume: snap.minuteBar?.v ?? snap.dailyBar?.v ?? 0,
+        timestamp: snap.latestTrade?.t ?? new Date().toISOString(),
+      };
+    });
+  }
+
+  async getInstrument(symbol: string): Promise<InstrumentInfo> {
+    const asset = await this.trading<AlpacaAsset>(
+      `/assets/${symbol.toUpperCase()}`
+    );
+
+    return {
+      symbol: asset.symbol,
+      exchange: asset.exchange,
+      currency: "USD",
+      isTradable: asset.tradable,
+      isHalted: asset.status === "halted",
+      lotSize: 1,
+    };
+  }
+
+  // ── Order Submission ──
+
+  async submitOrder(payload: SubmitOrderPayload): Promise<SubmitOrderResult> {
+    try {
+      const alpacaPayload: Record<string, unknown> = {
+        symbol: payload.symbol.toUpperCase(),
+        qty: payload.quantity,
+        side: payload.side.toLowerCase(),
+        type: mapOrderTypeToAlpaca(payload.orderType),
+        time_in_force: payload.timeInForce.toLowerCase(),
+        client_order_id: payload.clientOrderId,
+      };
+
+      if (payload.limitPrice != null) {
+        alpacaPayload.limit_price = payload.limitPrice;
+      }
+      if (payload.stopPrice != null) {
+        alpacaPayload.stop_price = payload.stopPrice;
+      }
+
+      const order = await this.trading<AlpacaOrder>("/orders", {
+        method: "POST",
+        body: JSON.stringify(alpacaPayload),
+      });
+
+      return {
+        success: true,
+        brokerOrderId: order.id,
+        clientOrderId: payload.clientOrderId,
+        status: "SUBMITTED",
+      };
+    } catch (err) {
+      return {
+        success: false,
+        clientOrderId: payload.clientOrderId,
+        status: "FAILED",
+        error: err instanceof Error ? err.message : "Order submission failed",
+      };
+    }
+  }
+
+  async submitBracket(
+    payload: SubmitBracketPayload
+  ): Promise<SubmitOrderResult[]> {
+    // Alpaca supports bracket orders natively via order_class: "bracket"
+    try {
+      const alpacaPayload = {
+        symbol: payload.entry.symbol.toUpperCase(),
+        qty: payload.entry.quantity,
+        side: payload.entry.side.toLowerCase(),
+        type: mapOrderTypeToAlpaca(payload.entry.orderType),
+        time_in_force: payload.entry.timeInForce.toLowerCase(),
+        order_class: "bracket",
+        client_order_id: payload.entry.clientOrderId,
+        limit_price: payload.entry.limitPrice,
+        take_profit: {
+          limit_price: payload.takeProfit.limitPrice,
+        },
+        stop_loss: {
+          stop_price: payload.stopLoss.stopPrice,
+        },
+      };
+
+      const order = await this.trading<AlpacaOrder>("/orders", {
+        method: "POST",
+        body: JSON.stringify(alpacaPayload),
+      });
+
+      // Alpaca returns the parent order; legs are linked automatically
+      return [
+        {
+          success: true,
+          brokerOrderId: order.id,
+          clientOrderId: payload.entry.clientOrderId,
+          status: "SUBMITTED",
+        },
+        {
+          success: true,
+          brokerOrderId: order.id + "-stop",
+          clientOrderId: payload.stopLoss.clientOrderId,
+          status: "SUBMITTED",
+        },
+        {
+          success: true,
+          brokerOrderId: order.id + "-target",
+          clientOrderId: payload.takeProfit.clientOrderId,
+          status: "SUBMITTED",
+        },
+      ];
+    } catch (err) {
+      const errorResult: SubmitOrderResult = {
+        success: false,
+        clientOrderId: payload.entry.clientOrderId,
+        status: "FAILED",
+        error: err instanceof Error ? err.message : "Bracket submission failed",
+      };
+      return [errorResult, errorResult, errorResult];
+    }
+  }
+
+  async cancelOrder(
+    orderId: string
+  ): Promise<{ success: boolean; error?: string }> {
+    try {
+      await this.trading(`/orders/${orderId}`, { method: "DELETE" });
+      return { success: true };
+    } catch (err) {
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : "Cancel failed",
+      };
+    }
+  }
+
+  async cancelAllOrders(): Promise<{ success: boolean; cancelled: number }> {
+    try {
+      const result = await this.trading<AlpacaCancelAllResult[]>("/orders", {
+        method: "DELETE",
+      });
+      return {
+        success: true,
+        cancelled: Array.isArray(result) ? result.length : 0,
+      };
+    } catch {
+      return { success: false, cancelled: 0 };
+    }
+  }
+
+  async replaceOrder(
+    orderId: string,
+    updates: Partial<SubmitOrderPayload>
+  ): Promise<SubmitOrderResult> {
+    try {
+      const payload: Record<string, unknown> = {};
+      if (updates.quantity != null) payload.qty = updates.quantity;
+      if (updates.limitPrice != null) payload.limit_price = updates.limitPrice;
+      if (updates.stopPrice != null) payload.stop_price = updates.stopPrice;
+      if (updates.timeInForce != null)
+        payload.time_in_force = updates.timeInForce.toLowerCase();
+
+      const order = await this.trading<AlpacaOrder>(
+        `/orders/${orderId}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        }
+      );
+
+      return {
+        success: true,
+        brokerOrderId: order.id,
+        clientOrderId: updates.clientOrderId ?? orderId,
+        status: "SUBMITTED",
+      };
+    } catch (err) {
+      return {
+        success: false,
+        clientOrderId: updates.clientOrderId ?? orderId,
+        status: "FAILED",
+        error: err instanceof Error ? err.message : "Replace failed",
+      };
+    }
+  }
+}
+
+// ── Alpaca response types ──
+
+interface AlpacaAccount {
+  id: string;
+  account_number: string;
+  status: string;
+  account_type?: string;
+  currency?: string;
+  equity: string;
+  last_equity: string;
+  buying_power: string;
+  cash: string;
+  portfolio_value: string;
+  pending_transfer_in?: string;
+}
+
+interface AlpacaPosition {
+  asset_id: string;
+  symbol: string;
+  qty: string;
+  avg_entry_price: string;
+  current_price: string;
+  market_value: string;
+  unrealized_pl: string;
+  unrealized_plpc: string;
+  side: string;
+}
+
+interface AlpacaOrder {
+  id: string;
+  client_order_id?: string;
+  symbol: string;
+  side: string;
+  type: string;
+  qty?: string;
+  filled_qty?: string;
+  limit_price?: string;
+  stop_price?: string;
+  filled_avg_price?: string;
+  time_in_force: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+  filled_at?: string;
+  order_class?: string;
+  legs?: AlpacaOrder[];
+}
+
+interface AlpacaAsset {
+  id: string;
+  symbol: string;
+  exchange: string;
+  status: string;
+  tradable: boolean;
+}
+
+interface AlpacaSnapshot {
+  latestTrade?: { t: string; p: number; s: number };
+  latestQuote?: { t: string; bp: number; ap: number; bs: number; as: number };
+  minuteBar?: { t: string; o: number; h: number; l: number; c: number; v: number };
+  dailyBar?: { t: string; o: number; h: number; l: number; c: number; v: number };
+  prevDailyBar?: { t: string; o: number; h: number; l: number; c: number; v: number };
+}
+
+interface AlpacaCancelAllResult {
+  id: string;
+  status: number;
+}
+
+// ── Helpers ──
+
+function mapAlpacaOrder(o: AlpacaOrder): BrokerOrder {
+  return {
+    brokerOrderId: o.id,
+    clientOrderId: o.client_order_id,
+    symbol: o.symbol,
+    side: o.side.toUpperCase() === "BUY" ? "BUY" : "SELL",
+    orderType: reverseMapOrderType(o.type),
+    quantity: parseInt(o.qty ?? "0", 10),
+    filledQty: parseInt(o.filled_qty ?? "0", 10),
+    limitPrice: o.limit_price ? parseFloat(o.limit_price) : undefined,
+    stopPrice: o.stop_price ? parseFloat(o.stop_price) : undefined,
+    avgFillPrice: o.filled_avg_price
+      ? parseFloat(o.filled_avg_price)
+      : undefined,
+    timeInForce: o.time_in_force.toUpperCase(),
+    status: mapAlpacaStatus(o.status),
+    parentOrderId: undefined,
+    createdAt: o.created_at,
+    filledAt: o.filled_at,
+  };
+}
+
+function mapOrderTypeToAlpaca(type: string): string {
+  switch (type) {
+    case "MARKET": return "market";
+    case "LIMIT": return "limit";
+    case "STOP": return "stop";
+    case "STOP_LIMIT": return "stop_limit";
+    default: return type.toLowerCase();
+  }
+}
+
+function reverseMapOrderType(
+  alpacaType: string
+): "MARKET" | "LIMIT" | "STOP" | "STOP_LIMIT" {
+  switch (alpacaType) {
+    case "market": return "MARKET";
+    case "limit": return "LIMIT";
+    case "stop": return "STOP";
+    case "stop_limit": return "STOP_LIMIT";
+    default: return "MARKET";
+  }
+}
+
+function mapAlpacaStatus(status: string): string {
+  switch (status) {
+    case "new":
+    case "accepted": return "SUBMITTED";
+    case "partially_filled": return "PARTIALLY_FILLED";
+    case "filled": return "FILLED";
+    case "canceled":
+    case "expired": return "CANCELLED";
+    case "rejected": return "REJECTED";
+    case "pending_new":
+    case "accepted_for_bidding": return "PENDING_NEW";
+    default: return "UNKNOWN";
+  }
+}
+
+export class AlpacaError extends Error {
+  statusCode: number;
+  url: string;
+
+  constructor(message: string, statusCode: number, url: string) {
+    super(message);
+    this.name = "AlpacaError";
+    this.statusCode = statusCode;
+    this.url = url;
+  }
+}

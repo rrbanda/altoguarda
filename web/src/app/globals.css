@@ -1,0 +1,467 @@
+@import "tailwindcss";
+
+/* ──────────────────────────────────────────────────────────────────
+   SwingRB Theme — Ultra-Modern Dark Trading Terminal
+   ────────────────────────────────────────────────────────────────── */
+
+@theme inline {
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+
+  /* Core palette */
+  --color-background: var(--bg-primary);
+  --color-foreground: var(--text-primary);
+
+  /* Surfaces */
+  --color-card: var(--bg-card);
+  --color-card-foreground: var(--text-primary);
+  --color-muted: var(--bg-tertiary);
+  --color-muted-foreground: var(--text-muted);
+
+  /* Interactive */
+  --color-accent: var(--accent);
+  --color-accent-foreground: #ffffff;
+  --color-border: var(--border);
+
+  /* Trading-specific */
+  --color-profit: var(--color-profit-raw);
+  --color-loss: var(--color-loss-raw);
+  --color-neutral: var(--color-neutral-raw);
+
+  /* Mode badges */
+  --color-paper-mode: var(--color-paper-mode-raw);
+  --color-live-mode: var(--color-live-mode-raw);
+
+  /* Regime */
+  --color-regime-on: var(--color-risk-on);
+  --color-regime-moderate: var(--color-moderate);
+  --color-regime-cautious: var(--color-cautious);
+  --color-regime-off: var(--color-off);
+}
+
+:root {
+  /* Backgrounds */
+  --bg-primary: #fafbfc;
+  --bg-secondary: #f4f6f8;
+  --bg-tertiary: #edf0f4;
+  --bg-card: rgba(255, 255, 255, 0.8);
+  --bg-glass: rgba(255, 255, 255, 0.6);
+
+  /* Text */
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #94a3b8;
+
+  /* Trading-specific */
+  --color-profit-raw: #10b981;
+  --color-loss-raw: #ef4444;
+  --color-neutral-raw: #6b7280;
+  --color-paper-mode-raw: #6366f1;
+  --color-live-mode-raw: #f59e0b;
+
+  /* Regime */
+  --color-risk-on: #10b981;
+  --color-moderate: #f59e0b;
+  --color-cautious: #f97316;
+  --color-off: #ef4444;
+
+  /* Interactive */
+  --accent: #6366f1;
+  --accent-hover: #4f46e5;
+  --border: rgba(0, 0, 0, 0.06);
+  --border-focus: #6366f1;
+
+  /* Glass */
+  --glass-blur: 16px;
+  --glass-border: rgba(0, 0, 0, 0.08);
+
+  /* Glow */
+  --glow-profit: 0 0 20px rgba(16, 185, 129, 0.15);
+  --glow-loss: 0 0 20px rgba(239, 68, 68, 0.15);
+  --glow-accent: 0 0 20px rgba(99, 102, 241, 0.15);
+
+  /* Elevation */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.06);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.08);
+  --shadow-hover: 0 8px 30px rgba(0, 0, 0, 0.1);
+
+  /* Sidebar */
+  --sidebar-width: 240px;
+  --sidebar-collapsed-width: 64px;
+  --header-height: 56px;
+}
+
+/* JS-applied .dark class (from ThemeProvider after hydration) */
+.dark {
+  --bg-primary: #050505;
+  --bg-secondary: #0a0a0c;
+  --bg-tertiary: #131318;
+  --bg-card: rgba(16, 16, 20, 0.7);
+  --bg-glass: rgba(16, 16, 20, 0.5);
+
+  --text-primary: #f0f0f5;
+  --text-secondary: #9ca3af;
+  --text-muted: #4b5563;
+
+  --color-profit-raw: #34d399;
+  --color-loss-raw: #f87171;
+  --color-neutral-raw: #9ca3af;
+
+  --accent: #818cf8;
+  --accent-hover: #6366f1;
+  --border: rgba(255, 255, 255, 0.06);
+  --border-focus: #818cf8;
+
+  /* Glass */
+  --glass-border: rgba(255, 255, 255, 0.08);
+
+  /* Glow */
+  --glow-profit: 0 0 24px rgba(52, 211, 153, 0.2);
+  --glow-loss: 0 0 24px rgba(248, 113, 113, 0.2);
+  --glow-accent: 0 0 24px rgba(129, 140, 248, 0.2);
+
+  /* Elevation */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.2);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.3);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.4);
+  --shadow-hover: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) {
+    --bg-primary: #050505;
+    --bg-secondary: #0a0a0c;
+    --bg-tertiary: #131318;
+    --bg-card: rgba(16, 16, 20, 0.7);
+    --bg-glass: rgba(16, 16, 20, 0.5);
+
+    --text-primary: #f0f0f5;
+    --text-secondary: #9ca3af;
+    --text-muted: #4b5563;
+
+    --color-profit-raw: #34d399;
+    --color-loss-raw: #f87171;
+    --color-neutral-raw: #9ca3af;
+
+    --accent: #818cf8;
+    --accent-hover: #6366f1;
+    --border: rgba(255, 255, 255, 0.06);
+    --border-focus: #818cf8;
+
+    --glass-border: rgba(255, 255, 255, 0.08);
+
+    --glow-profit: 0 0 24px rgba(52, 211, 153, 0.2);
+    --glow-loss: 0 0 24px rgba(248, 113, 113, 0.2);
+    --glow-accent: 0 0 24px rgba(129, 140, 248, 0.2);
+
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.2);
+    --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.3);
+    --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.4);
+    --shadow-hover: 0 12px 40px rgba(0, 0, 0, 0.5);
+  }
+}
+
+/* ──────────────────────────────────────────────────────────────────
+   Base styles
+   ────────────────────────────────────────────────────────────────── */
+
+body {
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: var(--font-sans, system-ui, sans-serif);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Subtle dot grid background */
+.dark body,
+:root:not(.light) body {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.light body,
+:root.light body {
+  background-image: radial-gradient(rgba(0, 0, 0, 0.03) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+/* ──────────────────────────────────────────────────────────────────
+   Scrollbar
+   ────────────────────────────────────────────────────────────────── */
+
+/* Thin scrollbars — auto-hide until hover */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 100px;
+  transition: background 0.2s;
+}
+*:hover::-webkit-scrollbar-thumb {
+  background: var(--border);
+}
+*:hover::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
+
+/* Firefox thin scrollbar */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+*:hover {
+  scrollbar-color: var(--border) transparent;
+}
+
+/* ──────────────────────────────────────────────────────────────────
+   Focus ring
+   ────────────────────────────────────────────────────────────────── */
+
+*:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+/* ──────────────────────────────────────────────────────────────────
+   Typography utilities
+   ────────────────────────────────────────────────────────────────── */
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hero numbers — for the big metrics on cards */
+.text-metric {
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ──────────────────────────────────────────────────────────────────
+   Glassmorphism utilities
+   ────────────────────────────────────────────────────────────────── */
+
+.glass {
+  background: var(--bg-glass);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid var(--glass-border);
+}
+
+.glass-card {
+  background: var(--bg-card);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-sm);
+  transition: box-shadow 0.3s ease, transform 0.3s ease, border-color 0.3s ease;
+}
+
+.glass-card:hover {
+  box-shadow: var(--shadow-hover);
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+/* ──────────────────────────────────────────────────────────────────
+   Glow utilities
+   ────────────────────────────────────────────────────────────────── */
+
+.glow-profit {
+  box-shadow: var(--glow-profit);
+}
+
+.glow-loss {
+  box-shadow: var(--glow-loss);
+}
+
+.glow-accent {
+  box-shadow: var(--glow-accent);
+}
+
+.text-glow-profit {
+  text-shadow: 0 0 12px rgba(52, 211, 153, 0.4);
+}
+
+.text-glow-loss {
+  text-shadow: 0 0 12px rgba(248, 113, 113, 0.4);
+}
+
+/* ──────────────────────────────────────────────────────────────────
+   Animations
+   ────────────────────────────────────────────────────────────────── */
+
+/* Shimmer effect for skeleton loading */
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.animate-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--bg-tertiary) 25%,
+    var(--bg-secondary) 37%,
+    var(--bg-tertiary) 63%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.8s ease-in-out infinite;
+}
+
+/* Fade up entrance */
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: fade-up 0.4s ease-out both;
+}
+
+/* Staggered children entrance */
+.stagger-children > * {
+  opacity: 0;
+  animation: fade-up 0.4s ease-out both;
+}
+
+.stagger-children > *:nth-child(1) { animation-delay: 0ms; }
+.stagger-children > *:nth-child(2) { animation-delay: 60ms; }
+.stagger-children > *:nth-child(3) { animation-delay: 120ms; }
+.stagger-children > *:nth-child(4) { animation-delay: 180ms; }
+.stagger-children > *:nth-child(5) { animation-delay: 240ms; }
+.stagger-children > *:nth-child(6) { animation-delay: 300ms; }
+.stagger-children > *:nth-child(7) { animation-delay: 360ms; }
+.stagger-children > *:nth-child(8) { animation-delay: 420ms; }
+
+/* Gentle pulse for live indicators */
+@keyframes soft-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; }
+}
+
+.animate-soft-pulse {
+  animation: soft-pulse 2s ease-in-out infinite;
+}
+
+/* Number count-up animation slot */
+@keyframes count-up {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.animate-count-up {
+  animation: count-up 0.5s ease-out both;
+}
+
+/* Progress bar fill */
+@keyframes progress-fill {
+  from { width: 0; }
+}
+
+.animate-progress {
+  animation: progress-fill 0.8s ease-out both;
+}
+
+/* Gradient border rotation */
+@keyframes gradient-rotate {
+  0% { --gradient-angle: 0deg; }
+  100% { --gradient-angle: 360deg; }
+}
+
+/* Floating orbs for login */
+@keyframes float-1 {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  33% { transform: translate(30px, -40px) scale(1.05); }
+  66% { transform: translate(-20px, 20px) scale(0.95); }
+}
+
+@keyframes float-2 {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  33% { transform: translate(-40px, 30px) scale(0.95); }
+  66% { transform: translate(20px, -30px) scale(1.05); }
+}
+
+@keyframes float-3 {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  33% { transform: translate(20px, 30px) scale(1.05); }
+  66% { transform: translate(-30px, -20px) scale(0.95); }
+}
+
+.animate-float-1 {
+  animation: float-1 12s ease-in-out infinite;
+}
+
+.animate-float-2 {
+  animation: float-2 15s ease-in-out infinite;
+}
+
+.animate-float-3 {
+  animation: float-3 18s ease-in-out infinite;
+}
+
+/* Gradient text */
+.gradient-text {
+  background: linear-gradient(135deg, var(--accent), var(--color-profit-raw));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+/* ──────────────────────────────────────────────────────────────────
+   Trading mode indicator — subtle border tint on LIVE mode
+   ────────────────────────────────────────────────────────────────── */
+
+[data-trading-mode="live"] {
+  --border-focus: var(--color-live-mode-raw);
+}
+
+/* ──────────────────────────────────────────────────────────────────
+   Progress bar utilities
+   ────────────────────────────────────────────────────────────────── */
+
+.progress-gradient-profit {
+  background: linear-gradient(90deg, var(--color-profit-raw), #6ee7b7);
+}
+
+.progress-gradient-loss {
+  background: linear-gradient(90deg, #fca5a5, var(--color-loss-raw));
+}
+
+.progress-gradient-accent {
+  background: linear-gradient(90deg, var(--accent), #a78bfa);
+}
+
+.progress-gradient-heat {
+  background: linear-gradient(90deg, var(--color-profit-raw), var(--color-moderate), var(--color-loss-raw));
+}
+
+/* ──────────────────────────────────────────────────────────────────
+   Table enhancements
+   ────────────────────────────────────────────────────────────────── */
+
+.table-row-hover {
+  transition: background-color 0.15s ease;
+}
+
+.table-row-hover:hover {
+  background: var(--bg-glass);
+}

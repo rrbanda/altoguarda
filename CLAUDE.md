@@ -1,0 +1,2 @@
+# Claude Code instructions
+Follow [`AGENTS.md`](AGENTS.md) as the authoritative root instructions. Skills are in `.claude/skills/`; project subagent definitions in `.claude/agents/`. Treat live broker operations as prohibited unless explicitly authorized through the product's future deterministic execution gateway; do not invoke trading tools or submit broker orders while developing the repository. Link requirements and acceptance tests in every PR. Read relevant domain documents, then implement the smallest accepted scope.

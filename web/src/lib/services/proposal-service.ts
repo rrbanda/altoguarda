@@ -1,0 +1,327 @@
+/**
+ * Proposal Service — create, approve, reject, expire proposals
+ *
+ * See: docs/03-contracts/trade-proposal.md
+ */
+
+import { db } from "@/lib/db";
+import { proposals, approvals } from "@/db/schema";
+import { eq, desc, and, lt } from "drizzle-orm";
+import { createHash } from "crypto";
+import { getBroker } from "@/lib/broker";
+import { computeHeat, computeConcentration, evaluateRiskGate, type RiskConfig, DEFAULT_RISK_CONFIG } from "./risk-engine";
+import { getCurrentRegime } from "./regime-classifier";
+import { getLatestConfig } from "./config-reader";
+import { positions as positionsTable } from "@/db/schema";
+import { submitBracketWithWal } from "./order-service";
+import { emitEvent } from "./event-emitter";
+
+const PROPOSAL_TTL_MINUTES = 30;
+const APPROVAL_TTL_MINUTES = 5;
+const DRIFT_THRESHOLD_PCT = 2.0; // invalidate if price moved > 2%
+
+/** Compute approval hash: SHA-256 of immutable order fields */
+export function computeApprovalHash(params: {
+  symbol: string;
+  side: string;
+  entryPrice: string;
+  stopPrice: string;
+  targetPrice: string;
+  quantity: number;
+  proposalId: string;
+}): string {
+  const input = [
+    params.proposalId,
+    params.symbol,
+    params.side,
+    params.entryPrice,
+    params.stopPrice,
+    params.targetPrice,
+    params.quantity.toString(),
+  ].join("|");
+
+  return createHash("sha256").update(input).digest("hex");
+}
+
+/** Create a new proposal with risk gate evaluation */
+export async function createProposal(params: {
+  symbol: string;
+  companyName?: string;
+  side: "BUY" | "SELL";
+  setupType: string;
+  entryPrice: number;
+  stopPrice: number;
+  targetPrice: number;
+  quantity: number;
+  rationale?: string;
+  catalyst?: string;
+}): Promise<{ proposalId: string; riskGateDecision: string; reasons: string[] }> {
+  const broker = getBroker();
+  const [balances, brokerPositions, regimeData, configData] = await Promise.all([
+    broker.getBalances(),
+    broker.getPositions(),
+    getCurrentRegime(),
+    getLatestConfig(),
+  ]);
+
+  // Compute current risk
+  const localPositions = await db
+    .select()
+    .from(positionsTable)
+    .where(eq(positionsTable.status, "OPEN"));
+
+  const currentHeat = computeHeat(
+    localPositions.map((p) => ({
+      quantity: p.quantity,
+      avgEntryPrice: parseFloat(p.avgEntryPrice),
+      currentStop: parseFloat(p.currentStop),
+    })),
+    balances.equity
+  );
+
+  const concentration = computeConcentration(brokerPositions, balances.equity);
+
+  // Risk per share
+  const riskPerShare = Math.abs(params.entryPrice - params.stopPrice);
+  const totalRisk = riskPerShare * params.quantity;
+  const riskPct = balances.equity > 0 ? totalRisk / balances.equity : 1;
+  const rewardToRisk =
+    riskPerShare > 0
+      ? Math.abs(params.targetPrice - params.entryPrice) / riskPerShare
+      : 0;
+
+  // Evaluate risk gate
+  const riskGate = evaluateRiskGate({
+    proposalRisk: totalRisk,
+    equity: balances.equity,
+    currentHeat,
+    regime: regimeData.regime,
+    positionCount: brokerPositions.length,
+    concentration,
+    proposedSymbol: params.symbol,
+    config: configData.config,
+  });
+
+  const expiresAt = new Date(Date.now() + PROPOSAL_TTL_MINUTES * 60 * 1000);
+
+  const [proposal] = await db
+    .insert(proposals)
+    .values({
+      symbol: params.symbol.toUpperCase(),
+      companyName: params.companyName,
+      side: params.side,
+      setupType: params.setupType,
+      entryPrice: params.entryPrice.toFixed(4),
+      stopPrice: params.stopPrice.toFixed(4),
+      targetPrice: params.targetPrice.toFixed(4),
+      quantity: params.quantity,
+      riskAmount: totalRisk.toFixed(4),
+      riskPct: riskPct.toFixed(4),
+      rewardToRisk: rewardToRisk.toFixed(2),
+      planPayload: params,
+      regimeAtPlan: regimeData.regime,
+      strategyVersion: configData.version,
+      configHash: configData.hash,
+      rationale: params.rationale,
+      catalyst: params.catalyst,
+      heatBefore: currentHeat.toFixed(4),
+      heatAfter: riskGate.heatAfter.toFixed(4),
+      maxHeat: (configData.config.maxHeatNormal).toFixed(4),
+      positionCountBefore: brokerPositions.length,
+      positionCountAfter: brokerPositions.length + 1,
+      maxPositions: configData.config.maxPositions,
+      riskGateDecision: riskGate.decision,
+      expiresAt,
+      status: riskGate.decision === "ALLOW" ? "PENDING" : "BLOCKED",
+    })
+    .returning();
+
+  await emitEvent("proposal.created", {
+    proposalId: proposal.proposalId,
+    symbol: params.symbol,
+    decision: riskGate.decision,
+  });
+
+  return {
+    proposalId: proposal.proposalId,
+    riskGateDecision: riskGate.decision,
+    reasons: riskGate.reasons,
+  };
+}
+
+/** Approve a proposal — creates approval record, checks drift, executes */
+export async function approveProposal(
+  proposalId: string,
+  approvedBy: string
+): Promise<{ success: boolean; error?: string; ordersSubmitted?: boolean }> {
+  // Fetch proposal
+  const [proposal] = await db
+    .select()
+    .from(proposals)
+    .where(eq(proposals.proposalId, proposalId))
+    .limit(1);
+
+  if (!proposal) return { success: false, error: "Proposal not found" };
+  if (proposal.status !== "PENDING") {
+    return { success: false, error: `Proposal is ${proposal.status}, not PENDING` };
+  }
+  if (new Date(proposal.expiresAt) < new Date()) {
+    await db.update(proposals).set({ status: "EXPIRED" }).where(eq(proposals.proposalId, proposalId));
+    return { success: false, error: "Proposal has expired" };
+  }
+
+  // Drift check — get current price
+  try {
+    const broker = getBroker();
+    const quote = await broker.getQuote(proposal.symbol);
+    const entryPrice = parseFloat(proposal.entryPrice);
+    const driftPct = Math.abs((quote.last - entryPrice) / entryPrice) * 100;
+
+    if (driftPct > DRIFT_THRESHOLD_PCT) {
+      await db.update(proposals).set({ status: "INVALIDATED" }).where(eq(proposals.proposalId, proposalId));
+      return {
+        success: false,
+        error: `Price drifted ${driftPct.toFixed(1)}% (threshold: ${DRIFT_THRESHOLD_PCT}%). Proposal invalidated.`,
+      };
+    }
+  } catch {
+    // If we can't check price, fail closed
+    return { success: false, error: "Cannot verify current price for drift check" };
+  }
+
+  // Compute approval hash
+  const approvalHash = computeApprovalHash({
+    symbol: proposal.symbol,
+    side: proposal.side,
+    entryPrice: proposal.entryPrice,
+    stopPrice: proposal.stopPrice,
+    targetPrice: proposal.targetPrice,
+    quantity: proposal.quantity,
+    proposalId,
+  });
+
+  // Create approval record
+  const approvalExpiry = new Date(Date.now() + APPROVAL_TTL_MINUTES * 60 * 1000);
+  const [approval] = await db
+    .insert(approvals)
+    .values({
+      proposalId,
+      approvalHash,
+      approvedBy,
+      expiresAt: approvalExpiry,
+      status: "ACTIVE",
+    })
+    .returning();
+
+  // Update proposal status
+  await db.update(proposals).set({ status: "APPROVED" }).where(eq(proposals.proposalId, proposalId));
+
+  // Execute: submit bracket order
+  try {
+    const accountId = process.env.IBKR_ACCOUNT_ID ?? "";
+    const mode = process.env.TRADING_MODE ?? "PAPER";
+
+    const result = await submitBracketWithWal({
+      proposalId,
+      approvalId: approval.approvalId,
+      symbol: proposal.symbol,
+      entryPrice: parseFloat(proposal.entryPrice),
+      stopPrice: parseFloat(proposal.stopPrice),
+      targetPrice: parseFloat(proposal.targetPrice),
+      quantity: proposal.quantity,
+      entryOrderType: "LIMIT",
+      broker: "ibkr",
+      accountId,
+      mode,
+    });
+
+    // Mark approval as consumed
+    await db
+      .update(approvals)
+      .set({ consumedAt: new Date(), status: "CONSUMED" })
+      .where(eq(approvals.approvalId, approval.approvalId));
+
+    // Update proposal status
+    await db
+      .update(proposals)
+      .set({ status: "EXECUTED" })
+      .where(eq(proposals.proposalId, proposalId));
+
+    await emitEvent("proposal.executed", {
+      proposalId,
+      symbol: proposal.symbol,
+    });
+
+    return { success: true, ordersSubmitted: result.entryResult.success };
+  } catch (err) {
+    return {
+      success: false,
+      error: `Order submission failed: ${err instanceof Error ? err.message : "Unknown"}`,
+    };
+  }
+}
+
+/** Reject a proposal */
+export async function rejectProposal(proposalId: string): Promise<void> {
+  await db
+    .update(proposals)
+    .set({ status: "REJECTED" })
+    .where(eq(proposals.proposalId, proposalId));
+
+  await emitEvent("proposal.rejected", { proposalId });
+}
+
+/** List proposals */
+export async function listProposals(filters?: { status?: string; limit?: number }) {
+  let query = db.select().from(proposals).orderBy(desc(proposals.createdAt));
+
+  if (filters?.status) {
+    query = query.where(eq(proposals.status, filters.status)) as typeof query;
+  }
+
+  if (filters?.limit) {
+    query = query.limit(filters.limit) as typeof query;
+  }
+
+  return query;
+}
+
+/** Get a single proposal with its approval */
+export async function getProposal(proposalId: string) {
+  const [proposal] = await db
+    .select()
+    .from(proposals)
+    .where(eq(proposals.proposalId, proposalId))
+    .limit(1);
+
+  if (!proposal) return null;
+
+  const proposalApprovals = await db
+    .select()
+    .from(approvals)
+    .where(eq(approvals.proposalId, proposalId));
+
+  return { ...proposal, approvals: proposalApprovals };
+}
+
+/** Expire stale proposals and approvals */
+export async function expireStaleProposals(): Promise<number> {
+  const now = new Date();
+
+  const result = await db
+    .update(proposals)
+    .set({ status: "EXPIRED" })
+    .where(
+      and(eq(proposals.status, "PENDING"), lt(proposals.expiresAt, now))
+    );
+
+  // Also expire stale approvals
+  await db
+    .update(approvals)
+    .set({ status: "EXPIRED" })
+    .where(
+      and(eq(approvals.status, "ACTIVE"), lt(approvals.expiresAt, now))
+    );
+
+  return result.rowCount ?? 0;
+}

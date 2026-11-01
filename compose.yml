@@ -1,0 +1,41 @@
+# SwingRB — local development services
+# Usage: podman compose up -d
+# Prereq: podman machine init && podman machine start
+
+services:
+  postgres:
+    image: docker.io/library/postgres:16-alpine
+    container_name: swingrb-postgres
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: swingrb
+      POSTGRES_PASSWORD: swingrb_dev
+      POSTGRES_DB: swingrb
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U swingrb"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  redis:
+    image: docker.io/library/redis:7-alpine
+    container_name: swingrb-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  pgdata:
+  redisdata:
