@@ -17,6 +17,7 @@ import {
   Activity,
   Bell,
   Newspaper,
+  ScrollText,
   Settings,
   MessageSquare,
   PanelLeftClose,
@@ -48,6 +49,7 @@ const navItems: NavItem[] = [
   { label: "Health", href: "/health", icon: Activity, separator: true },
   { label: "Alerts", href: "/alerts", icon: Bell },
   { label: "Briefings", href: "/briefings", icon: Newspaper },
+  { label: "Audit Trail", href: "/audit", icon: ScrollText },
   { label: "Settings", href: "/settings", icon: Settings },
 ];
 

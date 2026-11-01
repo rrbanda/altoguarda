@@ -3,6 +3,7 @@
 import type { Position } from "@/types/trading";
 import { EquityChart } from "./EquityChart";
 import { PositionsPanel } from "./PositionsPanel";
+import { PositionInsights } from "./PositionInsights";
 import { EquityCard } from "./EquityCard";
 import { PnlCard } from "./PnlCard";
 
@@ -80,8 +81,13 @@ export function PortfolioTab({
         </div>
       </div>
 
-      {/* Bottom: Positions table — scrolls independently */}
-      <div className="overflow-y-auto p-4 pt-4 min-h-0">
+      {/* Bottom: AI Insights + Positions table — scrolls independently */}
+      <div className="overflow-y-auto p-4 pt-4 min-h-0 space-y-4">
+        <PositionInsights
+          positions={positions}
+          heatCurrent={heatCurrent}
+          heatMax={heatMax}
+        />
         <PositionsPanel positions={positions} />
       </div>
     </div>
