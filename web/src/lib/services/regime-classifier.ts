@@ -22,7 +22,7 @@ export interface RegimeData {
 }
 
 const CACHE_KEY = "regime:current";
-const CACHE_TTL = 300; // 5 minutes
+const CACHE_TTL = parseInt(process.env.REGIME_CACHE_TTL_S ?? "300", 10);
 
 /** Get current regime — cached */
 export async function getCurrentRegime(): Promise<RegimeData> {

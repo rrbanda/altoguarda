@@ -74,22 +74,36 @@ export interface RiskConfig {
   entryDriftMaxPct: number; // 2% — price drift invalidates approval
 }
 
+function envFloat(key: string, fallback: number): number {
+  const v = process.env[key];
+  if (!v) return fallback;
+  const n = parseFloat(v);
+  return isNaN(n) ? fallback : n;
+}
+
+function envInt(key: string, fallback: number): number {
+  const v = process.env[key];
+  if (!v) return fallback;
+  const n = parseInt(v, 10);
+  return isNaN(n) ? fallback : n;
+}
+
 export const DEFAULT_RISK_CONFIG: RiskConfig = {
-  maxHeatNormal: 0.03, // 3% — CONFIG.md HEAT_MAX_RISK_ON
-  maxHeatCautious: 0.01, // 1% — CONFIG.md HEAT_MAX_RISK_CAUTIOUS
-  maxHeatAggressive: 0.02, // 2% — CONFIG.md HEAT_MAX_RISK_MODERATE
-  dailyLossLimitPct: 0.02, // 2% — CONFIG.md
-  maxDrawdownPct: 0.10, // 10% — CONFIG.md hard stop
-  maxPositions: 6, // CONFIG.md MAX_POSITIONS_RISK_ON
-  maxSinglePositionPct: 0.20, // 20% — CONFIG.md POSITION_MAX_PCT_ABSOLUTE
-  maxSectorExposurePct: 0.40, // 40% sector exposure
-  riskPctRiskOn: 0.0075, // 0.75% — CONFIG.md RISK_PCT_RISK_ON
-  riskPctCautious: 0.0025, // 0.25% — CONFIG.md RISK_PCT_RISK_CAUTIOUS
-  riskPctMax: 0.01, // 1.0% — CONFIG.md RISK_PCT_MAX
-  drawdownPausePct: 0.06, // 6% — CONFIG.md drawdown pause
-  drawdownHardStopPct: 0.10, // 10% — CONFIG.md drawdown hard stop
-  approvalExpiryMinutes: 30, // CONFIG.md APPROVAL_EXPIRY_MARKET_HOURS
-  entryDriftMaxPct: 0.02, // 2% — CONFIG.md DQ_ENTRY_DRIFT_MAX_PCT
+  maxHeatNormal: envFloat("RISK_HEAT_MAX_NORMAL", 0.03),
+  maxHeatCautious: envFloat("RISK_HEAT_MAX_CAUTIOUS", 0.01),
+  maxHeatAggressive: envFloat("RISK_HEAT_MAX_AGGRESSIVE", 0.02),
+  dailyLossLimitPct: envFloat("RISK_DAILY_LOSS_LIMIT_PCT", 0.02),
+  maxDrawdownPct: envFloat("RISK_MAX_DRAWDOWN_PCT", 0.10),
+  maxPositions: envInt("RISK_MAX_POSITIONS", 6),
+  maxSinglePositionPct: envFloat("RISK_MAX_SINGLE_POSITION_PCT", 0.20),
+  maxSectorExposurePct: envFloat("RISK_MAX_SECTOR_EXPOSURE_PCT", 0.40),
+  riskPctRiskOn: envFloat("RISK_PCT_RISK_ON", 0.0075),
+  riskPctCautious: envFloat("RISK_PCT_CAUTIOUS", 0.0025),
+  riskPctMax: envFloat("RISK_PCT_MAX", 0.01),
+  drawdownPausePct: envFloat("RISK_DRAWDOWN_PAUSE_PCT", 0.06),
+  drawdownHardStopPct: envFloat("RISK_DRAWDOWN_HARD_STOP_PCT", 0.10),
+  approvalExpiryMinutes: envInt("APPROVAL_EXPIRY_MINUTES", 30),
+  entryDriftMaxPct: envFloat("APPROVAL_ENTRY_DRIFT_MAX_PCT", 0.02),
 };
 
 // ── Pure computation ──

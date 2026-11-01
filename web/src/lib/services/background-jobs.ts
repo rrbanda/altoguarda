@@ -16,42 +16,59 @@ import { recordCronRun, recordFreshness } from "./health-service";
 let initialized = false;
 const intervals: NodeJS.Timeout[] = [];
 
+function envMs(key: string, fallbackSeconds: number): number {
+  const v = process.env[key];
+  if (!v) return fallbackSeconds * 1000;
+  const n = parseInt(v, 10);
+  return isNaN(n) ? fallbackSeconds * 1000 : n * 1000;
+}
+
 /** Initialize background jobs (idempotent) */
 export function initBackgroundJobs(): void {
   if (initialized) return;
   initialized = true;
 
-  console.log("[background] Starting background jobs...");
+  const reconIntervalMs = envMs("BG_RECONCILIATION_INTERVAL_S", 60);
+  const watchlistIntervalMs = envMs("BG_WATCHLIST_INTERVAL_S", 30);
+  const expiryIntervalMs = envMs("BG_PROPOSAL_EXPIRY_INTERVAL_S", 60);
 
-  // Reconciliation — every 60 seconds
+  console.log(
+    `[background] Starting jobs (recon=${reconIntervalMs / 1000}s, watchlist=${watchlistIntervalMs / 1000}s, expiry=${expiryIntervalMs / 1000}s)`
+  );
+
+  // Reconciliation
   intervals.push(
     setInterval(async () => {
       try {
         await runPeriodicReconciliation();
-        await recordCronRun("reconciliation", "OK", 60);
+        await recordCronRun("reconciliation", "OK", reconIntervalMs / 1000);
         await recordFreshness("reconciliation");
       } catch (err) {
         console.error("[background] Reconciliation error:", err);
-        await recordCronRun("reconciliation", "ERROR", 60);
+        await recordCronRun("reconciliation", "ERROR", reconIntervalMs / 1000);
       }
-    }, 60_000)
+    }, reconIntervalMs)
   );
 
-  // Watchlist evaluation — every 30 seconds
+  // Watchlist evaluation
   intervals.push(
     setInterval(async () => {
       try {
         await evaluateWatchlistAlerts();
-        await recordCronRun("watchlist_eval", "OK", 30);
+        await recordCronRun("watchlist_eval", "OK", watchlistIntervalMs / 1000);
         await recordFreshness("watchlist");
       } catch (err) {
         console.error("[background] Watchlist eval error:", err);
-        await recordCronRun("watchlist_eval", "ERROR", 30);
+        await recordCronRun(
+          "watchlist_eval",
+          "ERROR",
+          watchlistIntervalMs / 1000
+        );
       }
-    }, 30_000)
+    }, watchlistIntervalMs)
   );
 
-  // Proposal/approval expiry — every 60 seconds
+  // Proposal/approval expiry
   intervals.push(
     setInterval(async () => {
       try {
@@ -59,12 +76,16 @@ export function initBackgroundJobs(): void {
         if (expired > 0) {
           console.log(`[background] Expired ${expired} proposals`);
         }
-        await recordCronRun("proposal_expiry", "OK", 60);
+        await recordCronRun("proposal_expiry", "OK", expiryIntervalMs / 1000);
       } catch (err) {
         console.error("[background] Proposal expiry error:", err);
-        await recordCronRun("proposal_expiry", "ERROR", 60);
+        await recordCronRun(
+          "proposal_expiry",
+          "ERROR",
+          expiryIntervalMs / 1000
+        );
       }
-    }, 60_000)
+    }, expiryIntervalMs)
   );
 
   console.log("[background] Background jobs started");

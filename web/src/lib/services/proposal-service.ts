@@ -16,9 +16,17 @@ import { positions as positionsTable } from "@/db/schema";
 import { submitBracketWithWal } from "./order-service";
 import { emitEvent } from "./event-emitter";
 
-const PROPOSAL_TTL_MINUTES = 30;
-const APPROVAL_TTL_MINUTES = 5;
-const DRIFT_THRESHOLD_PCT = 2.0; // invalidate if price moved > 2%
+const PROPOSAL_TTL_MINUTES = parseInt(
+  process.env.APPROVAL_EXPIRY_MINUTES ?? "30",
+  10
+);
+const APPROVAL_TTL_MINUTES = parseInt(
+  process.env.APPROVAL_TTL_MINUTES ?? "5",
+  10
+);
+const DRIFT_THRESHOLD_PCT = parseFloat(
+  process.env.APPROVAL_ENTRY_DRIFT_MAX_PCT ?? "0.02"
+) * 100; // env is decimal (0.02), code uses percent (2.0)
 
 /** Compute approval hash: SHA-256 of immutable order fields */
 export function computeApprovalHash(params: {
