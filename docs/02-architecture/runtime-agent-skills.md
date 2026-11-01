@@ -10,7 +10,7 @@ Skills are organized by trading mode to support two independent Hermes agent ins
 
 ```
 product-skills/
-├── common/          # Both agents load (28 skills)
+├── common/          # Both agents load (30 skills)
 ├── paper/           # Paper agent ONLY (5 skills)
 ├── live/            # Live agent ONLY (5 skills)
 └── dashboard/       # Web app, not loaded by agents (14 skills)
@@ -18,8 +18,8 @@ product-skills/
 
 | Hermes Instance | Loads | Total Skills |
 |----------------|-------|--------------|
-| **Paper agent** | `common/*` + `paper/*` | 33 |
-| **Live agent** | `common/*` + `live/*` | 33 |
+| **Paper agent** | `common/*` + `paper/*` | 35 |
+| **Live agent** | `common/*` + `live/*` | 35 |
 | **Web app** | `dashboard/*` | 14 |
 
 Mode-specific skills (e.g., `approve-trade`) have separate paper and live versions
@@ -49,6 +49,9 @@ The skills form a complete operational lifecycle covering setup, daily trading, 
                     │  evaluate-setup → analyze-catalysts → risk-sizing           │
                     │        │                                                    │
                     │        ▼                                                    │
+                    │  multi-perspective-analysis (bull/bear debate + 3-way risk) │
+                    │        │                                                    │
+                    │        ▼                                                    │
                     │  draft-trade-plan                                           │
                     │        │                                                    │
                     │        ▼                                                    │
@@ -64,7 +67,7 @@ The skills form a complete operational lifecycle covering setup, daily trading, 
                     │  manage-position ←→ watchlist-alerts                        │
                     │        │                                                    │
                     │        ▼ (when needed)                                      │
-                    │  execute-exit                                               │
+                    │  execute-exit → trade-reflection (memory + learning loop)   │
                     │                                                             │
                     │  Error path: handle-order-error → reconcile-broker          │
                     │  Emergency: emergency-procedures                            │
@@ -148,6 +151,7 @@ The skills form a complete operational lifecycle covering setup, daily trading, 
 |-------|---------|
 | `evaluate-setup` | Multi-timeframe analysis, pattern classification, GO/WAIT/NO_GO |
 | `analyze-catalysts` | Earnings, SEC filings, insider buying, institutional flow, event risk |
+| `multi-perspective-analysis` | TradingAgents-inspired: parallel analyst reports → bull/bear debate → 3-way risk assessment → confidence rating |
 | `risk-sizing` | Position size calculation, portfolio heat, concentration checks |
 | `draft-trade-plan` | Complete trade proposal with broker-specific bracket order format |
 
@@ -182,6 +186,7 @@ The skills form a complete operational lifecycle covering setup, daily trading, 
 | Skill | Purpose |
 |-------|---------|
 | `end-of-day-review` | Broker reconciliation, stop verification, after-hours earnings, P&L logging, next-day prep |
+| `trade-reflection` | TradingAgents-inspired memory loop: closed trade → realized P&L vs benchmark → LLM reflection → lesson extraction → feed into future analysis |
 | `trade-journal` | Entry/exit records, post-trade review, categorization, emotional tracking |
 | `explain-performance` | R-multiples, expectancy, equity curve, MFE/MAE, benchmark comparison |
 

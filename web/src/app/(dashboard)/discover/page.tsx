@@ -12,7 +12,11 @@ import {
   BarChart3,
   Target,
   Ban,
+  Brain,
+  Eye,
+  FileText,
 } from "lucide-react";
+import Link from "next/link";
 import { cn, formatCurrency } from "@/lib/utils";
 import { Card } from "@/components/ui/Card";
 import { Skeleton, TableRowSkeleton } from "@/components/ui/Skeleton";
@@ -202,6 +206,24 @@ function CandidateCard({ c }: { c: ScanCandidateRow }) {
             RS {c.relativeStrength}
           </span>
         )}
+      </div>
+
+      {/* Action buttons */}
+      <div className="flex gap-2 pt-2 border-t border-border/50">
+        <Link
+          href={`/chat?prompt=${encodeURIComponent(`Run multi-perspective analysis on ${c.symbol} (${c.setupType} setup at score ${c.score})`)}`}
+          className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-accent/10 px-3 py-1.5 text-xs font-semibold text-accent transition-all hover:bg-accent/20 active:scale-[0.98]"
+        >
+          <Brain className="h-3 w-3" />
+          Deep Analyze
+        </Link>
+        <Link
+          href="/watchlist"
+          className="flex items-center justify-center gap-1.5 rounded-lg bg-muted px-3 py-1.5 text-xs font-medium text-muted-foreground transition-all hover:bg-muted/80 active:scale-[0.98]"
+        >
+          <Eye className="h-3 w-3" />
+          Watch
+        </Link>
       </div>
     </Card>
   );
@@ -532,6 +554,7 @@ export default function DiscoverPage() {
                       "RS",
                       "Sector",
                       "Earnings",
+                      "Actions",
                     ].map((h) => (
                       <th
                         key={h}
@@ -669,6 +692,28 @@ export default function DiscoverPage() {
                           ) : (
                             "–"
                           )}
+                        </td>
+
+                        {/* Actions */}
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-1.5">
+                            <Link
+                              href={`/chat?prompt=${encodeURIComponent(`Run multi-perspective analysis on ${c.symbol} (${c.setupType} setup at score ${c.score})`)}`}
+                              className="inline-flex items-center gap-1 rounded-md bg-accent/10 px-2 py-1 text-[11px] font-semibold text-accent transition-all hover:bg-accent/20 active:scale-[0.97]"
+                              title="Run multi-perspective analysis"
+                            >
+                              <Brain className="h-3 w-3" />
+                              Analyze
+                            </Link>
+                            <Link
+                              href={`/chat?prompt=${encodeURIComponent(`Draft a trade plan for ${c.symbol}`)}`}
+                              className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-1 text-[11px] font-medium text-muted-foreground transition-all hover:bg-muted/80 active:scale-[0.97]"
+                              title="Draft trade plan"
+                            >
+                              <FileText className="h-3 w-3" />
+                              Plan
+                            </Link>
+                          </div>
                         </td>
                       </tr>
                     );

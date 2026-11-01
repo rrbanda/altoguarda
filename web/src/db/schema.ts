@@ -75,6 +75,14 @@ export const proposals = pgTable("proposals", {
   sectorExposure: text("sector_exposure"),
   riskGateDecision: text("risk_gate_decision"), // ALLOW | BLOCK
   riskGateId: text("risk_gate_id"),
+  // Multi-perspective analysis (inspired by TradingAgents bull/bear debate)
+  bullCase: text("bull_case"),       // Bull researcher argument
+  bearCase: text("bear_case"),       // Bear researcher argument
+  debateSummary: text("debate_summary"), // Research manager synthesis
+  riskAssessment: jsonb("risk_assessment"), // 3-way risk: {aggressive, conservative, neutral}
+  analystReports: jsonb("analyst_reports"), // {technical, fundamental, sentiment, news}
+  confidence: text("confidence"),    // HIGH | MEDIUM | LOW
+  timeHorizon: text("time_horizon"), // e.g. "5-10 days"
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -234,6 +242,45 @@ export const journalEntries = pgTable("journal_entries", {
     .notNull()
     .defaultNow(),
 });
+
+// ── Trade Reflections (memory + learning loop from TradingAgents pattern) ──
+
+export const tradeReflections = pgTable(
+  "trade_reflections",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    positionId: bigserial("position_id", { mode: "number" }),
+    proposalId: uuid("proposal_id"),
+    symbol: text("symbol").notNull(),
+    tradeDate: date("trade_date").notNull(),
+    // The original decision context
+    setupType: text("setup_type"),
+    entryPrice: numeric("entry_price", { precision: 12, scale: 4 }),
+    exitPrice: numeric("exit_price", { precision: 12, scale: 4 }),
+    holdingDays: integer("holding_days"),
+    // Realized outcomes
+    rawReturn: numeric("raw_return", { precision: 8, scale: 4 }), // decimal, e.g. 0.035 = +3.5%
+    alphaReturn: numeric("alpha_return", { precision: 8, scale: 4 }), // vs SPY
+    rMultiple: numeric("r_multiple", { precision: 8, scale: 4 }),
+    // LLM-generated reflection (2-4 sentences, like TradingAgents)
+    reflection: text("reflection"),
+    // What the original thesis was and whether outcome confirmed it
+    originalThesis: text("original_thesis"),
+    thesisOutcome: text("thesis_outcome"), // CONFIRMED | PARTIAL | INVALIDATED | INCONCLUSIVE
+    // Specific lesson for future trades
+    lesson: text("lesson"),
+    // Status
+    status: text("status").notNull().default("PENDING"), // PENDING | SETTLED | FAILED
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    index("idx_trade_reflections_symbol").on(t.symbol),
+    index("idx_trade_reflections_status").on(t.status),
+  ]
+);
 
 // ── Watchlist ──
 

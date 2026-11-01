@@ -192,6 +192,14 @@ export interface Proposal {
   sectorExposure?: string;
   riskGateDecision: "ALLOW" | "BLOCK";
   riskGateId?: string;
+  // Multi-perspective analysis (TradingAgents-inspired)
+  bullCase?: string;
+  bearCase?: string;
+  debateSummary?: string;
+  riskAssessment?: Record<string, unknown>;
+  analystReports?: Record<string, unknown>;
+  confidence?: string;
+  timeHorizon?: string;
 }
 
 export interface Approval {

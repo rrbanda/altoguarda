@@ -16,6 +16,7 @@ import {
 import { Card } from "@/components/ui/Card";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { AnalysisPanel } from "@/components/proposals/AnalysisPanel";
 import { cn, formatCurrency, formatPct } from "@/lib/utils";
 import { regimeBgColor } from "@/lib/utils";
 import { useProposals } from "@/lib/hooks/use-proposals";
@@ -52,6 +53,14 @@ interface DbProposal {
   rationale: string;
   catalyst?: string;
   sectorExposure?: string;
+  // Multi-perspective analysis
+  bullCase?: string;
+  bearCase?: string;
+  debateSummary?: string;
+  riskAssessment?: Record<string, unknown>;
+  analystReports?: Record<string, unknown>;
+  confidence?: string;
+  timeHorizon?: string;
 }
 
 function mapDbProposal(dbProp: DbProposal): Proposal {
@@ -84,6 +93,13 @@ function mapDbProposal(dbProp: DbProposal): Proposal {
     rationale: dbProp.rationale,
     catalyst: dbProp.catalyst,
     sectorExposure: dbProp.sectorExposure,
+    bullCase: dbProp.bullCase,
+    bearCase: dbProp.bearCase,
+    debateSummary: dbProp.debateSummary,
+    riskAssessment: dbProp.riskAssessment as Record<string, unknown> | undefined,
+    analystReports: dbProp.analystReports as Record<string, unknown> | undefined,
+    confidence: dbProp.confidence,
+    timeHorizon: dbProp.timeHorizon,
   };
 }
 
@@ -357,6 +373,17 @@ function ProposalCard({
           </span>
         )}
       </div>
+
+      {/* Multi-perspective analysis (TradingAgents-inspired) */}
+      <AnalysisPanel
+        bullCase={proposal.bullCase}
+        bearCase={proposal.bearCase}
+        debateSummary={proposal.debateSummary}
+        riskAssessment={proposal.riskAssessment as Record<string, unknown> | undefined}
+        analystReports={proposal.analystReports as Record<string, unknown> | undefined}
+        confidence={proposal.confidence}
+        timeHorizon={proposal.timeHorizon}
+      />
 
       {/* Action buttons */}
       <div className="flex items-center gap-3 border-t border-border pt-4">

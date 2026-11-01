@@ -79,6 +79,14 @@ export async function POST(req: NextRequest) {
       quantity: parseInt(body.quantity, 10),
       rationale: body.rationale,
       catalyst: body.catalyst,
+      // Multi-perspective analysis fields
+      bullCase: body.bullCase,
+      bearCase: body.bearCase,
+      debateSummary: body.debateSummary,
+      riskAssessment: body.riskAssessment,
+      analystReports: body.analystReports,
+      confidence: body.confidence,
+      timeHorizon: body.timeHorizon,
     });
 
     return NextResponse.json(result, {

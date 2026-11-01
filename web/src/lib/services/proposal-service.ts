@@ -63,6 +63,14 @@ export async function createProposal(params: {
   quantity: number;
   rationale?: string;
   catalyst?: string;
+  // Multi-perspective analysis (TradingAgents-inspired)
+  bullCase?: string;
+  bearCase?: string;
+  debateSummary?: string;
+  riskAssessment?: Record<string, unknown>;
+  analystReports?: Record<string, unknown>;
+  confidence?: string;
+  timeHorizon?: string;
 }): Promise<{ proposalId: string; riskGateDecision: string; reasons: string[] }> {
   const broker = getBroker();
   const [balances, brokerPositions, regimeData, configData] = await Promise.all([
@@ -139,6 +147,14 @@ export async function createProposal(params: {
       positionCountAfter: brokerPositions.length + 1,
       maxPositions: configData.config.maxPositions,
       riskGateDecision: riskGate.decision,
+      // Multi-perspective analysis
+      bullCase: params.bullCase,
+      bearCase: params.bearCase,
+      debateSummary: params.debateSummary,
+      riskAssessment: params.riskAssessment,
+      analystReports: params.analystReports,
+      confidence: params.confidence,
+      timeHorizon: params.timeHorizon,
       expiresAt,
       status: riskGate.decision === "ALLOW" ? "PENDING" : "BLOCKED",
     })
