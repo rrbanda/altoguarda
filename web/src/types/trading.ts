@@ -354,7 +354,7 @@ export interface BriefingSection {
 
 export interface Briefing {
   id: string;
-  type: "MORNING" | "EOD" | "WEEKLY";
+  type: "MORNING" | "EOD" | "WEEKLY" | "MONTHLY" | "QUARTERLY";
   date: string;
   generatedAt: string;
   sections: BriefingSection[];

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import {
   FileText,
   ChevronLeft,
@@ -306,9 +306,18 @@ function BriefingsLoadingSkeleton() {
 export default function BriefingsPage() {
   const [activeType, setActiveType] = useState("MORNING");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [dateAnchor, setDateAnchor] = useState(() => new Date());
+  const [dateAnchor, setDateAnchor] = useState<Date | null>(null);
+  const [mounted, setMounted] = useState(false);
 
-  const range = useMemo(() => getDateRange(activeType, dateAnchor), [activeType, dateAnchor]);
+  useEffect(() => {
+    setDateAnchor(new Date());
+    setMounted(true);
+  }, []);
+
+  const range = useMemo(
+    () => getDateRange(activeType, dateAnchor ?? new Date(2026, 0, 1)),
+    [activeType, dateAnchor]
+  );
 
   const { data, error, isLoading } = useBriefings({
     type: activeType,
@@ -327,19 +336,26 @@ export default function BriefingsPage() {
   const typeConfig = BRIEFING_TYPES.find((t) => t.id === activeType)!;
 
   function navigateBack() {
+    const now = new Date();
     switch (activeType) {
       case "MORNING":
       case "EOD":
-        setDateAnchor((d) => addDays(d, -30));
+        setDateAnchor((d) => addDays(d ?? now, -30));
         break;
       case "WEEKLY":
-        setDateAnchor((d) => addDays(d, -12 * 7));
+        setDateAnchor((d) => addDays(d ?? now, -12 * 7));
         break;
       case "MONTHLY":
-        setDateAnchor((d) => new Date(d.getFullYear(), d.getMonth() - 12, 1));
+        setDateAnchor((d) => {
+          const prev = d ?? now;
+          return new Date(prev.getFullYear(), prev.getMonth() - 12, 1);
+        });
         break;
       case "QUARTERLY":
-        setDateAnchor((d) => new Date(d.getFullYear() - 1, d.getMonth(), 1));
+        setDateAnchor((d) => {
+          const prev = d ?? now;
+          return new Date(prev.getFullYear() - 1, prev.getMonth(), 1);
+        });
         break;
     }
     setSelectedId(null);
@@ -351,25 +367,29 @@ export default function BriefingsPage() {
       case "MORNING":
       case "EOD":
         setDateAnchor((d) => {
-          const next = addDays(d, 30);
+          const prev = d ?? now;
+          const next = addDays(prev, 30);
           return next > now ? now : next;
         });
         break;
       case "WEEKLY":
         setDateAnchor((d) => {
-          const next = addDays(d, 12 * 7);
+          const prev = d ?? now;
+          const next = addDays(prev, 12 * 7);
           return next > now ? now : next;
         });
         break;
       case "MONTHLY":
         setDateAnchor((d) => {
-          const next = new Date(d.getFullYear(), d.getMonth() + 12, 1);
+          const prev = d ?? now;
+          const next = new Date(prev.getFullYear(), prev.getMonth() + 12, 1);
           return next > now ? now : next;
         });
         break;
       case "QUARTERLY":
         setDateAnchor((d) => {
-          const next = new Date(d.getFullYear() + 1, d.getMonth(), 1);
+          const prev = d ?? now;
+          const next = new Date(prev.getFullYear() + 1, prev.getMonth(), 1);
           return next > now ? now : next;
         });
         break;
@@ -377,9 +397,9 @@ export default function BriefingsPage() {
     setSelectedId(null);
   }
 
-  const canGoForward = formatDate(dateAnchor) < formatDate(new Date());
+  const canGoForward = dateAnchor ? formatDate(dateAnchor) < formatDate(new Date()) : false;
 
-  if (isLoading) return <BriefingsLoadingSkeleton />;
+  if (!mounted || isLoading) return <BriefingsLoadingSkeleton />;
 
   return (
     <div className="space-y-6">
@@ -402,7 +422,7 @@ export default function BriefingsPage() {
               onClick={() => {
                 setActiveType(t.id);
                 setSelectedId(null);
-                setDateAnchor(new Date());
+                setDateAnchor(new Date()); // safe: only called after mount
               }}
               className={cn(
                 "flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
