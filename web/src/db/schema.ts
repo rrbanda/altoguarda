@@ -349,6 +349,37 @@ export const reconciliationRuns = pgTable("reconciliation_runs", {
   runAt: timestamp("run_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+// ── Briefings (agent-generated reports) ──
+
+export const briefings = pgTable(
+  "briefings",
+  {
+    briefingId: uuid("briefing_id").primaryKey().defaultRandom(),
+    type: text("type").notNull(),
+    // MORNING | EOD | WEEKLY | MONTHLY | QUARTERLY
+    targetDate: date("target_date").notNull(),
+    generatedAt: timestamp("generated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    hermesSessionId: text("hermes_session_id"),
+    regime: text("regime"),
+    summary: text("summary"),
+    sections: jsonb("sections").notNull(),
+    // [{title: string, content: string, status?: "OK"|"WARNING"|"CRITICAL"}]
+    actionItems: jsonb("action_items"),
+    // string[]
+    metadata: jsonb("metadata"),
+    // raw market data snapshot: SPY, VIX, breadth, etc.
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    index("idx_briefings_type_date").on(t.type, t.targetDate),
+    index("idx_briefings_generated").on(t.generatedAt),
+  ]
+);
+
 // ── Sessions ──
 
 export const sessions = pgTable("sessions", {
