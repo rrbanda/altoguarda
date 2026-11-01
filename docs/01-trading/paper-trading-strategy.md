@@ -1,7 +1,7 @@
 # Paper Trading Strategy — What It Proves, What It Can't, and How to Use It
 
-**Status:** APPROVED (2026-10-31)  
-**Depends on:** DEC-01 (IBKR + Schwab), DEC-05 (STRAT-001), DEC-15 (go-live gates)
+**Status:** APPROVED (2026-10-31, amended 2026-11-01)  
+**Depends on:** DEC-01 (Alpaca / IBKR / Schwab), DEC-05 (STRAT-001), DEC-15 (go-live gates)
 
 ---
 
@@ -15,25 +15,33 @@ in algorithmic trading development.
 
 ---
 
-## Part 1 — How IBKR Paper Trading Actually Works
+## Part 1 — How Paper Trading Works
 
-All paper trading runs through IBKR's paper account, regardless of the
-intended live broker (IBKR or Schwab). See [ADR-0004](../02-architecture/adrs/0004-multi-broker-architecture.md).
-Schwab has no API paper trading capability.
+### V1: Alpaca Paper Trading (Default)
 
-### What the simulator does
+The V1 implementation uses **Alpaca's paper trading API** at
+`paper-api.alpaca.markets`. See [ADR-0004](../02-architecture/adrs/0004-multi-broker-architecture.md).
 
-IBKR paper trading uses the **same API surface** as live trading, on a
-different port (TWS: 7497, IB Gateway: 4002). When you submit an order:
+Alpaca paper uses the **same API surface** as live trading at a different
+URL. No local gateway required. When you submit an order:
 
 1. The order is NOT routed to any exchange.
-2. The simulator uses the same engine as IBKR's own platforms.
-3. Fills are simulated from the **top of the book** (NBBO).
-4. Limit orders fill when marketable against top-of-book quotes.
-5. **Stops are always simulated** in paper (even for stop types that
-   use exchange-native stops in live).
-6. Bracket orders work: entry fills → child stop-loss and take-profit
-   legs become active via `cOID`/`parentId` linking.
+2. Fills are simulated from IEX data (free tier) or SIP (paid).
+3. Limit orders fill when marketable against top-of-book quotes.
+4. Bracket orders work natively via `order_class: "bracket"` with
+   `take_profit` and `stop_loss` child legs.
+5. `client_order_id` provides idempotent order tracking.
+6. Commission-free (same as live Alpaca).
+
+**Safety guard:** The `AlpacaAdapter` derives mode from the URL and
+rejects live URLs when `TRADING_MODE=PAPER`.
+
+### Alternative: IBKR Paper Trading
+
+IBKR paper uses the same API surface as live, on a different port
+(TWS: 7497, IB Gateway: 4002). Bracket orders use `cOID`/`parentId`.
+Requires IB Gateway running locally. Use when testing IBKR-specific
+behavior before promoting to IBKR live.
 
 ### What the simulator does NOT model
 

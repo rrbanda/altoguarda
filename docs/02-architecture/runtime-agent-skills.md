@@ -4,9 +4,31 @@
 - **Development skills** are in `.agents/skills` and `.claude/skills`; used by coding agents to plan, implement, review and test.
 - **Product/runtime skills** are comprehensive domain-knowledge procedures under `product-skills/`. They encode how a skilled swing trader thinks and acts, and are the primary intelligence layer of the SwingRB agent. They follow the [agentskills.io specification](https://agentskills.io/specification) and are compatible with Hermes Agent, Claude Code, and any agentskills.io-compliant runtime.
 
+## Mode-separated folder layout
+
+Skills are organized by trading mode to support two independent Hermes agent instances:
+
+```
+product-skills/
+├── common/          # Both agents load (28 skills)
+├── paper/           # Paper agent ONLY (5 skills)
+├── live/            # Live agent ONLY (5 skills)
+└── dashboard/       # Web app, not loaded by agents (14 skills)
+```
+
+| Hermes Instance | Loads | Total Skills |
+|----------------|-------|--------------|
+| **Paper agent** | `common/*` + `paper/*` | 33 |
+| **Live agent** | `common/*` + `live/*` | 33 |
+| **Web app** | `dashboard/*` | 14 |
+
+Mode-specific skills (e.g., `approve-trade`) have separate paper and live versions
+in their respective folders. Skills in `common/` call the `BrokerAdapter` interface
+which is already mode-aware — the adapter handles paper vs live URL routing.
+
 ## Skill pipeline and dependencies
 
-The 48 skills form a complete operational lifecycle covering setup, daily trading, safety gates, reviews, maintenance, and a full UI/dashboard layer. The core daily pipeline:
+The skills form a complete operational lifecycle covering setup, daily trading, safety gates, reviews, maintenance, and a full UI/dashboard layer. The core daily pipeline:
 
 ```
                     ┌─────────────────────────────────────────────────────────────┐
@@ -87,9 +109,9 @@ The 48 skills form a complete operational lifecycle covering setup, daily tradin
                     └────────────────────────────────────────────────────────────┘
 ```
 
-## Complete skill map (48 skills)
+## Complete skill map (52 skill files across 4 folders)
 
-### UI / Dashboard skills (14 skills)
+### Dashboard skills — `product-skills/dashboard/` (14 skills)
 | Skill | Purpose |
 |-------|---------|
 | `ui-shell` | Application shell, navigation, layout, theme system, WebSocket management, error boundaries |
@@ -107,14 +129,14 @@ The 48 skills form a complete operational lifecycle covering setup, daily tradin
 | `dashboard-briefing` | Morning briefing and EOD review rendered views, weekly review, history navigation |
 | `dashboard-replay` | Historical replay with timeline controls, decision log, demo scenarios |
 
-### Setup skills (run once)
+### Common skills — `product-skills/common/` (28 skills)
+
+#### Setup (shared)
 | Skill | Purpose |
 |-------|---------|
-| `onboard-account` | IBKR/Schwab account connection, broker adapter configuration, MCP setup, smoke test |
-| `configure-strategy` | Strategy parameter approval, CONFIG.md review, versioned snapshot, controlled changes |
 | `configure-notifications` | Notification channel setup, per-category preferences, quiet hours, escalation chains |
 
-### Pre-market skills (daily)
+#### Pre-market skills (daily)
 | Skill | Purpose |
 |-------|---------|
 | `morning-briefing` | Pre-market briefing: overnight, positions, watchlist, calendar, settlement, corporate actions |
@@ -134,7 +156,8 @@ The 48 skills form a complete operational lifecycle covering setup, daily tradin
 |-------|---------|
 | `validate-data` | Data freshness, MCP health monitoring, cross-source validation, fallback behavior |
 | `portfolio-risk-gate` | Daily loss limit, drawdown pause, max exposure, sector concentration — ALLOW/BLOCK/REQUIRES_REVIEW |
-| `approve-trade` | Approval hash binding, authenticated identity, expiry, drift invalidation, state machine |
+
+> **Note:** `approve-trade` is mode-specific — see paper/ and live/ sections below.
 
 ### Execution skills (order lifecycle)
 | Skill | Purpose |
@@ -174,15 +197,11 @@ The 48 skills form a complete operational lifecycle covering setup, daily tradin
 |-------|---------|
 | `market-calendar` | NYSE holidays, half days, FOMC, OpEx, extended hours, 23x5 transition |
 | `corporate-action-handler` | Splits, dividends, mergers, spinoffs, symbol changes, delisting |
-| `tax-tracking` | Wash sale monitoring, cost basis, holding periods, Form 8949 prep, loss harvesting |
 | `audit-trail` | Immutable event log, hash chain integrity, retention policies, compliance export |
 
-### Lifecycle / special skills
+### Agent behavior
 | Skill | Purpose |
 |-------|---------|
-| `backtest-strategy` | Historical evaluation, walk-forward testing, bias declaration, go/no-go criteria |
-| `promote-to-live` | Paper→live gate, performance threshold, security review, graduated exposure, rollback |
-| `demo-replay` | Historical market replay through the full pipeline, clearly labeled simulated output |
 | `agent-conversation` | Explanation patterns, ambiguous request handling, refusal guardrails, communication style |
 
 ### Configuration reference
@@ -190,24 +209,78 @@ The 48 skills form a complete operational lifecycle covering setup, daily tradin
 |------|---------|
 | `references/CONFIG.md` | 200+ named variables across 25 sections — all tunable parameters in one place |
 
-## MCP server dependencies
+---
 
-| MCP Server | Role | Skills that use it | Key tools | Status |
-|---|---|---|---|---|
-| **IBKR Broker MCP** (primary) | Broker — account, orders, positions, market data | `execute-entry`, `execute-exit`, `handle-order-error`, `reconcile-broker`, `manage-position`, `risk-sizing`, `morning-briefing`, `end-of-day-review`, `onboard-account`, `emergency-procedures`, `explain-performance`, `validate-data`, `portfolio-risk-gate`, `promote-to-live` | `get_account`, `get_positions`, `get_orders`, `submit_order`, `cancel_order`, `get_order`, `get_contract`, `get_market_data`, `get_portfolio_history` | **Needs building** — wrap IBKR Web API |
-| **Schwab Broker MCP** (secondary) | Broker — account, orders, positions, market data | Same as IBKR (via broker adapter interface) | `get_account`, `get_positions`, `get_orders`, `place_order`, `cancel_order`, `get_quotes`, `get_price_history` | **Needs building** — wrap Schwab Trader API |
-| **momentum-mcp** | Intelligence — screening, technicals, charts, regime, research | `scan-market`, `evaluate-setup`, `assess-market-regime`, `analyze-catalysts`, `morning-briefing`, `watchlist-alerts`, `weekly-review`, `validate-data`, `backtest-strategy`, `demo-replay` | `analyze_technicals`, `scan_screen`, `screen_vcp`, `screen_pead`, `screen_canslim`, `generate_chart`, `scan_market_breadth`, `scan_sector_rotation`, `fetch_ticker_news`, `get_earnings_calendar`, `get_sec_filings`, `get_fundamentals`, `detect_macro_regime`, `backtest_strategy` | Available |
-| **Equibles MCP** | Research — fundamentals, SEC filings, institutional data | `analyze-catalysts`, `corporate-action-handler`, `morning-briefing` | SEC filings, 13F holdings, fundamentals, insider transactions | Available |
-| **Finviz MCP** | Screening — screeners, fundamentals, overview | `scan-market`, `morning-briefing` | Stock screeners, fundamentals, market calendar | Available |
+### Paper-only skills — `product-skills/paper/` (5 skills)
 
-> **Note:** IBKR and Schwab MCP servers must be built or sourced. They wrap the
-> broker adapter interface (see [broker-adapter.md](../03-contracts/broker-adapter.md))
-> and expose tools via the Model Context Protocol. The adapter interface ensures
-> skill code never contains broker-specific logic — only the MCP server does.
+| Skill | Purpose | Why paper-only |
+|-------|---------|---------------|
+| `approve-trade` | Chat-based approval, auto-approval allowed in bot mode | Live requires Ed25519 signing |
+| `onboard-account` | Alpaca paper account setup, env verification, smoke test | Live uses IBKR/Schwab with credential isolation |
+| `configure-strategy` | Strategy parameter review, relaxed change controls | Live requires walk-forward validation + human sign-off |
+| `backtest-strategy` | Historical evaluation, walk-forward testing, go/no-go criteria | Pre-live validation tool only |
+| `demo-replay` | Historical market replay, clearly labeled simulated output | Not applicable to live trading |
 
-## Hermes Agent integration
+### Live-only skills — `product-skills/live/` (5 skills)
 
-### Scheduled blueprints (cron)
+| Skill | Purpose | Why live-only |
+|-------|---------|--------------|
+| `approve-trade` | Ed25519 signing, authenticated identity, no auto-approval | Paper allows chat/auto approval |
+| `onboard-account` | Live broker (IBKR/Schwab) setup with credential isolation | Paper uses Alpaca paper endpoint |
+| `configure-strategy` | Locked config, versioned snapshots, walk-forward required | Paper allows relaxed changes |
+| `promote-to-live` | Paper→live gate, performance threshold, security review, rollback | Transition skill — live agent's entry gate |
+| `tax-tracking` | Wash sale monitoring, cost basis, Form 8949 prep, loss harvesting | Paper trades have no real tax implications |
+
+## Broker adapter dependencies
+
+The V1 implementation uses direct broker adapter calls (TypeScript classes)
+rather than MCP-wrapped broker servers. Skills reference the `BrokerAdapter`
+interface methods (e.g., `getAccount()`, `submitBracket()`).
+
+| Broker Adapter | Role | Implementation | Status |
+|---|---|---|---|
+| **Alpaca** (V1 default) | Paper + live trading via REST API | `web/src/lib/broker/alpaca-adapter.ts` | ✅ **Implemented** |
+| **IBKR** (alternative) | Paper + live via Client Portal Gateway | `web/src/lib/broker/ibkr-adapter.ts` | ✅ **Implemented** (stub) |
+| **Schwab** (secondary) | Live only via OAuth REST API | Not yet implemented | ⬜ Deferred |
+
+### Broker adapter interface methods
+
+| Method | Purpose | Skills that use it |
+|--------|---------|-------------------|
+| `getAccount()` | Account ID, type, mode, currency | `onboard-account`, `execute-entry`, `reconcile-broker`, `morning-briefing` |
+| `getBalances()` | Equity, buying power, cash, daily P&L | `risk-sizing`, `portfolio-risk-gate`, `explain-performance`, `end-of-day-review` |
+| `getPositions()` | Open positions with P&L | `reconcile-broker`, `manage-position`, `morning-briefing`, `end-of-day-review` |
+| `getOpenOrders()` | Active orders | `reconcile-broker`, `execute-entry`, `handle-order-error` |
+| `getOrder(id)` | Single order status | `execute-entry`, `handle-order-error`, `execute-exit` |
+| `getQuote(symbol)` | Current bid/ask/last | `execute-entry`, `validate-data`, `watchlist-alerts`, `risk-sizing` |
+| `submitOrder(payload)` | Single order submission | `execute-exit`, `emergency-procedures` |
+| `submitBracket(payload)` | Bracket order (entry + stop + target) | `execute-entry` |
+| `cancelOrder(id)` | Cancel single order | `execute-exit`, `emergency-procedures`, `handle-order-error` |
+| `cancelAllOrders()` | Kill switch | `emergency-procedures` |
+| `getInstrument(symbol)` | Tradability, halt status | `execute-entry`, `validate-data` |
+
+## External MCP server dependencies
+
+| MCP Server | Role | Skills that use it | Status |
+|---|---|---|---|
+| **momentum-mcp** | Intelligence — screening, technicals, charts, regime | `scan-market`, `evaluate-setup`, `assess-market-regime`, `analyze-catalysts`, `morning-briefing`, `watchlist-alerts`, `weekly-review`, `validate-data`, `backtest-strategy`, `demo-replay` | Available |
+| **Equibles MCP** | Research — fundamentals, SEC filings, institutional data | `analyze-catalysts`, `corporate-action-handler`, `morning-briefing` | Available |
+| **Finviz MCP** | Screening — screeners, fundamentals, overview | `scan-market`, `morning-briefing` | Available |
+
+## Agent runtime integration
+
+### Current implementation (V1)
+
+The V1 web application uses Next.js background jobs (`setInterval`) for
+periodic tasks. A full agent orchestrator is being developed separately.
+
+| Job | Interval | Service |
+|-----|----------|---------|
+| Reconciliation | 60s | `reconciliation.ts` |
+| Watchlist evaluation | 30s | `watchlist-service.ts` |
+| Proposal expiry | 60s | `proposal-service.ts` |
+
+### Target scheduled blueprints (agent orchestrator)
 
 | Blueprint | Schedule (UTC) | ET equivalent | Skill |
 |-----------|---------------|---------------|-------|
@@ -219,9 +292,10 @@ The 48 skills form a complete operational lifecycle covering setup, daily tradin
 | Monthly review | `0 14 1-7 * 6` | 1st Saturday | `monthly-review` |
 | Quarterly review | `0 14 1-7 1,4,7,10 6` | 1st Sat of Q | `quarterly-strategy-review` |
 
-### Persistent memory keys
+### State persistence
 
-Skills use Hermes persistent memory for state across sessions:
+V1 uses PostgreSQL (via Drizzle ORM) and Redis for state. The agent
+orchestrator (in development) will manage these keys:
 - `account:*` — account setup and mode
 - `portfolio:*` — position and heat state
 - `watchlist:*` — watchlist entries and index

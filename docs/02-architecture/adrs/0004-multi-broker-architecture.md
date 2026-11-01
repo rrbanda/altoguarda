@@ -1,15 +1,31 @@
-# ADR-0004: Multi-broker architecture — Schwab + IBKR (Alpaca removed)
+# ADR-0004: Multi-broker architecture — Alpaca (paper) + IBKR / Schwab (live)
 
-**Status:** ACCEPTED  
-**Date:** 2026-10-31  
+**Status:** ACCEPTED (amended 2026-11-01)  
+**Date:** 2026-10-31 (amended 2026-11-01)  
 **Supersedes:** ADR-0003 (Alpaca as sole broker)
+
+## Amendment — 2026-11-01
+
+Alpaca has been **re-added as the primary paper trading broker**. The V1
+implementation uses Alpaca's free paper trading API (`paper-api.alpaca.markets`)
+for all paper mode operations. This avoids the IBKR IB Gateway requirement
+during development and paper testing. Alpaca may also serve as a live broker.
+
+The broker adapter interface now has three implementations:
+- **Alpaca** — paper trading (primary, implemented), live trading (supported)
+- **IBKR** — paper and live trading (alternative, requires local gateway)
+- **Schwab** — live trading only (no API paper trading)
+
+Paper URL safety: the `AlpacaAdapter` rejects live URLs when `TRADING_MODE=PAPER`.
+The `mode` field is derived from the URL, not hardcoded.
 
 ## Context
 
 The original ADR-0003 selected Alpaca Trading API v2 as the sole broker.
 The owner requires SwingRB to work with **existing brokerage accounts**
 at Charles Schwab, Fidelity, or Interactive Brokers — not a new
-Alpaca-only account.
+Alpaca-only account. However, Alpaca's free paper trading with no gateway
+requirement makes it the practical choice for development and paper mode.
 
 ## Broker API Assessment (October 2026)
 
@@ -92,26 +108,28 @@ IBKR's Web API / Client Portal API supports full automated trading:
 
 ## Decision
 
-### Selected: Multi-broker adapter architecture with IBKR as primary, Schwab as secondary
+### Selected: Multi-broker adapter architecture with Alpaca for paper, IBKR/Schwab for live
 
 ```
                     ┌──────────────────────────────┐
                     │     Broker Adapter Interface   │
                     │  (common contract from         │
                     │   broker-adapter.md)            │
-                    └──────┬───────────┬─────────────┘
-                           │           │
-              ┌────────────▼──┐  ┌─────▼────────────┐
-              │  IBKR Adapter │  │  Schwab Adapter   │
-              │  (primary)    │  │  (secondary)      │
-              │               │  │                   │
-              │ Paper: YES    │  │ Paper: NO (use    │
-              │ Live: YES     │  │   IBKR paper or   │
-              │ UK: YES       │  │   simulation)     │
-              │ cOID: native  │  │ Live: YES         │
-              │ Bracket: native│ │ Bracket: TRIGGER  │
-              │               │  │   → OCO           │
-              └───────────────┘  └───────────────────┘
+                    └──────┬──────────┬──────┬───────┘
+                           │          │      │
+              ┌────────────▼──┐ ┌─────▼───┐ ┌▼──────────────┐
+              │Alpaca Adapter │ │  IBKR   │ │ Schwab Adapter │
+              │ (primary      │ │ Adapter │ │ (secondary)    │
+              │  paper+live)  │ │  (alt)  │ │                │
+              │               │ │         │ │ Paper: NO      │
+              │ Paper: YES    │ │Paper:YES│ │ Live: YES      │
+              │ Live: YES     │ │Live: YES│ │ Bracket:       │
+              │ Bracket:      │ │UK: YES  │ │  TRIGGER→OCO   │
+              │  order_class  │ │cOID:    │ │ Token: 7-day   │
+              │  "bracket"    │ │ native  │ │  refresh       │
+              │ Auth: API key │ │Bracket: │ └────────────────┘
+              │  (long-lived) │ │ native  │
+              └───────────────┘ └─────────┘
 ```
 
 ### Rationale
@@ -130,11 +148,13 @@ IBKR's Web API / Client Portal API supports full automated trading:
    - $0 commissions on US equities
    - Acceptable for live trading with the caveats documented
 
-3. **Alpaca is removed as a requirement** because:
-   - The user has existing accounts at Schwab/IBKR
-   - Alpaca requires opening a new account
-   - No existing positions to manage
-   - Alpaca's advantages (clean API, paper) are matched by IBKR
+3. **Alpaca is retained for paper trading and as a live option** because:
+   - Free paper trading with no gateway requirement (simplest setup)
+   - Clean REST API with native bracket orders (`order_class: "bracket"`)
+   - Long-lived API keys (no weekly re-auth)
+   - `client_order_id` for idempotent order tracking
+   - Commission-free US equity trading
+   - The V1 implementation uses Alpaca as the primary paper broker
 
 4. **Fidelity is not supported** because:
    - No public trading API exists for retail accounts (confirmed Oct 2026)
@@ -145,12 +165,13 @@ IBKR's Web API / Client Portal API supports full automated trading:
 
 | Broker | Paper Trading |
 |--------|--------------|
-| IBKR | Full API paper trading via separate account (port 7497/4002) |
-| Schwab | No API paper trading. Options: (a) Use IBKR paper for all pre-live testing, (b) Simulation layer that logs orders without submitting |
+| Alpaca | Free API paper trading at `paper-api.alpaca.markets` — **V1 default** |
+| IBKR | Full API paper trading via separate account (port 7497/4002) — alternative |
+| Schwab | No API paper trading. Must use Alpaca or IBKR paper for pre-live testing |
 
-**Recommendation:** All paper trading development and testing runs through
-IBKR paper account, regardless of intended live broker. When user is ready
-for live, they choose their preferred broker (IBKR or Schwab).
+**V1 implementation:** All paper trading runs through Alpaca's paper API.
+No local gateway required. When ready for live, the user may stay with
+Alpaca or switch to IBKR/Schwab by configuring the appropriate adapter.
 
 ### Token / Session Management
 

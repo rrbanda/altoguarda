@@ -461,7 +461,7 @@ environment configuration.
 **Status:** APPROVED  
 **Date:** 2026-10-31  
 **Status:** REVISED  
-**Revision:** Updated for IBKR + Schwab broker architecture (Alpaca removed).
+**Revision:** Updated for IBKR + Schwab broker architecture (Alpaca retained for paper).
 
 **Selected:** Minimize external data costs by leveraging broker-included
 market data and free-tier MCP tools.
@@ -489,7 +489,7 @@ market data and free-tier MCP tools.
 - No redistribution — data used solely for personal trading analysis.
 
 **Rejected alternatives:**
-- Alpaca Algo Trader Plus ($99/mo) — no longer applicable (Alpaca removed)
+- Alpaca Algo Trader Plus ($99/mo) — no longer applicable (Alpaca retained for paper)
 - Polygon.io ($199/mo) — expensive; broker data sufficient for swing trading
 - Quandl/Nasdaq Data Link — primarily fundamental/alternative data; Equibles
   MCP covers fundamental needs

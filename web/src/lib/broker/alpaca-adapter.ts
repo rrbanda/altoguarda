@@ -1,14 +1,14 @@
 /**
  * Alpaca Broker Adapter
  *
- * Implements BrokerAdapter for Alpaca paper trading.
+ * Implements BrokerAdapter for Alpaca paper and live trading.
  * Uses the Alpaca Trading API v2 + Market Data API v2.
  *
- * Advantages over IBKR:
- *  - No gateway to run locally
- *  - Symbol-based (no conID resolution)
- *  - Free paper trading with IEX data
- *  - Simple API key auth
+ * Paper URL: https://paper-api.alpaca.markets/v2
+ * Live URL:  https://api.alpaca.markets/v2
+ *
+ * When TRADING_MODE=PAPER, live URLs are rejected at construction time.
+ * The `mode` field is derived from the URL, never hardcoded.
  *
  * Docs: https://docs.alpaca.markets/reference
  */
@@ -28,6 +28,15 @@ import type {
   SessionHealth,
 } from "./types";
 
+const ALPACA_PAPER_HOST = "paper-api.alpaca.markets";
+const ALPACA_LIVE_HOST = "api.alpaca.markets";
+
+function deriveMode(url: string): "PAPER" | "LIVE" {
+  if (url.includes(ALPACA_PAPER_HOST)) return "PAPER";
+  if (url.includes(ALPACA_LIVE_HOST)) return "LIVE";
+  return "PAPER"; // unknown URL treated as paper for safety
+}
+
 export class AlpacaAdapter implements BrokerAdapter {
   readonly broker = "alpaca" as const;
 
@@ -35,6 +44,7 @@ export class AlpacaAdapter implements BrokerAdapter {
   private dataUrl: string;
   private keyId: string;
   private secretKey: string;
+  private _mode: "PAPER" | "LIVE";
 
   constructor(config: {
     tradingUrl: string;
@@ -45,6 +55,18 @@ export class AlpacaAdapter implements BrokerAdapter {
     this.dataUrl = "https://data.alpaca.markets/v2";
     this.keyId = config.keyId;
     this.secretKey = config.secretKey;
+    this._mode = deriveMode(this.tradingUrl);
+
+    // AGENTS.md rule #3: LIVE mode is privileged. Reject live URLs
+    // when TRADING_MODE is PAPER or unset.
+    const envMode = process.env.TRADING_MODE ?? "PAPER";
+    if (envMode === "PAPER" && this._mode === "LIVE") {
+      throw new Error(
+        "SAFETY: Alpaca live URL detected but TRADING_MODE=PAPER. " +
+        "Set TRADING_MODE=LIVE explicitly to use live trading. " +
+        "This is a safety guard per AGENTS.md rule #3."
+      );
+    }
   }
 
   // ── Internal fetch ──
@@ -124,7 +146,7 @@ export class AlpacaAdapter implements BrokerAdapter {
     return {
       accountId: account.account_number,
       accountType: account.account_type ?? "individual",
-      mode: "PAPER",
+      mode: this._mode,
       currency: account.currency ?? "USD",
     };
   }

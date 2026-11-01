@@ -43,28 +43,53 @@ export interface RiskGateResult {
   heatAfter: number;
 }
 
-// ── Config defaults (overridden by config_snapshots) ──
+// ── Config defaults (from CONFIG.md, overridden by config_snapshots) ──
 
 export interface RiskConfig {
-  maxHeatNormal: number; // 0.05 = 5%
-  maxHeatCautious: number; // 0.03 = 3%
-  maxHeatAggressive: number; // 0.07 = 7%
-  dailyLossLimitPct: number; // 0.02 = 2%
-  maxDrawdownPct: number; // 0.10 = 10%
-  maxPositions: number; // 6
-  maxSinglePositionPct: number; // 0.25 = 25% of equity
-  maxSectorExposurePct: number; // 0.40 = 40%
+  // Portfolio heat (CONFIG.md: HEAT_MAX_*)
+  maxHeatNormal: number; // HEAT_MAX_RISK_ON = 3%
+  maxHeatCautious: number; // HEAT_MAX_RISK_CAUTIOUS = 1%
+  maxHeatAggressive: number; // HEAT_MAX_RISK_MODERATE = 2%
+
+  // Circuit breakers
+  dailyLossLimitPct: number; // CONFIG.md: 2% daily loss → block new entries
+  maxDrawdownPct: number; // CONFIG.md: 10% → managed closure
+
+  // Position limits
+  maxPositions: number; // CONFIG.md: MAX_POSITIONS_RISK_ON = 6
+  maxSinglePositionPct: number; // CONFIG.md: POSITION_MAX_PCT_ABSOLUTE = 20%
+  maxSectorExposurePct: number; // CONFIG.md: MAX_POSITIONS_SAME_SECTOR = 2 (mapped to %)
+
+  // Per-trade risk (CONFIG.md: RISK_PCT_*)
+  riskPctRiskOn: number; // 0.75%
+  riskPctCautious: number; // 0.25%
+  riskPctMax: number; // 1.0% hard cap
+
+  // Drawdown thresholds
+  drawdownPausePct: number; // 6% — pause new entries
+  drawdownHardStopPct: number; // 10% — managed closure
+
+  // Approval
+  approvalExpiryMinutes: number; // 30 min during market hours
+  entryDriftMaxPct: number; // 2% — price drift invalidates approval
 }
 
 export const DEFAULT_RISK_CONFIG: RiskConfig = {
-  maxHeatNormal: 0.05,
-  maxHeatCautious: 0.03,
-  maxHeatAggressive: 0.07,
-  dailyLossLimitPct: 0.02,
-  maxDrawdownPct: 0.10,
-  maxPositions: 6,
-  maxSinglePositionPct: 0.25,
-  maxSectorExposurePct: 0.40,
+  maxHeatNormal: 0.03, // 3% — CONFIG.md HEAT_MAX_RISK_ON
+  maxHeatCautious: 0.01, // 1% — CONFIG.md HEAT_MAX_RISK_CAUTIOUS
+  maxHeatAggressive: 0.02, // 2% — CONFIG.md HEAT_MAX_RISK_MODERATE
+  dailyLossLimitPct: 0.02, // 2% — CONFIG.md
+  maxDrawdownPct: 0.10, // 10% — CONFIG.md hard stop
+  maxPositions: 6, // CONFIG.md MAX_POSITIONS_RISK_ON
+  maxSinglePositionPct: 0.20, // 20% — CONFIG.md POSITION_MAX_PCT_ABSOLUTE
+  maxSectorExposurePct: 0.40, // 40% sector exposure
+  riskPctRiskOn: 0.0075, // 0.75% — CONFIG.md RISK_PCT_RISK_ON
+  riskPctCautious: 0.0025, // 0.25% — CONFIG.md RISK_PCT_RISK_CAUTIOUS
+  riskPctMax: 0.01, // 1.0% — CONFIG.md RISK_PCT_MAX
+  drawdownPausePct: 0.06, // 6% — CONFIG.md drawdown pause
+  drawdownHardStopPct: 0.10, // 10% — CONFIG.md drawdown hard stop
+  approvalExpiryMinutes: 30, // CONFIG.md APPROVAL_EXPIRY_MARKET_HOURS
+  entryDriftMaxPct: 0.02, // 2% — CONFIG.md DQ_ENTRY_DRIFT_MAX_PCT
 };
 
 // ── Pure computation ──

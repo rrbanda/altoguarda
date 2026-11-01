@@ -45,7 +45,8 @@ function createAdapter(): BrokerAdapter {
   const alpacaUrl = process.env.ALPACA_TRADING_URL ?? "https://paper-api.alpaca.markets/v2";
 
   if (alpacaKey && alpacaSecret) {
-    console.log("[broker] Using Alpaca adapter (paper)");
+    const mode = alpacaUrl.includes("paper-api") ? "paper" : "live";
+    console.log(`[broker] Using Alpaca adapter (${mode})`);
     return new AlpacaAdapter({
       tradingUrl: alpacaUrl,
       keyId: alpacaKey,

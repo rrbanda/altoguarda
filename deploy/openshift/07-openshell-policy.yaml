@@ -1,0 +1,43 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: swingrb-openshell-policy
+  namespace: swingrb
+data:
+  policy.yaml: |
+    version: "1"
+    description: "SwingRB agent egress policy"
+  sandbox-policy.rego: |
+    package openshell.policy
+
+    default allow = false
+
+    # Google GenAI API (LLM backend)
+    allow {
+        endswith(input.destination.host, ".googleapis.com")
+        input.destination.port == 443
+    }
+
+    # GitHub (for updates, references)
+    allow {
+        input.destination.host == "api.github.com"
+        input.destination.port == 443
+    }
+
+    # Alpaca paper trading API
+    allow {
+        input.destination.host == "paper-api.alpaca.markets"
+        input.destination.port == 443
+    }
+
+    # Alpaca live trading API (when promoted)
+    allow {
+        input.destination.host == "api.alpaca.markets"
+        input.destination.port == 443
+    }
+
+    # Alpaca market data
+    allow {
+        endswith(input.destination.host, ".alpaca.markets")
+        input.destination.port == 443
+    }

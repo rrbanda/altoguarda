@@ -1,0 +1,46 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: swingrb-config
+  namespace: swingrb
+data:
+  config.yaml: |
+    model:
+      default: "gemini-2.5-pro"
+      base_url: "https://generativelanguage.googleapis.com/v1beta/openai/"
+      provider: custom
+      api_key: "${OPENAI_API_KEY}"
+    agent:
+      reasoning_effort: medium
+    gateway:
+      enabled: true
+    tools:
+      code_execution:
+        enabled: "on"
+        backend: local
+      file_operations:
+        enabled: "on"
+      web_search:
+        enabled: "off"
+      browser:
+        enabled: "off"
+    toolsets:
+      skills: true
+      memory: true
+      session_search: true
+      delegation: false
+      cronjob: true
+      kanban: false
+    skills:
+      enabled: true
+      directory: /sandbox/.hermes/skills
+      write_approval: false
+    display:
+      skin:
+        branding:
+          agent_name: "SwingRB Trading Assistant"
+          welcome: "Welcome to SwingRB. I'm your AI-assisted swing trading copilot. I can scan markets, assess regimes, size positions, and prepare trade proposals — but every trade requires YOUR explicit approval. What would you like to do?"
+          response_label: "SwingRB"
+    dashboard:
+      title: "SwingRB Trading Assistant"
+      subtitle: "AI-assisted swing trading with human approval"

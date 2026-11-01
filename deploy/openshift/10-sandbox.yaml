@@ -1,0 +1,257 @@
+apiVersion: agents.x-k8s.io/v1beta1
+kind: Sandbox
+metadata:
+  name: swingrb
+  namespace: swingrb
+  labels:
+    app: swingrb
+    app.kubernetes.io/name: swingrb
+spec:
+  operatingMode: Running
+  shutdownPolicy: Retain
+  podTemplate:
+    metadata:
+      labels:
+        app: swingrb
+    spec:
+      serviceAccountName: openshell-sandbox
+      securityContext:
+        fsGroup: 1001310000
+      initContainers:
+        - name: openshell-supervisor-install
+          image: ghcr.io/nvidia/openshell/supervisor:0.0.116
+          imagePullPolicy: IfNotPresent
+          command: ["/openshell-sandbox", "copy-self", "/opt/openshell/bin/openshell-sandbox"]
+          securityContext:
+            runAsUser: 0
+          volumeMounts:
+            - name: openshell-supervisor-bin
+              mountPath: /opt/openshell/bin
+        - name: workspace-init
+          image: image-registry.openshift-image-registry.svc:5000/hermes-agent/hermes-runtime:v2026.9.24
+          imagePullPolicy: Always
+          securityContext:
+            runAsUser: 0
+          command:
+            - sh
+            - -c
+            - |
+              if [ ! -f /workspace-pvc/.workspace-initialized ]; then
+                [ -d /sandbox ] && tar -C /sandbox -cf - . | tar -C /workspace-pvc -xpf -
+                touch /workspace-pvc/.workspace-initialized
+              fi
+          volumeMounts:
+            - name: workspace
+              mountPath: /workspace-pvc
+      containers:
+        - name: agent
+          image: image-registry.openshift-image-registry.svc:5000/hermes-agent/hermes-runtime:v2026.9.24
+          imagePullPolicy: Always
+          command: ["bash", "/mnt/startup/startup.sh"]
+          ports:
+            - name: dashboard
+              containerPort: 9119
+              protocol: TCP
+            - name: api
+              containerPort: 8642
+              protocol: TCP
+          env:
+            - name: OPENSHELL_SANDBOX
+              value: swingrb
+            - name: OPENSHELL_ENDPOINT
+              value: https://openshell.openshell.svc.cluster.local:8080
+            - name: OPENSHELL_TLS_CA
+              value: /etc/openshell-tls/ca.crt
+            - name: OPENSHELL_TLS_CERT
+              value: /etc/openshell-tls/tls.crt
+            - name: OPENSHELL_TLS_KEY
+              value: /etc/openshell-tls/tls.key
+            - name: OPENSHELL_POLICY_RULES
+              value: /etc/openshell/sandbox-policy.rego
+            - name: OPENSHELL_POLICY_DATA
+              value: /etc/openshell/policy.yaml
+            - name: OPENSHELL_TELEMETRY_ENABLED
+              value: "true"
+            - name: OPENSHELL_SSH_SOCKET_PATH
+              value: /run/openshell/ssh.sock
+            - name: OPENSHELL_SANDBOX_UID
+              value: "1001310000"
+            - name: OPENSHELL_SANDBOX_GID
+              value: "1001310000"
+            - name: HOME
+              value: /sandbox
+            - name: HERMES_HOME
+              value: /sandbox/.hermes
+            - name: OPENAI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: swingrb-auth
+                  key: llm-api-key
+                  optional: true
+            - name: OPENAI_BASE_URL
+              value: https://generativelanguage.googleapis.com/v1beta/openai/
+            - name: LLM_MODEL
+              value: gemini-2.5-pro
+            - name: HERMES_DASHBOARD_BASIC_AUTH_USERNAME
+              value: admin
+            - name: HERMES_DASHBOARD_BASIC_AUTH_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: swingrb-auth
+                  key: dashboard-password
+            - name: HERMES_DASHBOARD_HOST
+              value: "0.0.0.0"
+            - name: HERMES_DASHBOARD_PORT
+              value: "9119"
+            - name: API_SERVER_ENABLED
+              value: "true"
+            - name: API_SERVER_HOST
+              value: "0.0.0.0"
+            - name: API_SERVER_PORT
+              value: "8642"
+            - name: API_SERVER_MODEL_NAME
+              value: swingrb
+            - name: API_SERVER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: swingrb-auth
+                  key: api-server-key
+            - name: PATH
+              value: /sandbox/.venv/bin:/usr/local/bin:/usr/bin:/bin
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          readinessProbe:
+            tcpSocket:
+              port: 9119
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          securityContext:
+            runAsUser: 0
+            appArmorProfile:
+              type: Unconfined
+            capabilities:
+              add:
+                - SYS_ADMIN
+                - NET_ADMIN
+                - SYS_PTRACE
+                - SYSLOG
+          volumeMounts:
+            - name: openshell-supervisor-bin
+              mountPath: /opt/openshell/bin
+              readOnly: true
+            - name: openshell-policy
+              mountPath: /etc/openshell
+              readOnly: true
+            - name: openshell-client-tls
+              mountPath: /etc/openshell-tls
+              readOnly: true
+            - name: workspace
+              mountPath: /sandbox
+            - name: startup
+              mountPath: /mnt/startup
+            - name: soul
+              mountPath: /mnt/soul
+            - name: config
+              mountPath: /mnt/config
+            - name: skill-assess-market-regime
+              mountPath: /mnt/skill-assess-market-regime
+            - name: skill-morning-briefing
+              mountPath: /mnt/skill-morning-briefing
+            - name: skill-scan-market
+              mountPath: /mnt/skill-scan-market
+            - name: skill-evaluate-setup
+              mountPath: /mnt/skill-evaluate-setup
+            - name: skill-draft-trade-plan
+              mountPath: /mnt/skill-draft-trade-plan
+            - name: skill-risk-sizing
+              mountPath: /mnt/skill-risk-sizing
+            - name: skill-approve-trade
+              mountPath: /mnt/skill-approve-trade
+            - name: skill-portfolio-risk-gate
+              mountPath: /mnt/skill-portfolio-risk-gate
+            - name: skill-manage-position
+              mountPath: /mnt/skill-manage-position
+            - name: skill-end-of-day-review
+              mountPath: /mnt/skill-end-of-day-review
+            - name: skill-emergency-procedures
+              mountPath: /mnt/skill-emergency-procedures
+            - name: skill-reconcile-broker
+              mountPath: /mnt/skill-reconcile-broker
+            - name: skill-watchlist-alerts
+              mountPath: /mnt/skill-watchlist-alerts
+            - name: skill-configure-strategy
+              mountPath: /mnt/skill-configure-strategy
+      volumes:
+        - name: openshell-supervisor-bin
+          emptyDir: {}
+        - name: openshell-client-tls
+          secret:
+            secretName: openshell-client-tls
+        - name: openshell-policy
+          configMap:
+            name: swingrb-openshell-policy
+        - name: startup
+          configMap:
+            name: swingrb-startup
+            defaultMode: 0755
+        - name: soul
+          configMap:
+            name: swingrb-soul
+        - name: config
+          configMap:
+            name: swingrb-config
+        - name: skill-assess-market-regime
+          configMap:
+            name: skill-assess-market-regime
+        - name: skill-morning-briefing
+          configMap:
+            name: skill-morning-briefing
+        - name: skill-scan-market
+          configMap:
+            name: skill-scan-market
+        - name: skill-evaluate-setup
+          configMap:
+            name: skill-evaluate-setup
+        - name: skill-draft-trade-plan
+          configMap:
+            name: skill-draft-trade-plan
+        - name: skill-risk-sizing
+          configMap:
+            name: skill-risk-sizing
+        - name: skill-approve-trade
+          configMap:
+            name: skill-approve-trade
+        - name: skill-portfolio-risk-gate
+          configMap:
+            name: skill-portfolio-risk-gate
+        - name: skill-manage-position
+          configMap:
+            name: skill-manage-position
+        - name: skill-end-of-day-review
+          configMap:
+            name: skill-end-of-day-review
+        - name: skill-emergency-procedures
+          configMap:
+            name: skill-emergency-procedures
+        - name: skill-reconcile-broker
+          configMap:
+            name: skill-reconcile-broker
+        - name: skill-watchlist-alerts
+          configMap:
+            name: skill-watchlist-alerts
+        - name: skill-configure-strategy
+          configMap:
+            name: skill-configure-strategy
+  volumeClaimTemplates:
+    - metadata:
+        name: workspace
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi

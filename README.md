@@ -278,7 +278,7 @@ SwingRB implements **STRAT-001** — a systematic swing trading methodology base
 | Hold period | 2–20 days |
 | Universe | US-listed, price ≥ $5, volume ≥ 500K, market cap ≥ $500M |
 
-Full parameters: [`product-skills/references/CONFIG.md`](product-skills/references/CONFIG.md) (200+ named variables)
+Full parameters: [`product-skills/common/references/CONFIG.md`](product-skills/common/references/CONFIG.md) (200+ named variables)
 
 ---
 
