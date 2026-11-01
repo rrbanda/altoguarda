@@ -43,7 +43,7 @@ export function TradeUpdatesPanel() {
         <div className="text-sm text-muted-foreground py-4 text-center">
           {isConnected
             ? "Waiting for trade events..."
-            : "Connecting to Alpaca stream..."}
+            : "Connecting to trade stream..."}
         </div>
       ) : (
         <div className="space-y-1 flex-1 overflow-y-auto">
