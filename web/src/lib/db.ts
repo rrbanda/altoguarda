@@ -50,4 +50,9 @@ export const db: NodePgDatabase<typeof schema> = new Proxy(
   }
 );
 
+/** Get the real (non-proxied) Drizzle instance — needed for Auth.js adapter */
+export function getRealDb(): NodePgDatabase<typeof schema> {
+  return getDb();
+}
+
 export type Database = typeof db;
