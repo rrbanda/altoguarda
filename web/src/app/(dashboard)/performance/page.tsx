@@ -218,8 +218,11 @@ export default function PerformancePage() {
         <h1 className="text-2xl font-bold">Performance</h1>
         <EmptyState
           icon={BarChart3}
-          title="No performance data"
-          description="No trades have been recorded yet. Performance metrics will appear after your first completed trade."
+          title="Performance awaiting first trade"
+          description="After you complete your first trade, you'll see win rate, expectancy, R-multiple distribution, equity curve, and monthly return breakdowns here."
+          actionLabel="Start Trading"
+          actionHref="/discover"
+          mood="waiting"
         />
       </div>
     );

@@ -37,9 +37,12 @@ export function PositionsPanel({ positions }: PositionsPanelProps) {
         <EmptyState
           icon={Wallet}
           title="No open positions"
-          description="Visit Discover to find opportunities."
-          actionLabel="Go to Discover"
+          description="Your portfolio is clear. Head to Discover to scan for setups, or check your Watchlist for stocks approaching entry zones."
+          actionLabel="Discover Setups"
           actionHref="/discover"
+          secondaryLabel="View Watchlist"
+          secondaryHref="/watchlist"
+          mood="info"
         />
       </Card>
     );

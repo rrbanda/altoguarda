@@ -153,8 +153,11 @@ export default function JournalPage() {
         <h1 className="text-2xl font-bold">Trade Journal</h1>
         <EmptyState
           icon={BookOpen}
-          title="No journal entries"
-          description="Your trade journal is empty. Entries are created when you close positions."
+          title="Your journal awaits"
+          description="Every trade tells a story. When you close positions, journal entries are created automatically with entry/exit data, R-multiples, and lessons learned."
+          actionLabel="View Positions"
+          actionHref="/positions"
+          mood="info"
         />
       </div>
     );

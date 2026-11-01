@@ -10,9 +10,10 @@ export default function ApprovalsPage() {
       <EmptyState
         icon={Shield}
         title="No pending approvals"
-        description="When you approve a trade proposal, it will appear here until executed."
+        description="This is the gateway between plan and execution. When you approve a trade proposal, the system verifies it hasn't drifted, then submits the bracket order to your broker."
         actionLabel="View Proposals"
         actionHref="/proposals"
+        mood="success"
       />
     </div>
   );

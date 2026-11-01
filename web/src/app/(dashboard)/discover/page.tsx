@@ -422,11 +422,15 @@ export default function DiscoverPage() {
 
       {/* Empty state — no scan ever run */}
       {!scan && !isScanning && (
-        <EmptyState
-          icon={Radar}
-          title="No scans yet"
-          description="Click &ldquo;Run Scan&rdquo; to have the agent scan for VCP, pullback, and breakout setups across the US equity universe."
-        />
+        <Card variant="glass">
+          <EmptyState
+            icon={Radar}
+            title="Ready to discover opportunities"
+            description="The AI agent will scan the entire US equity universe for VCP consolidations, pullback entries, breakout setups, and momentum leaders — ranked by quality score."
+            actionLabel="Run First Scan"
+            mood="info"
+          />
+        </Card>
       )}
 
       {/* Summary cards */}

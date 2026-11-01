@@ -190,8 +190,9 @@ export default function AlertsPage() {
         <h1 className="text-2xl font-bold">Alerts</h1>
         <EmptyState
           icon={Bell}
-          title="No alerts"
-          description="You're all caught up. Alerts from trading activity, risk events, and system health will appear here."
+          title="All clear"
+          description="You're all caught up. Alerts for order fills, watchlist triggers, risk warnings, and system events will appear here automatically."
+          mood="success"
         />
       </div>
     );

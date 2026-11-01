@@ -333,9 +333,12 @@ export default function PositionsPage() {
         <EmptyState
           icon={Wallet}
           title="No open positions"
-          description="Visit Discover to find opportunities, or check back after your next trade."
-          actionLabel="Go to Discover"
+          description="Once you approve a trade proposal, your positions will appear here with real-time P&L, stop protection status, and R-multiple tracking."
+          actionLabel="Discover Setups"
           actionHref="/discover"
+          secondaryLabel="View Orders"
+          secondaryHref="/orders"
+          mood="info"
         />
       </div>
     );

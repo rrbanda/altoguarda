@@ -426,6 +426,31 @@ body {
   background-clip: text;
 }
 
+/* Subtle noise texture for premium feel */
+.noise-overlay::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0.015;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  pointer-events: none;
+  border-radius: inherit;
+}
+
+/* Glow ring on focus for action buttons */
+.glow-ring-accent:focus-visible {
+  box-shadow: 0 0 0 3px var(--accent), 0 0 16px rgba(99, 102, 241, 0.3);
+  outline: none;
+}
+
+/* Micro-interaction: scale on tap */
+.tap-scale {
+  transition: transform 0.15s ease;
+}
+.tap-scale:active {
+  transform: scale(0.97);
+}
+
 /* ──────────────────────────────────────────────────────────────────
    Trading mode indicator — subtle border tint on LIVE mode
    ────────────────────────────────────────────────────────────────── */

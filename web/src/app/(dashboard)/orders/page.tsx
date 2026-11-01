@@ -332,9 +332,12 @@ export default function OrdersPage() {
           title={activeTab === "All" ? "No orders yet" : `No ${activeTab.toLowerCase()} orders`}
           description={
             activeTab === "All"
-              ? "Orders will appear here once you approve a trade proposal."
+              ? "Once you approve a trade proposal, bracket orders (entry + stop + target) will appear here with real-time status from Alpaca."
               : `There are no ${activeTab.toLowerCase()} orders to display.`
           }
+          actionLabel={activeTab === "All" ? "View Proposals" : undefined}
+          actionHref={activeTab === "All" ? "/proposals" : undefined}
+          mood="info"
         />
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-border bg-card shadow-[var(--shadow-sm)]">

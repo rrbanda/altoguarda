@@ -781,10 +781,13 @@ export default function ProposalsPage() {
       {proposals.length === 0 && !showForm ? (
         <EmptyState
           icon={FileX}
-          title="No proposals yet"
-          description="Click 'New Proposal' to create your first trade proposal. The risk gate will evaluate it before you can approve."
-          actionLabel="New Proposal"
-          actionHref="#"
+          title="No trade proposals yet"
+          description="Trade proposals are created when the agent finds a setup worth trading. Each proposal includes entry, stop, target, and risk analysis — and must pass the risk gate before you can approve it."
+          actionLabel="Discover Setups"
+          actionHref="/discover"
+          secondaryLabel="Ask Agent"
+          secondaryHref="/chat"
+          mood="info"
         />
       ) : (
         <div className="grid gap-6 lg:grid-cols-2">

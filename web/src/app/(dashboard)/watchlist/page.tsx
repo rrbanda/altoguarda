@@ -169,10 +169,13 @@ export default function WatchlistPage() {
         </div>
         <EmptyState
           icon={ListX}
-          title="Watchlist empty"
-          description="Add candidates from the Discovery page to monitor their progress toward buy points."
-          actionLabel="Go to Discovery"
+          title="Your watchlist is empty"
+          description="When you find interesting setups in Discovery, add them here to track their price action as they approach your buy points. You'll get alerts when stocks enter the zone."
+          actionLabel="Discover Setups"
           actionHref="/discover"
+          secondaryLabel="Read Briefing"
+          secondaryHref="/briefings"
+          mood="info"
         />
       </div>
     );
