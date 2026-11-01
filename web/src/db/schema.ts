@@ -18,6 +18,7 @@ import {
   date,
   inet,
   index,
+  primaryKey,
 } from "drizzle-orm/pg-core";
 
 // ── Audit Events (immutable hash chain) ──
@@ -422,12 +423,9 @@ export const authAccounts = pgTable(
     session_state: text("session_state"),
   },
   (account) => [
-    {
-      compoundKey: {
-        columns: [account.provider, account.providerAccountId],
-        name: "auth_accounts_provider_pk",
-      },
-    },
+    primaryKey({
+      columns: [account.provider, account.providerAccountId],
+    }),
   ]
 );
 
@@ -447,11 +445,8 @@ export const authVerificationTokens = pgTable(
     expires: timestamp("expires", { mode: "date" }).notNull(),
   },
   (vt) => [
-    {
-      compoundKey: {
-        columns: [vt.identifier, vt.token],
-        name: "auth_verification_tokens_pk",
-      },
-    },
+    primaryKey({
+      columns: [vt.identifier, vt.token],
+    }),
   ]
 );
