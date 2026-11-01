@@ -155,8 +155,66 @@ cronjobs:
     deliver: origin
     continuity: true
 
-  broker-reconciliation:
+  settle-reflections:
     schedule: "30 16 * * 1-5"
+    timezone: "America/New_York"
+    skills:
+      - trade-reflection
+    prompt: >
+      Settlement and reflection pipeline. Execute these steps in order:
+
+      1. Trigger the settlement scan to find closed positions without
+         settled reflections:
+
+         curl -s -X POST "$ALTOGUARDA_API_URL/api/settlement" \
+           -H "Content-Type: application/json" \
+           -H "x-api-key: $ALTOGUARDA_API_KEY" \
+           -d '{}'
+
+         This creates PENDING reflections with pre-computed metrics
+         (R-multiple, alpha, holding days).
+
+      2. Fetch all PENDING reflections:
+
+         curl -s "$ALTOGUARDA_API_URL/api/settlement" \
+           -H "x-api-key: $ALTOGUARDA_API_KEY"
+
+      3. For each PENDING reflection, use the trade-reflection skill:
+         a. Read the computed metrics and original thesis
+         b. Assess thesis outcome: CONFIRMED | PARTIAL | INVALIDATED | INCONCLUSIVE
+         c. Write a 2-4 sentence reflection (what happened, why, what was learned)
+         d. Extract ONE specific, actionable lesson
+         e. Settle it:
+
+         curl -s -X POST "$ALTOGUARDA_API_URL/api/settlement" \
+           -H "Content-Type: application/json" \
+           -H "x-api-key: $ALTOGUARDA_API_KEY" \
+           -d '{
+             "reflectionId": "<id from pending reflection>",
+             "reflection": "<2-4 sentence reflection>",
+             "thesisOutcome": "<CONFIRMED|PARTIAL|INVALIDATED|INCONCLUSIVE>",
+             "lesson": "<one specific actionable lesson>"
+           }'
+
+      4. After settling all reflections, create an alert summarizing:
+
+         curl -s -X POST "$ALTOGUARDA_API_URL/api/alerts" \
+           -H "Content-Type: application/json" \
+           -H "x-api-key: $ALTOGUARDA_API_KEY" \
+           -d '{
+             "severity": "INFO",
+             "category": "SYSTEM",
+             "title": "Reflections Settled: N trades",
+             "message": "Settled N trade reflections. Outcomes: X confirmed, Y invalidated, Z partial. Lessons stored for future analysis."
+           }'
+
+      If no PENDING reflections exist, skip silently — nothing to settle.
+      Each lesson feeds into future multi-perspective-analysis via the
+      memory reflection injection (Phase 0.3).
+    deliver: origin
+
+  broker-reconciliation:
+    schedule: "45 16 * * 1-5"
     timezone: "America/New_York"
     script: reconciliation.py
     no_agent: true
@@ -295,14 +353,40 @@ cronjobs:
     script: morning-data.py
     skills:
       - evaluate-setup
-      - draft-trade-plan
+      - multi-perspective-analysis
       - risk-sizing
+      - draft-trade-plan
     prompt: >
       Review the latest scan results and open positions. For the top
-      1-3 candidates from today's scan, run the evaluate-setup skill
-      for deep analysis, then draft-trade-plan to create proposals.
+      1-3 candidates from today's scan, run this pipeline in order:
 
-      For each actionable candidate, POST a trade proposal:
+      1. evaluate-setup — produce GO/WAIT/NO_GO verdict with levels.
+         Only continue to step 2 for GO verdicts.
+
+      2. multi-perspective-analysis — run the full 6-phase analysis:
+         Phase 0: Resolve context (identity, portfolio, lessons)
+         Phase 1: 4 sequential analyst reports (Technical, Fundamental,
+                  Sentiment, News) each using their assigned MCP tools
+         Phase 2: 2-round bull/bear debate with progressive arguments
+         Phase 3: Research synthesis with Buy/Overweight/Hold/Underweight/Sell
+         Phase 4: 2-round 3-way risk debate (Aggressive/Conservative/Neutral)
+         Phase 5: Final 5-tier conviction rating (STRONG_BUY to SELL)
+         Phase 6: Assemble structured output
+
+         If the Research Manager (Phase 3) recommends Hold, Underweight,
+         or Sell — STOP. Do not draft a trade plan for this candidate.
+
+         If the risk verdict has <2 PROCEED — STOP.
+
+      3. risk-sizing — calculate position size using the conviction and
+         risk parameters from the multi-perspective analysis.
+
+      4. draft-trade-plan — create the proposal including the full
+         multi-perspective analysis output (analystReports, bullCase,
+         bearCase, debateSummary, riskAssessment, convictionRating).
+
+      For each actionable candidate that passes all phases, POST a
+      trade proposal:
 
       curl -s -X POST "$ALTOGUARDA_API_URL/api/proposals" \
         -H "Content-Type: application/json" \
@@ -317,10 +401,17 @@ cronjobs:
           "quantity": "<shares>",
           "rationale": "<why this trade>",
           "conviction": <1-5>,
+          "convictionRating": "<STRONG_BUY|BUY>",
+          "analystReports": <analyst reports JSON from Phase 1>,
+          "bullCase": "<refined bull case from Phase 3>",
+          "bearCase": "<refined bear case from Phase 3>",
+          "debateSummary": "<research synthesis from Phase 3>",
+          "riskAssessment": <risk verdict JSON from Phase 4>,
           "expiresAt": "<ISO timestamp, 4 hours from now>"
         }'
 
-      Only propose trades that pass all risk gates. If the environment
+      Only propose trades that pass all risk gates AND got BUY or
+      STRONG_BUY from multi-perspective-analysis. If the environment
       variable PAPER_AUTO_APPROVE is "true", also approve the proposal
       by calling POST /api/proposals/<id>/approve after creating it.
       Never auto-approve in LIVE mode.

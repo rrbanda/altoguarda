@@ -31,11 +31,16 @@ All of these must be completed and referenced:
 1. `assess-market-regime` — current regime and exposure guidance
 2. `scan-market` — candidate identified and in watchlist
 3. `evaluate-setup` — GO verdict with exact levels
-4. `analyze-catalysts` — catalyst assessment (POSITIVE or NEUTRAL)
-5. `risk-sizing` — position size calculated and constraints passed
+4. `multi-perspective-analysis` — 6-phase analysis producing BUY or STRONG_BUY
+   conviction rating. This provides the enriched data (analystReports, bullCase,
+   bearCase, debateSummary, riskAssessment, convictionRating) that MUST be
+   included in the proposal POST body. If the analysis produced HOLD,
+   UNDERWEIGHT, or SELL — do NOT draft a plan.
+5. `analyze-catalysts` — catalyst assessment (POSITIVE or NEUTRAL)
+6. `risk-sizing` — position size calculated and constraints passed
 
 If ANY prerequisite is missing or produced a blocking result (NO_GO, RISK_OFF,
-BLOCKED), do not draft a plan. Return the reason.
+BLOCKED, HOLD, UNDERWEIGHT, SELL), do not draft a plan. Return the reason.
 
 ## Step 1 — Construct the Entry Order
 
@@ -333,6 +338,10 @@ This makes it visible in the Proposals view and available for human approval.
 **Endpoint:** `POST $ALTOGUARDA_API_URL/api/proposals`
 **Auth:** `x-api-key: $ALTOGUARDA_API_KEY`
 
+The proposal body MUST include the enriched fields from `multi-perspective-analysis`.
+These fields populate the AnalysisPanel UI on the Proposals page, giving the
+human reviewer full context for the approve/reject decision.
+
 ```json
 {
   "symbol": "AAPL",
@@ -344,15 +353,87 @@ This makes it visible in the Proposals view and available for human approval.
   "quantity": 41,
   "rationale": "One-paragraph thesis with supporting evidence",
   "catalyst": "Catalyst if applicable",
-  "bullCase": "Bull case summary from multi-perspective analysis",
-  "bearCase": "Bear case summary",
-  "debateSummary": "Bull vs bear debate conclusion",
-  "riskAssessment": "Key risks identified",
   "confidence": 0.75,
   "timeHorizon": "5-10 trading days",
-  "convictionRating": "BUY | STRONG_BUY"
+  "convictionRating": "STRONG_BUY | BUY",
+  "bullCase": "Refined bull case after 2 rounds of debate (3-4 sentences with specific evidence from Phase 3 bullCaseFinal)",
+  "bearCase": "Refined bear case after 2 rounds of debate (3-4 sentences with specific evidence from Phase 3 bearCaseFinal)",
+  "debateSummary": "Research synthesis from Phase 3 -- which arguments decided it, 3-4 sentences",
+  "riskAssessment": {
+    "aggressive": {
+      "recommendation": "PROCEED",
+      "reasoning": "2-3 sentences from Phase 4",
+      "confidence": "HIGH"
+    },
+    "conservative": {
+      "recommendation": "REDUCE_SIZE",
+      "reasoning": "2-3 sentences from Phase 4",
+      "confidence": "MEDIUM"
+    },
+    "neutral": {
+      "recommendation": "PROCEED",
+      "reasoning": "2-3 sentences from Phase 4",
+      "confidence": "MEDIUM"
+    },
+    "consensus": "Two of three recommend proceeding..."
+  },
+  "analystReports": {
+    "technical": {
+      "summary": "2-3 sentence technical assessment from Phase 1.1",
+      "signals": [{"signal": "...", "direction": "bullish"}],
+      "score": 8
+    },
+    "fundamental": {
+      "summary": "2-3 sentence fundamental assessment from Phase 1.2",
+      "signals": [{"signal": "...", "direction": "bullish"}],
+      "score": 7
+    },
+    "sentiment": {
+      "summary": "2-3 sentence sentiment assessment from Phase 1.3",
+      "signals": [{"signal": "...", "direction": "bearish"}],
+      "score": 6
+    },
+    "news": {
+      "summary": "2-3 sentence news assessment from Phase 1.4",
+      "signals": [{"signal": "...", "direction": "bullish"}],
+      "score": 6
+    }
+  },
+  "instrumentIdentity": {
+    "companyName": "Apple Inc.",
+    "sector": "Technology",
+    "industry": "Consumer Electronics",
+    "exchange": "NASDAQ",
+    "marketCap": 3400000000000
+  },
+  "portfolioContextAtPlan": {
+    "equity": 125000,
+    "cash": 42000,
+    "positions": [{"symbol": "NVDA", "quantity": 120, "avgPrice": 150.00}]
+  },
+  "pastLessonsUsed": [
+    {
+      "symbol": "AAPL",
+      "setupType": "VCP",
+      "rMultiple": 2.67,
+      "thesisOutcome": "CONFIRMED",
+      "lesson": "VCPs with 3+ contractions have high completion rates",
+      "tradeDate": "2026-09-25"
+    }
+  ],
+  "analysisMetadata": {
+    "skillVersion": "0.3.0",
+    "dataSourcesUsed": ["momentum-mcp"],
+    "analysisDate": "2026-10-15",
+    "debateRounds": 2,
+    "riskDebateRounds": 2
+  }
 }
 ```
+
+All enrichment fields come directly from the `multi-perspective-analysis`
+Phase 6 output. Do not invent or summarize them -- copy the structured data
+as produced by that skill.
 
 The web app's risk gate will evaluate the proposal and return ALLOW or BLOCK.
 If ALLOW, the proposal enters the approval queue for human review.
@@ -399,3 +480,8 @@ creating the proposal with status ALLOW, also approve it:
 - **Proposal was POSTed to `/api/proposals` and a 201 response received.**
 - **Alert was POSTed to `/api/alerts` to notify the user.**
 - **In bot mode: proposal was auto-approved (PAPER mode only).**
+- **convictionRating is BUY or STRONG_BUY (from multi-perspective-analysis).**
+- **analystReports contains all 4 analysts with non-empty summaries and signals.**
+- **bullCase and bearCase are refined (from Phase 3, not Phase 2 raw debate).**
+- **riskAssessment contains all 3 perspectives with recommendations.**
+- **analysisMetadata.debateRounds = 2 and riskDebateRounds = 2.**

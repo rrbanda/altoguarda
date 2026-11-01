@@ -1,426 +1,532 @@
 ---
 name: multi-perspective-analysis
 description: >
-  Run a structured multi-perspective analysis on a trade candidate before
-  committing to a proposal. Inspired by the TradingAgents research pipeline:
-  parallel analyst reports → bull/bear debate → 3-way risk assessment →
-  structured proposal with confidence rating. This skill produces enriched
-  proposal data that populates the AnalysisPanel UI on the Proposals page.
-  It does NOT submit orders or approve trades.
-version: 0.2.0
+  Multi-phase sequential analysis pipeline modeled on TradingAgents' 12-persona
+  LangGraph DAG, adapted for Hermes single-agent runtime. Executes 6 phases:
+  context resolution, 4 analyst personas (each with dedicated MCP tools),
+  multi-round bull/bear debate, research synthesis, 3-way risk debate, and
+  final 5-tier conviction decision. Produces structured output for the
+  proposal enrichment fields (analystReports, bullCase, bearCase, debateSummary,
+  riskAssessment, convictionRating). Does NOT submit orders or approve trades.
+version: 0.3.0
 license: Apache-2.0
 metadata:
   hermes:
-    tags: [Trading, Analysis, Debate, Risk, Multi-Perspective, Swing-Trading]
+    tags: [Trading, Analysis, Debate, Risk, Multi-Perspective, Swing-Trading, TradingAgents]
     related_skills: [evaluate-setup, draft-trade-plan, risk-sizing, analyze-catalysts, assess-market-regime]
 ---
 
 # Multi-Perspective Trade Analysis
 
-Before drafting a trade plan, run this analysis to examine the candidate from
-multiple angles. The output enriches proposals with structured bull/bear cases,
-analyst reports, and a 3-way risk assessment — giving the human reviewer far
-more context for the approve/reject decision.
+Execute a structured multi-phase analysis pipeline before drafting a trade
+plan. This skill runs you through 6 sequential phases, each adopting a
+distinct persona with specific tools and producing structured output.
 
-**This skill implements patterns from the TradingAgents framework (bull/bear
-debate + aggressive/conservative/neutral risk debate).**
+**Architecture**: TradingAgents uses 12 separate LLM calls in a LangGraph
+DAG. Hermes executes the same pipeline sequentially within one skill run,
+adopting each persona in turn. Each phase MUST complete with structured
+output before the next phase begins.
 
 ## Prerequisites
 
 1. A candidate symbol identified by `scan-market` or `watchlist-alerts`
-2. `assess-market-regime` — current market regime (required context)
-3. `evaluate-setup` — GO or WAIT verdict with levels
+2. `assess-market-regime` -- current market regime (required context)
+3. `evaluate-setup` -- GO verdict with exact entry, stop, and target levels
 
 Only run this skill if evaluate-setup returned GO. For WAIT, keep monitoring.
 For NO_GO, skip entirely.
 
-## Step 0 — Resolve Context (before analysis begins)
+---
+
+## Phase 0 -- Resolve Context
+
+Before any analyst work, gather three context blocks that will be injected
+into every subsequent phase. Complete ALL three before proceeding.
 
 ### 0.1 Instrument Identity Resolution
 
-Before any analyst work, deterministically resolve the instrument's identity.
-This prevents hallucination of company name, sector, or industry.
+Prevents hallucination of company name, sector, or industry across phases.
 
 **Call**: `get_stock_fundamentals` (momentum-mcp)
 
-Extract and lock:
-- **companyName**: Official company name
-- **sector**: GICS sector
-- **industry**: Specific industry
-- **exchange**: Primary listing exchange
-- **marketCap**: Current market capitalization
+Extract and lock these fields for injection into every phase prompt:
+- `companyName`: Official company name
+- `sector`: GICS sector
+- `industry`: Specific industry
+- `exchange`: Primary listing exchange
+- `marketCap`: Current market capitalization
 
-Inject this into EVERY subsequent step: "You are analyzing {companyName}
-({symbol}), a {industry} company in the {sector} sector, listed on {exchange}
-with market cap ${marketCap}B."
+Compose the **identity anchor** string (use this exact phrasing in every
+phase): "You are analyzing {companyName} ({symbol}), a {industry} company
+in the {sector} sector, listed on {exchange} with market cap ${marketCap}B.
+Refer to this instrument by its exact ticker in every statement."
 
-### 0.2 Portfolio Context Injection
+### 0.2 Portfolio Context
 
-Fetch current holdings from `GET /api/account` and `GET /api/positions`.
-
-Format for injection into risk assessment and trader steps:
+Fetch current holdings:
 
 ```
-Current Portfolio:
-- Equity: $125,000
-- Cash Available: $42,000
-- Open Positions (3): NVDA 120 shares at $150, AAPL 80 shares at $180, MSFT 50 shares at $410
-- Sector Exposure: Technology 68%, Healthcare 12%, Cash 20%
+curl -s "$ALTOGUARDA_API_URL/api/portfolio/account" \
+  -H "x-api-key: $ALTOGUARDA_API_KEY"
+curl -s "$ALTOGUARDA_API_URL/api/portfolio/positions" \
+  -H "x-api-key: $ALTOGUARDA_API_KEY"
 ```
 
-If the candidate ticker is already held, prominently note: "NOTE: You already
-hold {qty} shares of {symbol} at {avgPrice}. Consider existing exposure."
+Format as:
+```
+Current Portfolio: Equity $X, Cash $Y, N open positions.
+Sector exposure: Technology 68%, Healthcare 12%, Cash 20%.
+NOTE: Already hold {qty} shares of {symbol} at {avgPrice}. (if applicable)
+```
 
-### 0.3 Past Lessons Injection
+### 0.3 Past Lessons (Memory Reflection Injection)
 
-Query `GET /api/reflections/context?symbol={SYMBOL}` to retrieve:
-- Up to 5 same-ticker lessons (most recent settled reflections)
-- Up to 3 cross-ticker lessons (recent lessons from other tickers)
+Fetch settled reflections for the learning loop -- this is the TradingAgents
+`_memory_step` pattern.
 
-Format for injection into the debate and portfolio manager steps:
+```
+curl -s "$ALTOGUARDA_API_URL/api/reflections/context?symbol={SYMBOL}" \
+  -H "x-api-key: $ALTOGUARDA_API_KEY"
+```
 
+Format as:
 ```
 Past lessons relevant to this analysis:
 ## Same-ticker lessons:
 - [AAPL, VCP, +2.67R, CONFIRMED]: "VCPs with 3+ contractions and volume
   taper below 40% of average have high breakout completion rates."
-
-## Recent cross-ticker lessons:
-- [MSFT, Pullback, -1.0R, INVALIDATED]: "Tighten stops when regime trend
-  is deteriorating."
-- [GOOGL, Breakout, +1.5R, PARTIAL]: "Breakouts from flat bases have higher
-  follow-through when accompanied by sector rotation inflows."
+## Cross-ticker lessons:
+- [MSFT, Pullback, -1.0R, INVALIDATED]: "Tighten stops when regime
+  deteriorating."
 ```
 
-These lessons INFORM but do not OVERRIDE the analysis. They add context the
-human reviewer can weigh.
+If no lessons exist yet, note: "No prior lessons available -- this is early
+in the learning loop."
 
-## Step 1 — Parallel Analyst Reports
+Lessons INFORM but do not OVERRIDE the analysis.
 
-Run FOUR analysis perspectives simultaneously using momentum-mcp tools.
-Each produces a structured report.
+---
 
-### 1.1 Technical Analyst
+## Phase 1 -- Four Analyst Reports (Sequential Personas)
 
-**Tools**: `get_historical_data`, `analyze_technicals`, `detect_patterns`
+Run each analyst persona in sequence. For each persona:
+1. State the persona identity and mandate
+2. Call ONLY the tools assigned to that persona
+3. Write the structured report
+4. Transition cleanly to the next persona
 
-Produce:
-- **Summary**: 2-3 sentence technical assessment
-- **Signals**: List of bullish/bearish technical signals (e.g., "Golden cross on daily", "RSI divergence forming")
-- **Score**: Technical score 1-10
+### 1.1 Technical Analyst Persona
 
-Focus on: trend structure, moving average alignment, RSI/MACD positioning,
-volume patterns, chart patterns, support/resistance levels.
+> "You are now the **Technical Analyst**. Your mandate: evaluate price
+> action, trend structure, and technical indicators. Focus on what the
+> CHART says, not fundamentals or news."
 
-### 1.2 Fundamental Analyst
+**Tools to call** (momentum-mcp):
+- `get_historical_data` -- 120 daily bars for the symbol
+- `analyze_technicals` -- daily timeframe
+- `detect_patterns` -- chart pattern detection
+- `get_stock_latest_quote` -- current price verification
+- `generate_chart` -- visual chart with EMA overlays
 
-**Tools**: `get_stock_fundamentals` (momentum-mcp), plus web search if needed
-
-Produce:
-- **Summary**: 2-3 sentence fundamental assessment
-- **Signals**: Key fundamental factors (e.g., "P/E below sector average", "Revenue growth accelerating")
-- **Score**: Fundamental score 1-10
-
-Focus on: earnings growth, revenue trends, margins, valuation vs peers,
-institutional ownership changes, insider activity.
-
-### 1.3 Sentiment Analyst
-
-**Tools**: `fetch_ticker_news` (momentum-mcp), `detect_macro_regime`
-
-Produce:
-- **Summary**: 2-3 sentence sentiment assessment
-- **Signals**: Sentiment indicators (e.g., "Analyst upgrades outnumber downgrades 3:1", "Social media sentiment positive")
-- **Score**: Sentiment score 1-10
-
-Focus on: analyst ratings changes, news flow, social sentiment, short interest,
-options flow if available.
-
-### 1.4 News Analyst
-
-**Tools**: `fetch_ticker_news` (momentum-mcp)
-
-Produce:
-- **Summary**: 2-3 sentence news assessment
-- **Signals**: Key news items (e.g., "New product launch announced", "CEO bought $2M in stock")
-- **Score**: News score 1-10
-
-Focus on: recent material news, upcoming catalysts, sector themes, macro impacts.
-
-### Output format for each analyst
+**Call all five tools**, then write:
 
 ```json
 {
-  "summary": "String: 2-3 sentence assessment",
-  "signals": ["Signal 1", "Signal 2", "Signal 3"],
-  "score": "String: '7/10' format"
+  "analyst": "Technical",
+  "summary": "2-3 sentence technical assessment with specific price levels",
+  "signals": [
+    {"signal": "Golden cross: 50 SMA crossed above 200 SMA on Oct 3", "direction": "bullish"},
+    {"signal": "RSI at 62 -- trending up but not overbought", "direction": "bullish"},
+    {"signal": "Volume declining 45% from base start -- dry-up pattern", "direction": "bullish"},
+    {"signal": "Price extended 8% above 21 EMA", "direction": "bearish"}
+  ],
+  "score": 8
 }
 ```
 
-## Step 2 — Bull/Bear Debate
+### 1.2 Fundamental Analyst Persona
 
-After collecting analyst reports, construct two opposing arguments.
+> "You are now the **Fundamental Analyst**. Your previous persona (Technical
+> Analyst) is complete. Your mandate: evaluate financial health, valuation,
+> and business quality. Focus on the NUMBERS, not chart patterns."
 
-### 2.1 Bull Case
+**Tools to call** (momentum-mcp):
+- `get_stock_fundamentals` -- full fundamental data
+- `scan_earnings_radar` -- upcoming earnings
+- `get_earnings_calendar` -- earnings date
 
-Write a compelling argument FOR entering this trade. Use evidence from ALL
-analyst reports. Structure:
+**Call all three tools**, then write:
 
-1. **Setup quality**: Why the pattern is strong
-2. **Fundamental backing**: Why the company deserves a higher price
-3. **Timing**: Why NOW is the right entry point
-4. **Catalysts**: What will drive the move
-5. **Risk/reward**: Why the payoff justifies the risk
+```json
+{
+  "analyst": "Fundamental",
+  "summary": "2-3 sentence fundamental assessment with specific metrics",
+  "signals": [
+    {"signal": "P/E 22x vs sector average 28x -- 21% discount", "direction": "bullish"},
+    {"signal": "Revenue growth 15% YoY accelerating from 11%", "direction": "bullish"},
+    {"signal": "Debt-to-equity 0.8 -- comfortable leverage", "direction": "neutral"},
+    {"signal": "Insider sales $12M in past 90 days", "direction": "bearish"}
+  ],
+  "score": 7
+}
+```
 
-Write as a 3-4 sentence paragraph. Be specific — cite price levels, percentages,
-and dates. Not "the chart looks good" but "the VCP shows three contractions
-(25% → 12% → 5%) with volume declining 60% from the base start, and the
-pivot at $152.30 is within 2% of current price."
+### 1.3 Sentiment Analyst Persona
 
-### 2.2 Bear Case
+> "You are now the **Sentiment Analyst**. Your mandate: gauge market mood
+> and positioning around this instrument. Focus on what PARTICIPANTS think."
 
-Write a compelling argument AGAINST entering this trade. Use evidence from
-ALL analyst reports. Structure:
+**Tools to call** (momentum-mcp):
+- `fetch_ticker_news` -- recent news for the symbol
+- `detect_macro_regime` -- market environment context
 
-1. **Setup risks**: What could fail about the pattern
-2. **Fundamental concerns**: What the market might be pricing in already
-3. **Timing risks**: Why this might be the wrong moment
-4. **Counter-catalysts**: What could go wrong
-5. **Downside scenario**: What happens if the thesis is wrong
+**Call both tools**, then write:
 
-Write as a 3-4 sentence paragraph. Be equally specific. Not "it could go down"
-but "the weekly RSI at 72 suggests overbought conditions, sector rotation out
-of tech began last week with XLK down 2.3%, and the next earnings report in
-12 days creates a binary risk the trade plan doesn't price."
+```json
+{
+  "analyst": "Sentiment",
+  "summary": "2-3 sentence sentiment assessment",
+  "signals": [
+    {"signal": "3 analyst upgrades in past 30 days vs 0 downgrades", "direction": "bullish"},
+    {"signal": "Short interest declined from 8% to 5%", "direction": "bullish"},
+    {"signal": "Sector sentiment cautious due to rate uncertainty", "direction": "bearish"}
+  ],
+  "score": 6
+}
+```
 
-### 2.3 Debate Summary (Research Synthesis)
+### 1.4 News Analyst Persona
 
-As a neutral "research manager", synthesize the bull and bear cases:
+> "You are now the **News Analyst**. Your mandate: assess material news,
+> upcoming catalysts, and macro context. Focus on EVENTS and their impact."
 
-1. Which side has stronger evidence?
-2. Are the bear case risks manageable or deal-breaking?
-3. What would change your assessment?
-4. What is the base case outcome?
+**Tools to call** (momentum-mcp):
+- `fetch_ticker_news` -- broader news search (company + sector + macro)
+- `get_market_summary` -- overall market context
 
-Write as a 2-3 sentence synthesis. This is the executive summary that the
-human approver reads first.
+**Call both tools**, then write:
 
-## Step 3 — 3-Way Risk Assessment
+```json
+{
+  "analyst": "News",
+  "summary": "2-3 sentence news assessment with specific events",
+  "signals": [
+    {"signal": "New product launch announced for Q1 -- potential revenue catalyst", "direction": "bullish"},
+    {"signal": "CEO purchased $2M in stock on open market", "direction": "bullish"},
+    {"signal": "Earnings in 12 days -- binary event risk", "direction": "bearish"},
+    {"signal": "Competitor announced pricing pressure in segment", "direction": "bearish"}
+  ],
+  "score": 6
+}
+```
 
-Three risk perspectives evaluate the proposal independently.
+---
 
-### 3.1 Aggressive Perspective
+## Phase 2 -- Bull/Bear Debate (2 Rounds)
 
-- **Mandate**: Champion high-reward opportunities
-- **Bias**: Finds reasons to proceed; counters conservative concerns
-- **Assessment**: Would this trade produce outsized returns if the bull case plays out?
-- **Output format**:
-  ```json
-  {
-    "perspective": "Aggressive",
-    "recommendation": "PROCEED" | "PASS" | "REDUCE_SIZE",
-    "reasoning": "2-3 sentences explaining the aggressive view",
-    "confidence": "HIGH" | "MEDIUM" | "LOW"
+The key TradingAgents innovation: multi-round structured debate where each
+side directly counters the other's arguments with specific evidence.
+
+### Round 1
+
+**Bull Researcher (Round 1)**:
+
+> "You are now the **Bull Researcher**. Your mandate: build the strongest
+> possible case FOR entering this trade. Use evidence from ALL four analyst
+> reports above. Cite specific numbers, prices, and dates. Do not say 'the
+> chart looks good' -- say 'the VCP shows three contractions (25% to 12%
+> to 5%) with volume declining 60%, and the pivot at $152.30 is 2% away.'"
+
+Write a 4-6 sentence argument covering:
+1. Setup quality and pattern evidence
+2. Fundamental backing for higher price
+3. Why NOW is the right entry (timing + catalysts)
+4. Risk/reward justification
+
+Store this as `bull_round_1`.
+
+**Bear Researcher (Round 1)**:
+
+> "You are now the **Bear Researcher**. Your mandate: build the strongest
+> possible case AGAINST this trade. You have read the Bull's Round 1
+> argument above. Counter each of the Bull's specific points with equally
+> specific counter-evidence. Do not merely list risks -- directly REFUTE
+> the Bull's claims."
+
+Read `bull_round_1`, then write a 4-6 sentence counter-argument covering:
+1. Why the pattern could fail (specific technical weaknesses)
+2. What the market may already be pricing in
+3. Why the timing is wrong (macro, sector, calendar risks)
+4. Downside scenario with specific levels
+
+Store this as `bear_round_1`.
+
+### Round 2
+
+**Bull Researcher (Round 2)**:
+
+> "You are the Bull Researcher in Round 2. The Bear raised these points:
+> [bear_round_1]. Address each counter-argument with NEW evidence or
+> reasoning. Do not repeat Round 1 arguments -- advance the debate."
+
+Read `bear_round_1`, then write a 3-4 sentence rebuttal. Store as
+`bull_round_2`.
+
+**Bear Researcher (Round 2)**:
+
+> "You are the Bear Researcher in Round 2. The Bull rebutted:
+> [bull_round_2]. Find the weakness in the rebuttal. What is the Bull
+> ignoring or downplaying? What is the strongest remaining risk?"
+
+Read `bull_round_2`, then write a 3-4 sentence final counter. Store as
+`bear_round_2`.
+
+### Debate Record
+
+Assemble the complete debate transcript for the synthesis step:
+
+```
+== BULL/BEAR DEBATE ==
+Bull (Round 1): {bull_round_1}
+Bear (Round 1): {bear_round_1}
+Bull (Round 2): {bull_round_2}
+Bear (Round 2): {bear_round_2}
+```
+
+---
+
+## Phase 3 -- Research Synthesis
+
+> "You are now the **Research Manager**. You have read the four analyst
+> reports and the complete 2-round bull/bear debate above. Your job is to
+> decide which side has the stronger case and produce a clear investment
+> recommendation. Conflicting arguments alone are NOT a reason to Hold --
+> commit to the side with stronger evidence, sized by how decisively it
+> wins. Choose Hold ONLY when evidence is genuinely balanced after
+> weighing, or too thin to support a call."
+
+Produce:
+
+```json
+{
+  "recommendation": "Buy | Overweight | Hold | Underweight | Sell",
+  "rationale": "Which arguments decided it -- 3-4 sentences citing specific
+    evidence from the debate that tipped the balance",
+  "strategicActions": "Concrete steps: entry method, sizing guidance,
+    stop placement, time horizon, conditions that would change the call",
+  "bullCaseFinal": "The refined bull case after 2 rounds of debate (3-4 sentences)",
+  "bearCaseFinal": "The refined bear case after 2 rounds of debate (3-4 sentences)"
+}
+```
+
+If recommendation is Hold, Underweight, or Sell: **STOP HERE**. Do not
+proceed to risk debate or trade plan. Report the result and explain why.
+
+If recommendation is Buy or Overweight: proceed to Phase 4.
+
+---
+
+## Phase 4 -- 3-Way Risk Debate (2 Rounds)
+
+Three risk personas evaluate the Research Manager's recommendation. Each
+round has all three speak in sequence, then repeat.
+
+### Round 1
+
+**Aggressive Risk Analyst (Round 1)**:
+
+> "You are the **Aggressive Risk Analyst**. Your mandate: champion
+> high-reward opportunities. The Research Manager recommends
+> [{recommendation}]. Build the case for proceeding with FULL or LARGER
+> position size. Counter conservative concerns before they arise."
+
+Write 3-4 sentences emphasizing upside potential, competitive advantages,
+and why caution would mean missing the opportunity.
+
+**Conservative Risk Analyst (Round 1)**:
+
+> "You are the **Conservative Risk Analyst**. Your mandate: protect
+> capital above all. You have read the Aggressive analyst's argument.
+> Counter it directly. What specific risks is the Aggressive downplaying?
+> What is the realistic worst case?"
+
+Write 3-4 sentences emphasizing capital preservation, stop adequacy,
+position concentration, portfolio heat, and earnings/macro risks.
+
+**Neutral Risk Analyst (Round 1)**:
+
+> "You are the **Neutral Risk Analyst**. Your mandate: weigh risk and
+> reward objectively without emotional bias. You have read both the
+> Aggressive and Conservative arguments. Who has the stronger case?
+> Where are they each right and wrong?"
+
+Write 3-4 sentences providing a balanced assessment of expected value.
+
+### Round 2
+
+Repeat the same sequence: Aggressive counters Conservative's concerns,
+Conservative responds to Aggressive's dismissals, Neutral synthesizes.
+
+### Risk Verdict
+
+After 2 rounds, each risk analyst produces a final recommendation:
+
+```json
+{
+  "aggressive": {
+    "recommendation": "PROCEED | PASS | REDUCE_SIZE",
+    "reasoning": "2-3 sentences",
+    "confidence": "HIGH | MEDIUM | LOW"
+  },
+  "conservative": {
+    "recommendation": "PROCEED | PASS | REDUCE_SIZE",
+    "reasoning": "2-3 sentences",
+    "confidence": "HIGH | MEDIUM | LOW"
+  },
+  "neutral": {
+    "recommendation": "PROCEED | PASS | REDUCE_SIZE",
+    "reasoning": "2-3 sentences",
+    "confidence": "HIGH | MEDIUM | LOW"
   }
-  ```
+}
+```
 
-### 3.2 Conservative Perspective
+### Consensus Logic
 
-- **Mandate**: Protect capital above all
-- **Bias**: Finds reasons for caution; prioritizes preservation
-- **Assessment**: What's the realistic downside? Is the stop adequate?
-- **Output format**:
-  ```json
-  {
-    "perspective": "Conservative",
-    "recommendation": "PROCEED" | "PASS" | "REDUCE_SIZE",
-    "reasoning": "2-3 sentences explaining the conservative view",
-    "confidence": "HIGH" | "MEDIUM" | "LOW"
-  }
-  ```
+- 3 PROCEED: Strong consensus, confidence HIGH
+- 2 PROCEED + 1 REDUCE_SIZE: Proceed with reduced size, confidence MEDIUM
+- 2 PROCEED + 1 PASS: Marginal proceed, confidence MEDIUM
+- 1 PROCEED or fewer: STOP. Do not draft a trade plan.
+- 2+ PASS: STOP. Do not draft a trade plan.
 
-### 3.3 Neutral Perspective
+Write a 1-sentence consensus.
 
-- **Mandate**: Balance risk and reward objectively
-- **Bias**: Weighs both sides without emotional attachment
-- **Assessment**: On balance, does the expected value justify the capital allocation?
-- **Output format**:
-  ```json
-  {
-    "perspective": "Neutral",
-    "recommendation": "PROCEED" | "PASS" | "REDUCE_SIZE",
-    "reasoning": "2-3 sentences explaining the balanced view",
-    "confidence": "HIGH" | "MEDIUM" | "LOW"
-  }
-  ```
+---
 
-### 3.4 Consensus
+## Phase 5 -- Final Decision (5-Tier Conviction Rating)
 
-Count recommendations:
-- **3 PROCEED**: Strong consensus to trade → `confidence: "HIGH"`
-- **2 PROCEED, 1 REDUCE_SIZE**: Proceed with reduced size → `confidence: "MEDIUM"`
-- **2 PROCEED, 1 PASS**: Marginal — proceed with strict risk limits → `confidence: "MEDIUM"`
-- **1 PROCEED or fewer**: Skip this trade → `confidence: "LOW"`, do NOT draft a plan
-- **Any 2+ PASS**: Do NOT draft a plan
+> "You are now the **Portfolio Manager**. You have the full analysis:
+> 4 analyst reports, 2-round bull/bear debate, research synthesis,
+> 2-round risk debate, risk verdict, and past lessons. Produce the
+> final conviction rating."
 
-Write a 1-sentence consensus: "Two of three risk perspectives recommend
-proceeding; the conservative view suggests reducing position size by 25%
-due to elevated sector concentration."
-
-## Step 4 — Confidence Rating
-
-Based on the full analysis, assign an overall confidence:
-
-| Level | Criteria |
-|-------|----------|
-| HIGH | Technical + fundamental aligned, bull case dominates, 3/3 PROCEED |
-| MEDIUM | Mixed signals but positive expected value, 2/3 PROCEED |
-| LOW | Bear case has merit, ≤1/3 PROCEED, skip or reduce aggressively |
-
-## Step 4.5 — 5-Tier Conviction Rating
-
-In addition to the confidence level, assign a conviction rating using the
-TradingAgents 5-tier scale. This rating captures your overall investment
-view — separate from the binary risk gate (ALLOW/BLOCK) which is deterministic.
+**Rating scale** (use exactly one):
 
 | Rating | Criteria |
 |--------|----------|
-| **STRONG_BUY** | Overwhelming evidence. All analysts positive, bull case dominant, 3/3 PROCEED, strong catalysts within horizon. Highest conviction. |
-| **BUY** | Positive evidence. Bull case stronger than bear, 2-3/3 PROCEED, favorable risk/reward. Standard conviction. |
-| **HOLD** | Mixed evidence. Neither side clearly dominates. Only assign HOLD if genuinely balanced — "conflict alone is not Hold; commit to the stronger side." |
-| **UNDERWEIGHT** | Bear case has meaningful points. 1/3 PROCEED or marginal evidence. Would only trade with reduced size. |
-| **SELL** | Bear case dominant. Fundamental or technical deterioration. Actively avoid or exit existing position. |
+| STRONG_BUY | All analysts positive, bull case dominant after 2 rounds, 3/3 PROCEED, strong catalysts within horizon |
+| BUY | Bull case stronger than bear, 2-3/3 PROCEED, favorable risk/reward |
+| HOLD | Genuinely balanced after weighing -- conflict alone is NOT Hold |
+| UNDERWEIGHT | Bear case has meaningful points, 1/3 PROCEED, reduced size only |
+| SELL | Bear case dominant, avoid entry or exit existing position |
 
-**Important**: Do NOT default to HOLD. If the analysis is genuinely split,
-reread the bull and bear cases and decide which evidence is more compelling.
-The 5-tier scale exists to force nuance beyond binary yes/no.
+---
 
-## Step 5 — Assemble Enriched Proposal Data
+## Phase 6 -- Assemble Output and Persist
 
-Package all analysis into the structured format that the web API accepts:
+Package all analysis into the structured format for the proposal API:
 
 ```json
 {
-  "bullCase": "3-4 sentence bull argument with specific evidence",
-  "bearCase": "3-4 sentence bear argument with specific evidence",
-  "debateSummary": "2-3 sentence research synthesis",
-  "riskAssessment": {
-    "aggressive": {
-      "perspective": "Aggressive",
-      "recommendation": "PROCEED",
-      "reasoning": "...",
-      "confidence": "HIGH"
-    },
-    "conservative": {
-      "perspective": "Conservative",
-      "recommendation": "REDUCE_SIZE",
-      "reasoning": "...",
-      "confidence": "MEDIUM"
-    },
-    "neutral": {
-      "perspective": "Neutral",
-      "recommendation": "PROCEED",
-      "reasoning": "...",
-      "confidence": "MEDIUM"
-    },
-    "consensus": "Two of three recommend proceeding..."
-  },
+  "bullCase": "{bullCaseFinal from Phase 3}",
+  "bearCase": "{bearCaseFinal from Phase 3}",
+  "debateSummary": "{rationale from Phase 3}",
+  "riskAssessment": "{full risk verdict JSON from Phase 4}",
   "analystReports": {
-    "technical": {
-      "summary": "...",
-      "signals": ["...", "..."],
-      "score": "8/10"
-    },
-    "fundamental": {
-      "summary": "...",
-      "signals": ["...", "..."],
-      "score": "7/10"
-    },
-    "sentiment": {
-      "summary": "...",
-      "signals": ["...", "..."],
-      "score": "6/10"
-    },
-    "news": {
-      "summary": "...",
-      "signals": ["...", "..."],
-      "score": "7/10"
-    }
+    "technical": {"summary": "...", "signals": [...], "score": N},
+    "fundamental": {"summary": "...", "signals": [...], "score": N},
+    "sentiment": {"summary": "...", "signals": [...], "score": N},
+    "news": {"summary": "...", "signals": [...], "score": N}
   },
-  "confidence": "HIGH",
-  "timeHorizon": "5-10 days",
-  "convictionRating": "BUY",
+  "confidence": "HIGH | MEDIUM | LOW",
+  "convictionRating": "STRONG_BUY | BUY | HOLD | UNDERWEIGHT | SELL",
+  "timeHorizon": "N-M trading days",
   "instrumentIdentity": {
-    "companyName": "Apple Inc.",
-    "sector": "Technology",
-    "industry": "Consumer Electronics",
-    "exchange": "NASDAQ",
-    "marketCap": 3400000000000
+    "companyName": "...", "sector": "...", "industry": "...",
+    "exchange": "...", "marketCap": N
   },
-  "portfolioContextAtPlan": {
-    "equity": 125000,
-    "cash": 42000,
-    "positions": [
-      {"symbol": "NVDA", "quantity": 120, "avgPrice": 150.00}
-    ]
-  },
-  "pastLessonsUsed": [
-    {
-      "symbol": "AAPL",
-      "setupType": "VCP",
-      "rMultiple": 2.67,
-      "thesisOutcome": "CONFIRMED",
-      "lesson": "VCPs with 3+ contractions have high completion rates",
-      "tradeDate": "2026-09-25"
-    }
-  ],
+  "portfolioContextAtPlan": {"equity": N, "cash": N, "positions": [...]},
+  "pastLessonsUsed": [{...}],
   "analysisMetadata": {
-    "skillVersion": "0.2.0",
-    "dataSourcesUsed": ["momentum-mcp", "news"],
-    "analysisDate": "2026-10-15"
+    "skillVersion": "0.3.0",
+    "dataSourcesUsed": ["momentum-mcp"],
+    "analysisDate": "YYYY-MM-DD",
+    "debateRounds": 2,
+    "riskDebateRounds": 2
   }
 }
 ```
 
-Pass this data alongside the standard proposal fields (symbol, side, entry,
-stop, target, quantity, rationale, catalyst) when calling `POST /api/proposals`.
+This data is passed to `draft-trade-plan` which includes it in the
+`POST /api/proposals` request body.
+
+## Persistence / Writeback
+
+If the conviction is STRONG_BUY or BUY, create an alert:
+
+**Endpoint:** `POST $ALTOGUARDA_API_URL/api/alerts`
+**Auth:** `x-api-key: $ALTOGUARDA_API_KEY`
+
+```json
+{
+  "severity": "INFO",
+  "category": "TRADE",
+  "title": "Analysis Complete: SYMBOL (CONVICTION_RATING)",
+  "message": "Multi-perspective analysis for SYMBOL: conviction RATING. Bull/bear debate (2 rounds) and 3-way risk assessment complete. Consensus: X/3 PROCEED.",
+  "symbol": "TICKER",
+  "actionLabel": "View Analysis",
+  "actionHref": "/proposals"
+}
+```
+
+---
 
 ## Pipeline Integration
 
-The full analysis pipeline for a trade candidate is:
-
 ```
 scan-market
-  → evaluate-setup (GO/WAIT/NO_GO)
-  → multi-perspective-analysis (this skill)
-    → Parallel: technical + fundamental + sentiment + news analysts
-    → Bull/Bear debate
-    → 3-Way risk assessment
-    → Confidence rating
-  → risk-sizing (position size)
-  → draft-trade-plan (complete proposal)
-  → POST /api/proposals (submit for human approval)
+  -> evaluate-setup (GO/WAIT/NO_GO)
+  -> multi-perspective-analysis (this skill)
+       Phase 0: Context (identity + portfolio + lessons)
+       Phase 1: 4 Analyst Reports (sequential, tool-backed)
+       Phase 2: Bull/Bear Debate (2 rounds)
+       Phase 3: Research Synthesis (recommendation + refined cases)
+       Phase 4: 3-Way Risk Debate (2 rounds + verdict)
+       Phase 5: Final Decision (5-tier conviction)
+       Phase 6: Assemble Output
+  -> risk-sizing (position size calculation)
+  -> draft-trade-plan (complete proposal with all enrichment)
+  -> POST /api/proposals
 ```
 
 ## What This Skill Does NOT Do
 
-- Does NOT submit orders
-- Does NOT approve trades
+- Does NOT submit orders or approve trades
 - Does NOT access broker credentials
 - Does NOT bypass evaluate-setup verdicts
 - Does NOT reduce risk gate requirements
-
-The analysis enriches the proposal with context. The risk gate still runs
-independently on the server when the proposal is created.
+- Does NOT make the final order submission decision
 
 ## Pitfalls
 
-- **Analysis paralysis**: The debate should inform decisions, not prevent them.
-  If the bull case clearly dominates and 3/3 risk perspectives say PROCEED,
-  draft the plan. Don't search for more bear arguments to fill space.
-- **Balanced ≠ neutral**: A balanced analysis can still conclude "strong buy."
-  The point is that both sides were examined, not that every analysis is 50/50.
-- **Stale data**: All analyst data has a timestamp. If any data source is >4
-  hours old during market hours, refresh before concluding.
-- **Overconfidence in consensus**: 3/3 PROCEED doesn't mean the trade will work.
-  It means the available evidence supports it. Always respect stop levels.
+- **Persona bleed**: When transitioning personas, do not carry forward the
+  previous persona's bias. The Bear should not agree with the Bull.
+- **Analysis paralysis**: If 3/3 PROCEED and STRONG_BUY, draft the plan.
+  Do not search for more bear arguments to fill space.
+- **Shallow debate**: Each round must introduce NEW evidence or reasoning.
+  "I agree with my previous points" is not a valid debate round.
+- **Stale data**: All data has timestamps. If any source is >4 hours old
+  during market hours, refresh before concluding.
+- **Hindsight in lessons**: Past lessons inform but do not override. A lesson
+  that says "VCPs work" does not mean this specific VCP will work.
+
+## Verification
+
+- All 4 analyst reports have specific tool-backed evidence (not invented data)
+- Bull/Bear debate ran for exactly 2 rounds with progressive arguments
+- Research synthesis produced one of: Buy/Overweight/Hold/Underweight/Sell
+- Risk debate ran for 2 rounds with 3 distinct personas
+- Risk verdict has 3 separate recommendations with reasoning
+- Conviction rating is one of the 5 tiers (not ambiguous)
+- All structured JSON output fields are populated
+- Alert was POSTed to `/api/alerts` for BUY/STRONG_BUY outcomes

@@ -173,53 +173,92 @@ Good lessons:
 - "Pullback entries within 3 days of FOMC meetings have 40% higher stop-out rate. Add FOMC dates to entry exclusion list."
 - "When sector ETF is down >3% in the week before entry, reduce position size by 25% regardless of individual stock strength."
 
-## Step 7 — Submit to Reflections API
+## Step 7 — Persistence / Writeback
 
-POST to `/api/reflections`:
+The settlement pipeline handles two distinct flows. Use the correct one
+depending on whether this reflection was triggered by the `settle-reflections`
+cron (automated) or run manually.
+
+### 7a. Automated flow (settle-reflections cron)
+
+When the `settle-reflections` cron runs, it has already created PENDING
+reflections with pre-computed metrics via `POST /api/settlement` (empty body).
+Your job is to read the pending reflection and settle it:
+
+**Endpoint:** `POST $ALTOGUARDA_API_URL/api/settlement`
+**Auth:** `x-api-key: $ALTOGUARDA_API_KEY`
 
 ```json
 {
-  "symbol": "AAPL",
-  "tradeDate": "2026-09-25",
-  "positionId": 42,
-  "proposalId": "uuid-of-original-proposal",
-  "setupType": "VCP",
-  "entryPrice": 180.00,
-  "exitPrice": 196.00,
-  "holdingDays": 8,
-  "rawReturn": 0.0889,
-  "alphaReturn": 0.0679,
-  "rMultiple": 2.67,
-  "reflection": "AAPL's VCP breakout at $152.30 hit the $166 target in 7 days...",
-  "originalThesis": "VCP with three contractions showing progressive volume decline...",
+  "reflectionId": "<id from the PENDING reflection>",
+  "reflection": "AAPL's VCP breakout at $152.30 hit the $166 target in 7 days (+9.0%, +2.67R). The 60% volume decline in the final contraction correctly predicted strong demand at the pivot. The 3-contraction pattern with progressive taper matched our highest-conviction setup criteria.",
   "thesisOutcome": "CONFIRMED",
   "lesson": "VCPs with 3+ contractions and volume taper below 40% of average have high breakout completion rates."
 }
 ```
 
-## Step 8 — Feed Lessons Forward
+The settlement service transitions the reflection from PENDING → SETTLED and
+stores the lesson in the reflection memory for future injection.
 
-When running `multi-perspective-analysis` for a new candidate:
+### 7b. Manual flow (standalone reflection)
 
-1. Query `GET /api/reflections?symbol=TICKER` for past reflections on the same stock
-2. Query `GET /api/reflections?limit=10` for recent reflections across all stocks
-3. Include relevant lessons in the analyst context:
-   - Same-ticker lessons → highest priority
-   - Same-setup-type lessons → medium priority
-   - Same-sector lessons → lower priority
+When running this skill manually (not from the cron), first trigger the
+settlement scan to create the PENDING reflection, then settle it:
 
-Example context injection:
+```bash
+# Step 1: Create PENDING reflections for all unsettled closed positions
+curl -s -X POST "$ALTOGUARDA_API_URL/api/settlement" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: $ALTOGUARDA_API_KEY" \
+  -d '{}'
 
+# Step 2: Fetch PENDING reflections
+curl -s "$ALTOGUARDA_API_URL/api/settlement" \
+  -H "x-api-key: $ALTOGUARDA_API_KEY"
+
+# Step 3: Settle each one (after writing reflection + lesson)
+curl -s -X POST "$ALTOGUARDA_API_URL/api/settlement" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: $ALTOGUARDA_API_KEY" \
+  -d '{
+    "reflectionId": "<id>",
+    "reflection": "<2-4 sentence reflection>",
+    "thesisOutcome": "<CONFIRMED|PARTIAL|INVALIDATED|INCONCLUSIVE>",
+    "lesson": "<one specific actionable lesson>"
+  }'
 ```
-Past lessons relevant to this analysis:
-- [AAPL, VCP, +2.67R, CONFIRMED]: "VCPs with 3+ contractions and volume
-  taper below 40% of average have high breakout completion rates."
-- [MSFT, Pullback, -1.0R, INVALIDATED]: "Tighten stops when regime trend
-  is deteriorating."
+
+### 7c. Notification alert
+
+After settling reflections, create an alert:
+
+**Endpoint:** `POST $ALTOGUARDA_API_URL/api/alerts`
+**Auth:** `x-api-key: $ALTOGUARDA_API_KEY`
+
+```json
+{
+  "severity": "INFO",
+  "category": "SYSTEM",
+  "title": "Reflection Settled: SYMBOL (THESIS_OUTCOME)",
+  "message": "Settled reflection for SYMBOL: +2.67R, thesis CONFIRMED. Lesson stored for future analysis.",
+  "symbol": "TICKER"
+}
 ```
 
-This creates the learning feedback loop: past trade outcomes inform future
-analysis quality.
+## Step 8 — Feed Lessons Forward (Memory Loop)
+
+Settled reflections automatically feed into `multi-perspective-analysis`
+Phase 0.3 (Past Lessons Injection). The loop works as follows:
+
+1. This skill settles a reflection → lesson is stored in the database
+2. Future `multi-perspective-analysis` runs query
+   `GET /api/reflections/context?symbol={SYMBOL}` in Phase 0.3
+3. Same-ticker and cross-ticker lessons are injected into all debate phases
+4. The injected lessons INFORM but do not OVERRIDE analysis
+
+This creates the TradingAgents memory pattern: decisions settled with
+realized P&L → LLM writes 2-4 sentence reflection → lessons are stored
+and available for future trade analysis.
 
 ## What This Skill Does NOT Do
 
