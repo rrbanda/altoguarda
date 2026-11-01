@@ -380,7 +380,7 @@ export const briefings = pgTable(
   ]
 );
 
-// ── Sessions ──
+// ── Sessions (legacy passphrase auth — kept for migration) ──
 
 export const sessions = pgTable("sessions", {
   sessionId: text("session_id").primaryKey(),
@@ -391,3 +391,67 @@ export const sessions = pgTable("sessions", {
   ipAddress: inet("ip_address"),
   userAgent: text("user_agent"),
 });
+
+// ── Auth.js (NextAuth v5) tables ──
+
+export const authUsers = pgTable("auth_users", {
+  id: text("id")
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID()),
+  name: text("name"),
+  email: text("email").unique(),
+  emailVerified: timestamp("email_verified", { mode: "date" }),
+  image: text("image"),
+});
+
+export const authAccounts = pgTable(
+  "auth_accounts",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => authUsers.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    provider: text("provider").notNull(),
+    providerAccountId: text("provider_account_id").notNull(),
+    refresh_token: text("refresh_token"),
+    access_token: text("access_token"),
+    expires_at: integer("expires_at"),
+    token_type: text("token_type"),
+    scope: text("scope"),
+    id_token: text("id_token"),
+    session_state: text("session_state"),
+  },
+  (account) => [
+    {
+      compoundKey: {
+        columns: [account.provider, account.providerAccountId],
+        name: "auth_accounts_provider_pk",
+      },
+    },
+  ]
+);
+
+export const authSessions = pgTable("auth_sessions", {
+  sessionToken: text("session_token").primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => authUsers.id, { onDelete: "cascade" }),
+  expires: timestamp("expires", { mode: "date" }).notNull(),
+});
+
+export const authVerificationTokens = pgTable(
+  "auth_verification_tokens",
+  {
+    identifier: text("identifier").notNull(),
+    token: text("token").notNull(),
+    expires: timestamp("expires", { mode: "date" }).notNull(),
+  },
+  (vt) => [
+    {
+      compoundKey: {
+        columns: [vt.identifier, vt.token],
+        name: "auth_verification_tokens_pk",
+      },
+    },
+  ]
+);

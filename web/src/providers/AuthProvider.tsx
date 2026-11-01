@@ -13,11 +13,15 @@ interface AuthState {
   isAuthenticated: boolean;
   isLoading: boolean;
   mode: string;
-  expiresAt: string | null;
+  user: {
+    name?: string | null;
+    email?: string | null;
+    image?: string | null;
+  } | null;
+  authMethod: "oauth" | "session" | null;
 }
 
 interface AuthContextType extends AuthState {
-  login: (passphrase: string) => Promise<{ ok: boolean; error?: string }>;
   logout: () => Promise<void>;
   checkSession: () => Promise<void>;
 }
@@ -26,8 +30,8 @@ const AuthContext = createContext<AuthContextType>({
   isAuthenticated: false,
   isLoading: true,
   mode: "PAPER",
-  expiresAt: null,
-  login: async () => ({ ok: false }),
+  user: null,
+  authMethod: null,
   logout: async () => {},
   checkSession: async () => {},
 });
@@ -42,34 +46,56 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     isAuthenticated: false,
     isLoading: true,
     mode: "PAPER",
-    expiresAt: null,
+    user: null,
+    authMethod: null,
   });
 
   const checkSession = useCallback(async () => {
     try {
-      const res = await fetch("/api/auth/me");
-      if (res.ok) {
-        const data = await res.json();
+      // Check Auth.js session first
+      const oauthRes = await fetch("/api/auth/session");
+      if (oauthRes.ok) {
+        const data = await oauthRes.json();
+        if (data?.user) {
+          setState({
+            isAuthenticated: true,
+            isLoading: false,
+            mode: "PAPER",
+            user: data.user,
+            authMethod: "oauth",
+          });
+          return;
+        }
+      }
+
+      // Fallback: check legacy session
+      const legacyRes = await fetch("/api/auth/me");
+      if (legacyRes.ok) {
+        const data = await legacyRes.json();
         setState({
           isAuthenticated: true,
           isLoading: false,
           mode: data.mode ?? "PAPER",
-          expiresAt: data.expiresAt,
+          user: null,
+          authMethod: "session",
         });
-      } else {
-        setState({
-          isAuthenticated: false,
-          isLoading: false,
-          mode: "PAPER",
-          expiresAt: null,
-        });
+        return;
       }
+
+      setState({
+        isAuthenticated: false,
+        isLoading: false,
+        mode: "PAPER",
+        user: null,
+        authMethod: null,
+      });
     } catch {
       setState({
         isAuthenticated: false,
         isLoading: false,
         mode: "PAPER",
-        expiresAt: null,
+        user: null,
+        authMethod: null,
       });
     }
   }, []);
@@ -78,46 +104,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     checkSession();
   }, [checkSession]);
 
-  const login = useCallback(
-    async (
-      passphrase: string
-    ): Promise<{ ok: boolean; error?: string }> => {
-      try {
-        const res = await fetch("/api/auth/login", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ passphrase }),
-        });
-
-        if (!res.ok) {
-          const data = await res.json().catch(() => ({}));
-          return { ok: false, error: data.error ?? "Login failed" };
-        }
-
-        await checkSession();
-        return { ok: true };
-      } catch {
-        return { ok: false, error: "Network error" };
-      }
-    },
-    [checkSession]
-  );
-
   const logout = useCallback(async () => {
-    await fetch("/api/auth/logout", { method: "POST" });
+    if (state.authMethod === "oauth") {
+      // Auth.js signout via CSRF-protected POST
+      const csrfRes = await fetch("/api/auth/csrf");
+      const { csrfToken } = await csrfRes.json();
+      await fetch("/api/auth/signout", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ csrfToken }),
+      });
+    } else {
+      await fetch("/api/auth/logout", { method: "POST" });
+    }
+
     setState({
       isAuthenticated: false,
       isLoading: false,
       mode: "PAPER",
-      expiresAt: null,
+      user: null,
+      authMethod: null,
     });
     router.push("/login");
-  }, [router]);
+  }, [router, state.authMethod]);
 
   return (
-    <AuthContext.Provider
-      value={{ ...state, login, logout, checkSession }}
-    >
+    <AuthContext.Provider value={{ ...state, logout, checkSession }}>
       {children}
     </AuthContext.Provider>
   );

@@ -1,12 +1,10 @@
 /**
  * API route auth guard
  *
- * Two auth modes:
- * 1. Session cookie — browser UI login (passphrase → bcrypt → HTTP-only cookie)
- * 2. API key header  — agent/service calls (x-api-key or Authorization: Bearer)
- *
- * The agent on OpenShift uses (2) via ALTOGUARDA_API_KEY env var.
- * The dashboard UI uses (1) via login page.
+ * Three auth modes (checked in order):
+ * 1. API key header  — agent/service calls (x-api-key or Authorization: Bearer)
+ * 2. Auth.js session — GitHub OAuth via NextAuth v5
+ * 3. Legacy session  — passphrase-based cookie (migration period only)
  */
 
 import { cookies, headers } from "next/headers";
@@ -15,13 +13,15 @@ import { db } from "@/lib/db";
 import { sessions } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { timingSafeEqual } from "crypto";
+import { auth } from "@/lib/auth-config";
 
-const SESSION_COOKIE = "altoguarda_session";
+const LEGACY_SESSION_COOKIE = "altoguarda_session";
 
 export interface AuthSession {
   sessionId: string;
+  userId?: string;
   expiresAt: Date;
-  authMethod: "session" | "api-key";
+  authMethod: "api-key" | "oauth" | "session";
 }
 
 /* ── API Key validation ─────────────────────────────────── */
@@ -31,10 +31,6 @@ function safeCompare(a: string, b: string): boolean {
   return timingSafeEqual(Buffer.from(a), Buffer.from(b));
 }
 
-/**
- * Validate API key from request headers.
- * Checks x-api-key header and Authorization: Bearer header.
- */
 async function validateApiKey(): Promise<AuthSession | null> {
   const agentApiKey = process.env.AGENT_API_KEY;
   if (!agentApiKey) return null;
@@ -64,12 +60,32 @@ async function validateApiKey(): Promise<AuthSession | null> {
   return null;
 }
 
-/* ── Session cookie validation ──────────────────────────── */
+/* ── Auth.js (NextAuth v5) session validation ───────────── */
 
-async function validateSession(): Promise<AuthSession | null> {
+async function validateOAuthSession(): Promise<AuthSession | null> {
+  try {
+    const session = await auth();
+    if (!session?.user) return null;
+
+    return {
+      sessionId: `oauth-${session.user.id}`,
+      userId: session.user.id ?? undefined,
+      expiresAt: session.expires
+        ? new Date(session.expires)
+        : new Date(Date.now() + 86400000),
+      authMethod: "oauth",
+    };
+  } catch {
+    return null;
+  }
+}
+
+/* ── Legacy session cookie validation (passphrase login) ── */
+
+async function validateLegacySession(): Promise<AuthSession | null> {
   try {
     const cookieStore = await cookies();
-    const sessionId = cookieStore.get(SESSION_COOKIE)?.value;
+    const sessionId = cookieStore.get(LEGACY_SESSION_COOKIE)?.value;
     if (!sessionId) return null;
 
     const [session] = await db
@@ -93,21 +109,19 @@ async function validateSession(): Promise<AuthSession | null> {
 
 /* ── Public API ─────────────────────────────────────────── */
 
-/**
- * Get the current session (cookie or API key).
- */
 export async function getSession(): Promise<AuthSession | null> {
-  // API key takes priority (agent calls don't have cookies)
+  // 1. API key (agent calls)
   const apiKeySession = await validateApiKey();
   if (apiKeySession) return apiKeySession;
 
-  return validateSession();
+  // 2. Auth.js OAuth session
+  const oauthSession = await validateOAuthSession();
+  if (oauthSession) return oauthSession;
+
+  // 3. Legacy passphrase session (fallback during migration)
+  return validateLegacySession();
 }
 
-/**
- * Require valid auth or return 401.
- * Accepts either session cookie or API key.
- */
 export async function requireAuth(): Promise<
   | { session: AuthSession; error: null }
   | { session: null; error: NextResponse }

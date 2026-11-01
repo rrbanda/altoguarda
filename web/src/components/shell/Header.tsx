@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { Bell, User, Moon, Sun, Search, LogOut, Settings, BookOpen } from "lucide-react";
 import type { ServiceHealth } from "@/types/trading";
@@ -17,6 +18,7 @@ import {
   DropdownMenuLabel,
 } from "@/components/ui/DropdownMenu";
 import { useTheme } from "@/providers/ThemeProvider";
+import { useAuth } from "@/providers/AuthProvider";
 
 interface HeaderProps {
   systemHealth: ServiceHealth;
@@ -26,6 +28,7 @@ interface HeaderProps {
 export function Header({ systemHealth, unreadAlerts }: HeaderProps) {
   const { resolvedTheme, setTheme } = useTheme();
   const router = useRouter();
+  const { user, logout } = useAuth();
 
   return (
     <header className="fixed top-0 left-0 right-0 z-40 flex h-[var(--header-height)] items-center justify-between border-b border-[var(--glass-border)] bg-[var(--bg-glass)] backdrop-blur-xl px-4">
@@ -107,14 +110,27 @@ export function Header({ systemHealth, unreadAlerts }: HeaderProps) {
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
-              className="rounded-xl p-2 text-muted-foreground transition-all duration-200 hover:bg-muted/60 hover:text-foreground active:scale-95"
+              className="rounded-xl p-1.5 text-muted-foreground transition-all duration-200 hover:bg-muted/60 hover:text-foreground active:scale-95"
               aria-label="User menu"
             >
-              <User className="h-4 w-4" />
+              {user?.image ? (
+                <Image
+                  src={user.image}
+                  alt={user.name ?? "User"}
+                  width={24}
+                  height={24}
+                  className="rounded-full ring-1 ring-border"
+                />
+              ) : (
+                <User className="h-4 w-4" />
+              )}
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuLabel>Account</DropdownMenuLabel>
+            {user?.name && (
+              <DropdownMenuLabel>{user.name}</DropdownMenuLabel>
+            )}
+            {!user?.name && <DropdownMenuLabel>Account</DropdownMenuLabel>}
             <DropdownMenuItem onSelect={() => router.push("/settings")}>
               <Settings className="h-4 w-4 text-muted-foreground" />
               Settings
@@ -124,12 +140,7 @@ export function Header({ systemHealth, unreadAlerts }: HeaderProps) {
               Journal
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onSelect={async () => {
-                await fetch("/api/auth/logout", { method: "POST" });
-                router.push("/login");
-              }}
-            >
+            <DropdownMenuItem onSelect={() => logout()}>
               <LogOut className="h-4 w-4 text-muted-foreground" />
               Sign out
             </DropdownMenuItem>
