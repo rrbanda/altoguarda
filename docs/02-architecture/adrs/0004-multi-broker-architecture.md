@@ -6,6 +6,8 @@
 
 ## Amendment — 2026-11-01
 
+### Alpaca retained for paper trading
+
 Alpaca has been **re-added as the primary paper trading broker**. The V1
 implementation uses Alpaca's free paper trading API (`paper-api.alpaca.markets`)
 for all paper mode operations. This avoids the IBKR IB Gateway requirement
@@ -18,6 +20,58 @@ The broker adapter interface now has three implementations:
 
 Paper URL safety: the `AlpacaAdapter` rejects live URLs when `TRADING_MODE=PAPER`.
 The `mode` field is derived from the URL, not hardcoded.
+
+### Separate agent instances per trading mode
+
+Paper and live modes run as **independent Hermes agent instances**, each loading
+only the skills relevant to its mode. This enforces hard separation at the agent
+level — not just at the broker adapter level.
+
+```
+┌──────────────────────────────────┐    ┌──────────────────────────────────┐
+│     PAPER Hermes Agent           │    │      LIVE Hermes Agent           │
+│                                  │    │                                  │
+│  Skills loaded:                  │    │  Skills loaded:                  │
+│    product-skills/common/*  (28) │    │    product-skills/common/*  (28) │
+│    product-skills/paper/*   (5)  │    │    product-skills/live/*    (5)  │
+│                                  │    │                                  │
+│  Broker: Alpaca paper endpoint   │    │  Broker: IBKR / Schwab / Alpaca  │
+│  Approval: chat / auto (bot)     │    │  Approval: Ed25519 via gateway   │
+│  Credentials: paper API keys     │    │  Credentials: live keys (isolated)│
+│  Config: relaxed change controls │    │  Config: locked, versioned       │
+└──────────┬───────────────────────┘    └──────────┬───────────────────────┘
+           │                                       │
+           ▼                                       ▼
+   paper-api.alpaca.markets              api.ibkr.com / api.schwab.com
+```
+
+**Why separate instances (not mode flag):**
+1. **No mode confusion** — paper agent physically cannot load `live/approve-trade`
+   (which requires Ed25519), and the live agent cannot load `paper/approve-trade`
+   (which allows auto-approval).
+2. **Credential isolation** — each agent instance has access only to its own
+   broker credentials via environment variables. The paper agent never sees
+   live API keys and vice versa.
+3. **Independent deployment** — paper and live agents can be deployed, scaled,
+   and restarted independently. A paper agent crash has zero impact on live.
+4. **Audit clarity** — every action is tagged with its agent instance, making
+   it unambiguous which mode generated an order or approval.
+5. **Per AGENTS.md rule #3** — "LIVE mode is privileged. No mode switch based
+   solely on chat text, UI selector or model output." Separate instances make
+   mode switching impossible — there is no switch, just two different processes.
+
+**Skill folder layout:**
+```
+product-skills/
+├── common/     # 28 skills — both agents load
+├── paper/      # 5 skills  — paper agent only
+├── live/       # 5 skills  — live agent only
+└── dashboard/  # 14 skills — web app (not loaded by agents)
+```
+
+Mode-specific skills (`approve-trade`, `onboard-account`, `configure-strategy`)
+have separate paper and live versions with different approval rules, credential
+handling, and change controls. See `product-skills/README.md` for the full mapping.
 
 ## Context
 
