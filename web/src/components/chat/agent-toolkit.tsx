@@ -3,6 +3,7 @@
 import { defineToolkit } from "@assistant-ui/react";
 
 const TOOL_LABELS: Record<string, { label: string; emoji: string }> = {
+  // Trading tools
   get_portfolio: { label: "Fetching portfolio", emoji: "📊" },
   scan_market: { label: "Scanning for setups", emoji: "🔍" },
   evaluate_setup: { label: "Evaluating candidate", emoji: "📈" },
@@ -17,6 +18,19 @@ const TOOL_LABELS: Record<string, { label: string; emoji: string }> = {
   risk_summary: { label: "Calculating risk", emoji: "🛡️" },
   trail_stop: { label: "Trailing stop", emoji: "🔒" },
   weekly_review: { label: "Running weekly review", emoji: "📅" },
+  // Hermes general tools
+  terminal: { label: "Running command", emoji: "💻" },
+  read_file: { label: "Reading file", emoji: "📄" },
+  write_file: { label: "Writing file", emoji: "✏️" },
+  patch_file: { label: "Patching file", emoji: "🔧" },
+  web_search: { label: "Searching the web", emoji: "🔍" },
+  web_extract: { label: "Extracting page content", emoji: "🌐" },
+  python: { label: "Running Python", emoji: "🐍" },
+  delegate_task: { label: "Delegating to subagent", emoji: "🤖" },
+  kanban: { label: "Managing tasks", emoji: "📋" },
+  memory: { label: "Remembering", emoji: "🧠" },
+  vision: { label: "Analyzing image", emoji: "👁️" },
+  clarify: { label: "Asking for clarification", emoji: "❓" },
 };
 
 function toolMeta(name: string) {
@@ -82,6 +96,7 @@ function AgentToolUI({
 }
 
 const AGENT_TOOLS = [
+  // Trading tools (Altoguarda MCP)
   "get_portfolio",
   "scan_market",
   "evaluate_setup",
@@ -96,6 +111,19 @@ const AGENT_TOOLS = [
   "risk_summary",
   "trail_stop",
   "weekly_review",
+  // Hermes general tools
+  "terminal",
+  "read_file",
+  "write_file",
+  "patch_file",
+  "web_search",
+  "web_extract",
+  "python",
+  "delegate_task",
+  "kanban",
+  "memory",
+  "vision",
+  "clarify",
 ] as const;
 
 type ToolkitMap = Record<

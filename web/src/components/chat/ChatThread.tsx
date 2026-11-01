@@ -14,11 +14,11 @@ import {
   Tools,
   useAui,
   useAuiState,
-  useLocalRuntime,
 } from "@assistant-ui/react";
+import { useChat } from "@ai-sdk/react";
+import { AssistantChatTransport, useAISDKRuntime } from "@assistant-ui/ai-sdk";
 import { ChatMarkdown } from "./markdown";
 import { agentToolkit } from "./agent-toolkit";
-import { hermesModelAdapter } from "@/lib/hermes-adapter";
 import { useTradingMode } from "@/providers/TradingModeProvider";
 
 /* ── Public entry point ─────────────────────────────────── */
@@ -32,7 +32,11 @@ export function ChatThread() {
 }
 
 function ChatThreadInner() {
-  const runtime = useLocalRuntime(hermesModelAdapter);
+  const [transport] = useState(
+    () => new AssistantChatTransport({ api: "/api/chat" })
+  );
+  const chat = useChat({ transport });
+  const runtime = useAISDKRuntime(chat);
   const config = AuiConfig({ tools: Tools({ toolkit: agentToolkit }) });
 
   return (
