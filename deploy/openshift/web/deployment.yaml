@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: altoguarda-web
+  namespace: altoguarda-paper
+  labels:
+    app: altoguarda-web
+    component: dashboard
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: altoguarda-web
+  template:
+    metadata:
+      labels:
+        app: altoguarda-web
+        component: dashboard
+    spec:
+      containers:
+        - name: web
+          image: ghcr.io/rrbanda/altoguarda/web:latest
+          ports:
+            - containerPort: 3000
+              protocol: TCP
+          envFrom:
+            - secretRef:
+                name: altoguarda-web-secrets
+          env:
+            - name: NODE_ENV
+              value: "production"
+            - name: TRADING_MODE
+              value: "PAPER"
+            - name: PORT
+              value: "3000"
+            - name: HOSTNAME
+              value: "0.0.0.0"
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "100m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 3000
+            initialDelaySeconds: 15
+            periodSeconds: 30
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 3000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
