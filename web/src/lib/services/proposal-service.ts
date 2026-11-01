@@ -71,6 +71,12 @@ export async function createProposal(params: {
   analystReports?: Record<string, unknown>;
   confidence?: string;
   timeHorizon?: string;
+  // 5-tier conviction rating + context (TradingAgents v2 features)
+  convictionRating?: string;
+  instrumentIdentity?: Record<string, unknown>;
+  portfolioContextAtPlan?: Record<string, unknown>;
+  pastLessonsUsed?: Record<string, unknown>[];
+  analysisMetadata?: Record<string, unknown>;
 }): Promise<{ proposalId: string; riskGateDecision: string; reasons: string[] }> {
   const broker = getBroker();
   const [balances, brokerPositions, regimeData, configData] = await Promise.all([
@@ -155,6 +161,12 @@ export async function createProposal(params: {
       analystReports: params.analystReports,
       confidence: params.confidence,
       timeHorizon: params.timeHorizon,
+      // 5-tier conviction + context
+      convictionRating: params.convictionRating,
+      instrumentIdentity: params.instrumentIdentity,
+      portfolioContextAtPlan: params.portfolioContextAtPlan,
+      pastLessonsUsed: params.pastLessonsUsed,
+      analysisMetadata: params.analysisMetadata,
       expiresAt,
       status: riskGate.decision === "ALLOW" ? "PENDING" : "BLOCKED",
     })

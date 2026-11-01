@@ -44,6 +44,62 @@ export type ProposalStatus =
   | "EXECUTED"
   | "INVALIDATED";
 
+/** 5-tier conviction rating (TradingAgents pattern: Buy/Overweight/Hold/Underweight/Sell) */
+export type ConvictionRating =
+  | "STRONG_BUY"
+  | "BUY"
+  | "HOLD"
+  | "UNDERWEIGHT"
+  | "SELL";
+
+/** Thesis outcome assessment for trade reflections */
+export type ThesisOutcome =
+  | "CONFIRMED"
+  | "PARTIAL"
+  | "INVALIDATED"
+  | "INCONCLUSIVE";
+
+/** Instrument identity resolved at analysis start */
+export interface InstrumentIdentity {
+  companyName: string;
+  sector: string;
+  industry: string;
+  exchange: string;
+  marketCap?: number;
+}
+
+/** Portfolio context snapshot at analysis time */
+export interface PortfolioContextSnapshot {
+  equity: number;
+  cash: number;
+  positions: Array<{
+    symbol: string;
+    quantity: number;
+    avgPrice: number;
+    currentPrice?: number;
+    unrealizedPnl?: number;
+  }>;
+}
+
+/** Past lesson injected into analysis */
+export interface PastLesson {
+  symbol: string;
+  setupType: string;
+  rMultiple: number;
+  thesisOutcome: ThesisOutcome;
+  lesson: string;
+  tradeDate: string;
+}
+
+/** Analysis metadata for reproducibility */
+export interface AnalysisMetadata {
+  skillVersion: string;
+  dataSourcesUsed: string[];
+  analysisDate: string;
+  debateRounds?: number;
+  riskDebateRounds?: number;
+}
+
 export type ApprovalStatus =
   | "ACTIVE"
   | "CONSUMED"
@@ -200,6 +256,12 @@ export interface Proposal {
   analystReports?: Record<string, unknown>;
   confidence?: string;
   timeHorizon?: string;
+  // 5-tier conviction rating (separate from binary risk gate)
+  convictionRating?: ConvictionRating;
+  instrumentIdentity?: InstrumentIdentity;
+  portfolioContext?: PortfolioContextSnapshot;
+  pastLessonsUsed?: PastLesson[];
+  analysisMetadata?: AnalysisMetadata;
 }
 
 export interface Approval {
@@ -399,6 +461,36 @@ export interface PerformanceStats {
   grossProfit: number;
   grossLoss: number;
   netProfit: number;
+}
+
+// --- Trade Reflections ---
+
+export interface TradeReflection {
+  id: number;
+  positionId?: number;
+  proposalId?: string;
+  symbol: string;
+  tradeDate: string;
+  setupType?: string;
+  entryPrice?: number;
+  exitPrice?: number;
+  holdingDays?: number;
+  rawReturn?: number;
+  alphaReturn?: number;
+  rMultiple?: number;
+  reflection?: string;
+  originalThesis?: string;
+  thesisOutcome?: ThesisOutcome;
+  lesson?: string;
+  benchmarkSymbol: string;
+  benchmarkReturn?: number;
+  entryDate?: string;
+  exitDate?: string;
+  exitReason?: string;
+  convictionAtEntry?: ConvictionRating;
+  status: "PENDING" | "SETTLED" | "FAILED";
+  settledAt?: string;
+  createdAt: string;
 }
 
 export interface EquityCurvePoint {

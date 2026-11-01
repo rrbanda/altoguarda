@@ -6,7 +6,7 @@ description: >
   each closed trade is compared to its original thesis, P&L is computed vs
   benchmark, and a 2-4 sentence reflection is written. Lessons are stored
   and fed into future multi-perspective-analysis for similar setups/tickers.
-version: 0.1.0
+version: 0.2.0
 license: Apache-2.0
 metadata:
   hermes:
@@ -29,12 +29,31 @@ Trigger this skill when:
 1. A position transitions to `CLOSED` status
 2. During `end-of-day-review` if any positions closed that day
 3. Manually, to reflect on a past trade retroactively
+4. **Automated**: The settlement API creates PENDING reflections when
+   positions close — you only need to write the reflection text and lesson.
+
+## Automated Settlement Pipeline
+
+The settlement service (`POST /api/settlement/run`) automatically:
+1. Finds closed positions without settled reflections
+2. Computes raw return, alpha vs SPY, R-multiple, holding days
+3. Retrieves original thesis from the linked proposal
+4. Creates a PENDING reflection with all computed metrics
+
+The agent's job is then:
+1. Read the PENDING reflection (`GET /api/settlement?status=PENDING`)
+2. Write the 2-4 sentence reflection (Steps 5-6 below)
+3. Submit the reflection text: `POST /api/settlement` with `{reflectionId, reflection, thesisOutcome, lesson}`
+
+This means you can skip Steps 1-2 (trade facts + metrics) if the settlement
+service already populated them.
 
 ## Prerequisites
 
 - The closed position data (symbol, entry/exit prices, dates, setup type)
 - The original proposal data (if available — rationale, bull/bear cases)
 - Benchmark data (SPY performance over the same period)
+- **OR**: A PENDING reflection from the settlement API with metrics pre-computed
 
 ## Step 1 — Gather Trade Facts
 

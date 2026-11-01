@@ -7,7 +7,7 @@ description: >
   structured proposal with confidence rating. This skill produces enriched
   proposal data that populates the AnalysisPanel UI on the Proposals page.
   It does NOT submit orders or approve trades.
-version: 0.1.0
+version: 0.2.0
 license: Apache-2.0
 metadata:
   hermes:
@@ -33,6 +33,67 @@ debate + aggressive/conservative/neutral risk debate).**
 
 Only run this skill if evaluate-setup returned GO. For WAIT, keep monitoring.
 For NO_GO, skip entirely.
+
+## Step 0 — Resolve Context (before analysis begins)
+
+### 0.1 Instrument Identity Resolution
+
+Before any analyst work, deterministically resolve the instrument's identity.
+This prevents hallucination of company name, sector, or industry.
+
+**Call**: `get_stock_fundamentals` (momentum-mcp)
+
+Extract and lock:
+- **companyName**: Official company name
+- **sector**: GICS sector
+- **industry**: Specific industry
+- **exchange**: Primary listing exchange
+- **marketCap**: Current market capitalization
+
+Inject this into EVERY subsequent step: "You are analyzing {companyName}
+({symbol}), a {industry} company in the {sector} sector, listed on {exchange}
+with market cap ${marketCap}B."
+
+### 0.2 Portfolio Context Injection
+
+Fetch current holdings from `GET /api/account` and `GET /api/positions`.
+
+Format for injection into risk assessment and trader steps:
+
+```
+Current Portfolio:
+- Equity: $125,000
+- Cash Available: $42,000
+- Open Positions (3): NVDA 120 shares at $150, AAPL 80 shares at $180, MSFT 50 shares at $410
+- Sector Exposure: Technology 68%, Healthcare 12%, Cash 20%
+```
+
+If the candidate ticker is already held, prominently note: "NOTE: You already
+hold {qty} shares of {symbol} at {avgPrice}. Consider existing exposure."
+
+### 0.3 Past Lessons Injection
+
+Query `GET /api/reflections/context?symbol={SYMBOL}` to retrieve:
+- Up to 5 same-ticker lessons (most recent settled reflections)
+- Up to 3 cross-ticker lessons (recent lessons from other tickers)
+
+Format for injection into the debate and portfolio manager steps:
+
+```
+Past lessons relevant to this analysis:
+## Same-ticker lessons:
+- [AAPL, VCP, +2.67R, CONFIRMED]: "VCPs with 3+ contractions and volume
+  taper below 40% of average have high breakout completion rates."
+
+## Recent cross-ticker lessons:
+- [MSFT, Pullback, -1.0R, INVALIDATED]: "Tighten stops when regime trend
+  is deteriorating."
+- [GOOGL, Breakout, +1.5R, PARTIAL]: "Breakouts from flat bases have higher
+  follow-through when accompanied by sector rotation inflows."
+```
+
+These lessons INFORM but do not OVERRIDE the analysis. They add context the
+human reviewer can weigh.
 
 ## Step 1 — Parallel Analyst Reports
 
@@ -216,6 +277,24 @@ Based on the full analysis, assign an overall confidence:
 | MEDIUM | Mixed signals but positive expected value, 2/3 PROCEED |
 | LOW | Bear case has merit, ≤1/3 PROCEED, skip or reduce aggressively |
 
+## Step 4.5 — 5-Tier Conviction Rating
+
+In addition to the confidence level, assign a conviction rating using the
+TradingAgents 5-tier scale. This rating captures your overall investment
+view — separate from the binary risk gate (ALLOW/BLOCK) which is deterministic.
+
+| Rating | Criteria |
+|--------|----------|
+| **STRONG_BUY** | Overwhelming evidence. All analysts positive, bull case dominant, 3/3 PROCEED, strong catalysts within horizon. Highest conviction. |
+| **BUY** | Positive evidence. Bull case stronger than bear, 2-3/3 PROCEED, favorable risk/reward. Standard conviction. |
+| **HOLD** | Mixed evidence. Neither side clearly dominates. Only assign HOLD if genuinely balanced — "conflict alone is not Hold; commit to the stronger side." |
+| **UNDERWEIGHT** | Bear case has meaningful points. 1/3 PROCEED or marginal evidence. Would only trade with reduced size. |
+| **SELL** | Bear case dominant. Fundamental or technical deterioration. Actively avoid or exit existing position. |
+
+**Important**: Do NOT default to HOLD. If the analysis is genuinely split,
+reread the bull and bear cases and decide which evidence is more compelling.
+The 5-tier scale exists to force nuance beyond binary yes/no.
+
 ## Step 5 — Assemble Enriched Proposal Data
 
 Package all analysis into the structured format that the web API accepts:
@@ -269,7 +348,37 @@ Package all analysis into the structured format that the web API accepts:
     }
   },
   "confidence": "HIGH",
-  "timeHorizon": "5-10 days"
+  "timeHorizon": "5-10 days",
+  "convictionRating": "BUY",
+  "instrumentIdentity": {
+    "companyName": "Apple Inc.",
+    "sector": "Technology",
+    "industry": "Consumer Electronics",
+    "exchange": "NASDAQ",
+    "marketCap": 3400000000000
+  },
+  "portfolioContextAtPlan": {
+    "equity": 125000,
+    "cash": 42000,
+    "positions": [
+      {"symbol": "NVDA", "quantity": 120, "avgPrice": 150.00}
+    ]
+  },
+  "pastLessonsUsed": [
+    {
+      "symbol": "AAPL",
+      "setupType": "VCP",
+      "rMultiple": 2.67,
+      "thesisOutcome": "CONFIRMED",
+      "lesson": "VCPs with 3+ contractions have high completion rates",
+      "tradeDate": "2026-09-25"
+    }
+  ],
+  "analysisMetadata": {
+    "skillVersion": "0.2.0",
+    "dataSourcesUsed": ["momentum-mcp", "news"],
+    "analysisDate": "2026-10-15"
+  }
 }
 ```
 

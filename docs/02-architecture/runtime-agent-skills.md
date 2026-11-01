@@ -49,7 +49,7 @@ The skills form a complete operational lifecycle covering setup, daily trading, 
                     │  evaluate-setup → analyze-catalysts → risk-sizing           │
                     │        │                                                    │
                     │        ▼                                                    │
-                    │  multi-perspective-analysis (bull/bear debate + 3-way risk) │
+                    │  multi-perspective-analysis (identity → context → debate)   │
                     │        │                                                    │
                     │        ▼                                                    │
                     │  draft-trade-plan                                           │
@@ -67,7 +67,7 @@ The skills form a complete operational lifecycle covering setup, daily trading, 
                     │  manage-position ←→ watchlist-alerts                        │
                     │        │                                                    │
                     │        ▼ (when needed)                                      │
-                    │  execute-exit → trade-reflection (memory + learning loop)   │
+                    │  execute-exit → settlement → trade-reflection (learning)    │
                     │                                                             │
                     │  Error path: handle-order-error → reconcile-broker          │
                     │  Emergency: emergency-procedures                            │
@@ -151,7 +151,7 @@ The skills form a complete operational lifecycle covering setup, daily trading, 
 |-------|---------|
 | `evaluate-setup` | Multi-timeframe analysis, pattern classification, GO/WAIT/NO_GO |
 | `analyze-catalysts` | Earnings, SEC filings, insider buying, institutional flow, event risk |
-| `multi-perspective-analysis` | TradingAgents-inspired: parallel analyst reports → bull/bear debate → 3-way risk assessment → confidence rating |
+| `multi-perspective-analysis` | TradingAgents-inspired: instrument identity → portfolio context → past lessons → parallel analyst reports → bull/bear debate → 3-way risk → 5-tier conviction rating |
 | `risk-sizing` | Position size calculation, portfolio heat, concentration checks |
 | `draft-trade-plan` | Complete trade proposal with broker-specific bracket order format |
 
@@ -186,7 +186,7 @@ The skills form a complete operational lifecycle covering setup, daily trading, 
 | Skill | Purpose |
 |-------|---------|
 | `end-of-day-review` | Broker reconciliation, stop verification, after-hours earnings, P&L logging, next-day prep |
-| `trade-reflection` | TradingAgents-inspired memory loop: closed trade → realized P&L vs benchmark → LLM reflection → lesson extraction → feed into future analysis |
+| `trade-reflection` | TradingAgents-inspired memory loop: automated settlement (compute returns + alpha vs SPY) → PENDING reflection → LLM writes 2-4 sentences → lesson extraction → past context injection into future analysis |
 | `trade-journal` | Entry/exit records, post-trade review, categorization, emotional tracking |
 | `explain-performance` | R-multiples, expectancy, equity curve, MFE/MAE, benchmark comparison |
 

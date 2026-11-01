@@ -83,6 +83,12 @@ export const proposals = pgTable("proposals", {
   analystReports: jsonb("analyst_reports"), // {technical, fundamental, sentiment, news}
   confidence: text("confidence"),    // HIGH | MEDIUM | LOW
   timeHorizon: text("time_horizon"), // e.g. "5-10 days"
+  // 5-tier conviction rating (TradingAgents Buy/Overweight/Hold/Underweight/Sell)
+  convictionRating: text("conviction_rating"), // STRONG_BUY | BUY | HOLD | UNDERWEIGHT | SELL
+  instrumentIdentity: jsonb("instrument_identity"), // {companyName, sector, industry, exchange, marketCap}
+  portfolioContextAtPlan: jsonb("portfolio_context_at_plan"), // holdings snapshot at analysis time
+  pastLessonsUsed: jsonb("past_lessons_used"), // reflections injected into analysis
+  analysisMetadata: jsonb("analysis_metadata"), // run settings: model, skill version, data sources
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -269,6 +275,13 @@ export const tradeReflections = pgTable(
     thesisOutcome: text("thesis_outcome"), // CONFIRMED | PARTIAL | INVALIDATED | INCONCLUSIVE
     // Specific lesson for future trades
     lesson: text("lesson"),
+    // Settlement context
+    benchmarkSymbol: text("benchmark_symbol").default("SPY"),
+    benchmarkReturn: numeric("benchmark_return", { precision: 8, scale: 4 }),
+    entryDate: date("entry_date"),
+    exitDate: date("exit_date"),
+    exitReason: text("exit_reason"),
+    convictionAtEntry: text("conviction_at_entry"),
     // Status
     status: text("status").notNull().default("PENDING"), // PENDING | SETTLED | FAILED
     settledAt: timestamp("settled_at", { withTimezone: true }),

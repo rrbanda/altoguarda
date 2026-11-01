@@ -48,6 +48,22 @@ interface AnalystReports {
   news?: AnalystReport;
 }
 
+interface PastLesson {
+  symbol: string;
+  setupType: string;
+  rMultiple: number;
+  thesisOutcome: string;
+  lesson: string;
+}
+
+interface InstrumentIdentity {
+  companyName: string;
+  sector: string;
+  industry: string;
+  exchange: string;
+  marketCap?: number;
+}
+
 interface AnalysisPanelProps {
   bullCase?: string;
   bearCase?: string;
@@ -56,9 +72,35 @@ interface AnalysisPanelProps {
   analystReports?: AnalystReports;
   confidence?: string;
   timeHorizon?: string;
+  convictionRating?: string;
+  instrumentIdentity?: InstrumentIdentity | Record<string, unknown>;
+  pastLessonsUsed?: PastLesson[] | Array<Record<string, unknown>>;
 }
 
 /* ── Sub-components ────────────────────────────────────────────── */
+
+/**
+ * 5-tier conviction rating badge — maps to TradingAgents'
+ * Buy/Overweight/Hold/Underweight/Sell scale.
+ */
+function ConvictionBadge({ rating }: { rating: string }) {
+  const config: Record<string, { bg: string; text: string; label: string }> = {
+    STRONG_BUY: { bg: "bg-emerald-600/20", text: "text-emerald-500", label: "Strong Buy" },
+    BUY: { bg: "bg-emerald-500/15", text: "text-emerald-400", label: "Buy" },
+    HOLD: { bg: "bg-amber-500/15", text: "text-amber-400", label: "Hold" },
+    UNDERWEIGHT: { bg: "bg-orange-500/15", text: "text-orange-400", label: "Underweight" },
+    SELL: { bg: "bg-red-500/20", text: "text-red-500", label: "Sell" },
+  };
+
+  const c = config[rating.toUpperCase()] ?? { bg: "bg-muted", text: "text-muted-foreground", label: rating };
+
+  return (
+    <span className={cn("inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold", c.bg, c.text)}>
+      <TrendingUp className="h-3 w-3" />
+      {c.label}
+    </span>
+  );
+}
 
 function ConfidenceBadge({ level }: { level: string }) {
   const config = {
@@ -215,6 +257,9 @@ export function AnalysisPanel({
   analystReports,
   confidence,
   timeHorizon,
+  convictionRating,
+  instrumentIdentity,
+  pastLessonsUsed,
 }: AnalysisPanelProps) {
   const [expanded, setExpanded] = useState(false);
   const hasAnalysis = bullCase || bearCase || debateSummary || riskAssessment || analystReports;
@@ -231,6 +276,7 @@ export function AnalysisPanel({
         <div className="flex items-center gap-2">
           <Lightbulb className="h-4 w-4" />
           <span>Multi-Perspective Analysis</span>
+          {convictionRating && <ConvictionBadge rating={convictionRating} />}
           {confidence && <ConfidenceBadge level={confidence} />}
           {timeHorizon && (
             <span className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -295,6 +341,65 @@ export function AnalysisPanel({
 
           {/* Analyst Reports */}
           {analystReports && <AnalystTabs reports={analystReports} />}
+
+          {/* Instrument Identity */}
+          {instrumentIdentity && (() => {
+            const id = instrumentIdentity as InstrumentIdentity;
+            return (
+              <div className="flex flex-wrap gap-2">
+                {id.sector && (
+                  <span className="rounded-md bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                    {id.sector}
+                  </span>
+                )}
+                {id.industry && (
+                  <span className="rounded-md bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                    {id.industry}
+                  </span>
+                )}
+                {id.exchange && (
+                  <span className="rounded-md bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                    {id.exchange}
+                  </span>
+                )}
+                {id.marketCap && (
+                  <span className="rounded-md bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                    Mkt Cap: ${(id.marketCap / 1e9).toFixed(1)}B
+                  </span>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* Past Lessons Used */}
+          {pastLessonsUsed && pastLessonsUsed.length > 0 && (
+            <div className="space-y-2">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                Past Lessons Applied
+              </h4>
+              <div className="space-y-1.5">
+                {(pastLessonsUsed as PastLesson[]).map((lesson, i) => {
+                  const rMult = Number(lesson.rMultiple) || 0;
+                  return (
+                    <div key={i} className="flex items-start gap-2 rounded-lg bg-muted/30 px-3 py-2">
+                      <Lightbulb className="mt-0.5 h-3 w-3 shrink-0 text-amber-500" />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 text-[10px]">
+                          <span className="font-semibold text-foreground">{lesson.symbol}</span>
+                          <span className="text-muted-foreground">{lesson.setupType}</span>
+                          <span className={cn("font-mono", rMult >= 0 ? "text-emerald-500" : "text-red-500")}>
+                            {rMult >= 0 ? "+" : ""}{rMult.toFixed(2)}R
+                          </span>
+                          <span className="text-muted-foreground">{lesson.thesisOutcome}</span>
+                        </div>
+                        <p className="text-[11px] leading-relaxed text-foreground/70">{lesson.lesson}</p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

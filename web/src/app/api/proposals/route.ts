@@ -52,15 +52,48 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Validate prices are absolute (not percentages) — TradingAgents schema pattern
+    const priceFields = ["entryPrice", "stopPrice", "targetPrice"];
+    for (const field of priceFields) {
+      const val = body[field];
+      if (typeof val === "string") {
+        if (val.includes("%")) {
+          return NextResponse.json(
+            { error: `${field} must be an absolute price, not a percentage` },
+            { status: 400 }
+          );
+        }
+        if (val.startsWith("$")) {
+          body[field] = val.replace(/[$,]/g, "");
+        }
+      }
+      const num = parseFloat(body[field]);
+      if (isNaN(num) || num <= 0) {
+        return NextResponse.json(
+          { error: `${field} must be a positive number` },
+          { status: 400 }
+        );
+      }
+    }
+
+    // Validate conviction rating if provided
+    const validRatings = ["STRONG_BUY", "BUY", "HOLD", "UNDERWEIGHT", "SELL"];
+    if (body.convictionRating && !validRatings.includes(body.convictionRating)) {
+      return NextResponse.json(
+        { error: `convictionRating must be one of: ${validRatings.join(", ")}` },
+        { status: 400 }
+      );
+    }
+
     // Validate prices make sense for BUY
     if (body.side === "BUY") {
-      if (body.stopPrice >= body.entryPrice) {
+      if (parseFloat(body.stopPrice) >= parseFloat(body.entryPrice)) {
         return NextResponse.json(
           { error: "Stop price must be below entry price for BUY" },
           { status: 400 }
         );
       }
-      if (body.targetPrice <= body.entryPrice) {
+      if (parseFloat(body.targetPrice) <= parseFloat(body.entryPrice)) {
         return NextResponse.json(
           { error: "Target price must be above entry price for BUY" },
           { status: 400 }
@@ -87,6 +120,12 @@ export async function POST(req: NextRequest) {
       analystReports: body.analystReports,
       confidence: body.confidence,
       timeHorizon: body.timeHorizon,
+      // 5-tier conviction + context (TradingAgents v2)
+      convictionRating: body.convictionRating,
+      instrumentIdentity: body.instrumentIdentity,
+      portfolioContextAtPlan: body.portfolioContextAtPlan,
+      pastLessonsUsed: body.pastLessonsUsed,
+      analysisMetadata: body.analysisMetadata,
     });
 
     return NextResponse.json(result, {

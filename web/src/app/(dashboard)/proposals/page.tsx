@@ -61,6 +61,10 @@ interface DbProposal {
   analystReports?: Record<string, unknown>;
   confidence?: string;
   timeHorizon?: string;
+  // 5-tier conviction + context
+  convictionRating?: string;
+  instrumentIdentity?: Record<string, unknown>;
+  pastLessonsUsed?: Record<string, unknown>[];
 }
 
 function mapDbProposal(dbProp: DbProposal): Proposal {
@@ -100,6 +104,9 @@ function mapDbProposal(dbProp: DbProposal): Proposal {
     analystReports: dbProp.analystReports as Record<string, unknown> | undefined,
     confidence: dbProp.confidence,
     timeHorizon: dbProp.timeHorizon,
+    convictionRating: dbProp.convictionRating as Proposal["convictionRating"],
+    instrumentIdentity: dbProp.instrumentIdentity as Proposal["instrumentIdentity"],
+    pastLessonsUsed: dbProp.pastLessonsUsed as Proposal["pastLessonsUsed"],
   };
 }
 
@@ -383,6 +390,9 @@ function ProposalCard({
         analystReports={proposal.analystReports as Record<string, unknown> | undefined}
         confidence={proposal.confidence}
         timeHorizon={proposal.timeHorizon}
+        convictionRating={proposal.convictionRating}
+        instrumentIdentity={proposal.instrumentIdentity as Record<string, unknown> | undefined}
+        pastLessonsUsed={proposal.pastLessonsUsed as Array<Record<string, unknown>> | undefined}
       />
 
       {/* Action buttons */}
