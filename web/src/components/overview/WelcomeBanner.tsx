@@ -198,7 +198,7 @@ export function WelcomeBanner({
       </div>
 
       {/* Quick Actions */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
         {QUICK_ACTIONS.map((action) => {
           const Icon = action.icon;
           return (
@@ -206,18 +206,18 @@ export function WelcomeBanner({
               key={action.label}
               href={action.href}
               className={cn(
-                "group flex items-center gap-3 rounded-xl border border-border/50 px-4 py-3 transition-all duration-200 hover:border-border hover:shadow-[var(--shadow-sm)]",
+                "group flex items-center gap-2.5 rounded-xl border border-border/50 px-3 py-2 transition-all duration-200 hover:border-border hover:shadow-[var(--shadow-sm)]",
                 action.color
               )}
             >
-              <Icon className="h-4.5 w-4.5 shrink-0" />
-              <div className="min-w-0">
-                <p className="text-sm font-medium truncate">{action.label}</p>
-                <p className="text-[10px] opacity-70 truncate">
+              <Icon className="h-4 w-4 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold leading-tight">{action.label}</p>
+                <p className="text-[10px] opacity-60 leading-tight hidden sm:block">
                   {action.description}
                 </p>
               </div>
-              <ArrowRight className="ml-auto h-3.5 w-3.5 opacity-0 -translate-x-1 transition-all group-hover:opacity-60 group-hover:translate-x-0" />
+              <ArrowRight className="ml-auto h-3 w-3 shrink-0 opacity-0 -translate-x-1 transition-all group-hover:opacity-60 group-hover:translate-x-0" />
             </Link>
           );
         })}
