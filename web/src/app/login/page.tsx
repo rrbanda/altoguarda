@@ -99,13 +99,6 @@ export default function LoginPage() {
           </button>
         </form>
 
-        {/* Mode indicator */}
-        <div className="text-center">
-          <span className="inline-flex items-center gap-1.5 rounded-lg bg-paper-mode/10 px-3 py-1.5 text-[11px] font-bold uppercase tracking-widest text-paper-mode ring-1 ring-paper-mode/20">
-            <span className="h-1.5 w-1.5 rounded-full bg-paper-mode" />
-            PAPER MODE
-          </span>
-        </div>
       </div>
     </div>
   );
