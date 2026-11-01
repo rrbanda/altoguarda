@@ -9,8 +9,6 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/api/auth-guard";
-
-export const dynamic = "force-dynamic";
 import { createScanRun, getLatestScan } from "@/lib/services/discovery-service";
 
 /** Read at request time — not module scope — so runtime env is used */

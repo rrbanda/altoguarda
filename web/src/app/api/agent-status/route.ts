@@ -5,7 +5,7 @@
  * Cached for 15 seconds to avoid hammering the agent.
  */
 
-export const dynamic = "force-dynamic";
+import { connection } from "next/server";
 
 /**
  * Read at request time — not module scope — so the runtime env var
@@ -39,6 +39,8 @@ export interface AgentStatus {
 let _cached: CachedStatus | null = null;
 
 export async function GET() {
+  await connection();
+
   if (_cached && Date.now() - _cached.fetchedAt < CACHE_TTL_MS) {
     return Response.json(_cached.data);
   }
