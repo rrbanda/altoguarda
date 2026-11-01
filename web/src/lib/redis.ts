@@ -31,6 +31,11 @@ function getRedis(): Redis {
   return globalForRedis.redis;
 }
 
-export const redis = getRedis();
+/** Lazy Redis proxy — only connects on first use */
+export const redis: Redis = new Proxy({} as Redis, {
+  get(_target, prop) {
+    return (getRedis() as unknown as Record<string | symbol, unknown>)[prop];
+  },
+});
 
 export type RedisClient = typeof redis;

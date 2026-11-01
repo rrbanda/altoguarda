@@ -1,17 +1,18 @@
 /**
  * Database connection — Drizzle ORM + node-postgres
  *
- * Singleton pattern: one pool per process, reused across requests.
- * Next.js API routes in dev mode may hot-reload, so we store the
- * instance on globalThis to survive HMR.
+ * Lazy singleton: the pool + drizzle instance are created on first use,
+ * not at import time. This allows Next.js to prerender pages during
+ * `next build` without a DATABASE_URL (the DB is only needed at runtime).
  */
 
-import { drizzle } from "drizzle-orm/node-postgres";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "@/db/schema";
 
 const globalForDb = globalThis as unknown as {
   pgPool: Pool | undefined;
+  drizzleInstance: NodePgDatabase<typeof schema> | undefined;
 };
 
 function getPool(): Pool {
@@ -32,6 +33,21 @@ function getPool(): Pool {
   return globalForDb.pgPool;
 }
 
-export const db = drizzle(getPool(), { schema });
+function getDb(): NodePgDatabase<typeof schema> {
+  if (!globalForDb.drizzleInstance) {
+    globalForDb.drizzleInstance = drizzle(getPool(), { schema });
+  }
+  return globalForDb.drizzleInstance;
+}
+
+/** Lazy database proxy — only connects on first actual query */
+export const db: NodePgDatabase<typeof schema> = new Proxy(
+  {} as NodePgDatabase<typeof schema>,
+  {
+    get(_target, prop) {
+      return (getDb() as unknown as Record<string | symbol, unknown>)[prop];
+    },
+  }
+);
 
 export type Database = typeof db;
