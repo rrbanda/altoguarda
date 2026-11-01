@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, FormEvent, useEffect } from "react";
+import { Suspense, useState, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/providers/AuthProvider";
-import { Lock, AlertCircle, Loader2 } from "lucide-react";
+import { AlertCircle, Loader2 } from "lucide-react";
 
 function GitHubIcon({ className }: { className?: string }) {
   return (
@@ -13,15 +13,12 @@ function GitHubIcon({ className }: { className?: string }) {
   );
 }
 
-export default function LoginPage() {
+function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { isAuthenticated, isLoading: authLoading } = useAuth();
 
-  const [showPassphrase, setShowPassphrase] = useState(false);
-  const [passphrase, setPassphrase] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
   const [oauthLoading, setOauthLoading] = useState(false);
 
   const callbackError = searchParams.get("error");
@@ -43,11 +40,9 @@ export default function LoginPage() {
   async function handleGitHubLogin() {
     setError(null);
     setOauthLoading(true);
-    // Auth.js requires CSRF token for sign-in
     const csrfRes = await fetch("/api/auth/csrf");
     const { csrfToken } = await csrfRes.json();
 
-    // Build form and POST to Auth.js signIn endpoint
     const form = document.createElement("form");
     form.method = "POST";
     form.action = "/api/auth/signin/github";
@@ -60,32 +55,6 @@ export default function LoginPage() {
 
     document.body.appendChild(form);
     form.submit();
-  }
-
-  async function handlePassphraseLogin(e: FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setLoading(true);
-
-    try {
-      const res = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ passphrase }),
-      });
-
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        setError(data.error ?? "Login failed");
-        setPassphrase("");
-      } else {
-        router.push("/");
-      }
-    } catch {
-      setError("Network error");
-    } finally {
-      setLoading(false);
-    }
   }
 
   if (authLoading) {
@@ -140,62 +109,21 @@ export default function LoginPage() {
           )}
           Continue with GitHub
         </button>
-
-        {/* Divider */}
-        {showPassphrase ? (
-          <>
-            <div className="relative">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-border" />
-              </div>
-              <div className="relative flex justify-center text-xs">
-                <span className="bg-background px-3 text-muted-foreground">
-                  or use passphrase
-                </span>
-              </div>
-            </div>
-
-            {/* Passphrase form */}
-            <form onSubmit={handlePassphraseLogin} className="space-y-4">
-              <div className="relative">
-                <Lock className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <input
-                  type="password"
-                  value={passphrase}
-                  onChange={(e) => setPassphrase(e.target.value)}
-                  placeholder="Passphrase"
-                  autoFocus
-                  autoComplete="current-password"
-                  required
-                  className="w-full rounded-xl border border-border bg-card/80 backdrop-blur-sm py-3.5 pl-11 pr-4 text-sm placeholder:text-muted-foreground transition-all duration-200 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 focus:shadow-[var(--glow-accent)]"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={loading || !passphrase}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-accent py-3.5 text-sm font-semibold text-accent-foreground shadow-[var(--shadow-md)] transition-all duration-200 hover:shadow-[var(--glow-accent)] hover:brightness-110 disabled:opacity-50 active:scale-[0.98]"
-              >
-                {loading ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Signing in…
-                  </>
-                ) : (
-                  "Sign in"
-                )}
-              </button>
-            </form>
-          </>
-        ) : (
-          <button
-            onClick={() => setShowPassphrase(true)}
-            className="w-full text-center text-xs text-muted-foreground hover:text-secondary-foreground transition-colors"
-          >
-            Use passphrase instead
-          </button>
-        )}
       </div>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-screen items-center justify-center bg-background">
+          <Loader2 className="h-8 w-8 animate-spin text-accent" />
+        </div>
+      }
+    >
+      <LoginContent />
+    </Suspense>
   );
 }
