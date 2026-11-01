@@ -1,6 +1,24 @@
 "use client";
 
-import { Component, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from "react";
+/**
+ * ChatThread — full agent chat UI with assistant-ui + AI SDK.
+ *
+ * Architecture (mirrored from portal/src/components/explore/thread.tsx):
+ *   Browser (React) ←SSE→ Next.js /api/chat (relay) ←HTTP→ Hermes API
+ *
+ * Uses AssistantChatTransport + useChat + useAISDKRuntime for native
+ * assistant-ui stream protocol consumption — tool calls, reasoning,
+ * data parts all work automatically.
+ */
+
+import {
+  Component,
+  useEffect,
+  useRef,
+  useState,
+  type ErrorInfo,
+  type ReactNode,
+} from "react";
 import {
   ActionBarPrimitive,
   AssistantRuntimeProvider,
@@ -26,23 +44,183 @@ import { useTradingMode } from "@/providers/TradingModeProvider";
 export function ChatThread() {
   return (
     <ChatErrorBoundary>
-      <ChatThreadInner />
+      <ChatThreadOuter />
     </ChatErrorBoundary>
   );
 }
 
-function ChatThreadInner() {
-  const [transport] = useState(
-    () => new AssistantChatTransport({ api: "/api/chat" })
+/* ── Outer wrapper: manages session lifecycle ───────────── */
+
+function ChatThreadOuter() {
+  const [chatKey, setChatKey] = useState(0);
+  const [showClearDialog, setShowClearDialog] = useState(false);
+  const sessionIdRef = useRef<string | null>(null);
+
+  return (
+    <>
+      <ChatThreadInner
+        key={chatKey}
+        onNewChat={() => setShowClearDialog(true)}
+        onSessionId={(id) => {
+          sessionIdRef.current = id;
+        }}
+      />
+      {showClearDialog && (
+        <ClearChatDialog
+          onClear={() => {
+            const sid = sessionIdRef.current;
+            if (sid) {
+              fetch(`/api/threads/${encodeURIComponent(sid)}`, {
+                method: "DELETE",
+              }).catch(() => {});
+              sessionIdRef.current = null;
+            }
+            setChatKey((k) => k + 1);
+            setShowClearDialog(false);
+          }}
+          onCancel={() => setShowClearDialog(false)}
+        />
+      )}
+    </>
   );
+}
+
+/* ── Inner: runtime + transport wiring ──────────────────── */
+
+function ChatThreadInner({
+  onNewChat,
+  onSessionId,
+}: {
+  onNewChat: () => void;
+  onSessionId: (id: string) => void;
+}) {
+  const onSessionIdRef = useRef(onSessionId);
+  onSessionIdRef.current = onSessionId;
+  const capturedRef = useRef(false);
+
+  const [transport] = useState(
+    () =>
+      new AssistantChatTransport({
+        api: "/api/chat",
+        fetch: async (input, init) => {
+          const res = await globalThis.fetch(input, init);
+          if (capturedRef.current || !res.body) return res;
+
+          const [branch, passThrough] = res.body.tee();
+          const reader = branch.getReader();
+          const decoder = new TextDecoder();
+
+          (async () => {
+            try {
+              let buf = "";
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                buf += decoder.decode(value, { stream: true });
+                const match = buf.match(
+                  /"type"\s*:\s*"data-session-id"[^}]*"sessionId"\s*:\s*"([^"]+)"/
+                );
+                if (match) {
+                  capturedRef.current = true;
+                  onSessionIdRef.current(match[1]);
+                  reader.cancel();
+                  break;
+                }
+                if (buf.length > 4000) buf = buf.slice(-2000);
+              }
+            } catch {
+              /* stream cancelled or ended */
+            }
+          })();
+
+          return new Response(passThrough, {
+            headers: res.headers,
+            status: res.status,
+          });
+        },
+      })
+  );
+
   const chat = useChat({ transport });
   const runtime = useAISDKRuntime(chat);
   const config = AuiConfig({ tools: Tools({ toolkit: agentToolkit }) });
 
   return (
     <AssistantRuntimeProvider runtime={runtime} config={config}>
-      <Thread />
+      <Thread onNewChat={onNewChat} />
     </AssistantRuntimeProvider>
+  );
+}
+
+/* ── Clear Chat Dialog ──────────────────────────────────── */
+
+function ClearChatDialog({
+  onClear,
+  onCancel,
+}: {
+  onClear: () => void;
+  onCancel: () => void;
+}) {
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") onCancel();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onCancel]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm"
+      onClick={onCancel}
+    >
+      <div
+        className="relative w-full max-w-sm rounded-2xl border border-border/60 bg-card p-6 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          onClick={onCancel}
+          className="absolute right-4 top-4 flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground"
+          aria-label="Close"
+        >
+          <svg
+            className="h-4 w-4"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2}
+          >
+            <path strokeLinecap="round" d="M18 6 6 18M6 6l12 12" />
+          </svg>
+        </button>
+
+        <h2 className="text-lg font-semibold text-foreground">
+          Clear current chat?
+        </h2>
+        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+          Your current conversation will be discarded. Start a fresh
+          session with the agent.
+        </p>
+
+        <div className="mt-6 flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={onClear}
+            className="flex h-11 w-full items-center justify-center rounded-full border border-border/70 text-sm font-medium text-foreground transition-colors hover:bg-muted"
+          >
+            Clear chat
+          </button>
+          <button
+            type="button"
+            onClick={onCancel}
+            className="flex h-11 w-full items-center justify-center rounded-full text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+          >
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -62,7 +240,11 @@ class ChatErrorBoundary extends Component<
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error("[chat] error boundary caught:", error, info.componentStack);
+    console.error(
+      "[chat] error boundary caught:",
+      error,
+      info.componentStack
+    );
   }
 
   render() {
@@ -91,7 +273,7 @@ class ChatErrorBoundary extends Component<
 
 /* ── Thread Layout ──────────────────────────────────────── */
 
-function Thread() {
+function Thread({ onNewChat }: { onNewChat: () => void }) {
   return (
     <ThreadPrimitive.Root className="relative flex h-full min-h-0 flex-col">
       <ReplyAnnouncer />
@@ -101,18 +283,23 @@ function Thread() {
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 sm:px-6"
       >
         <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col py-8">
-          <AuiIf condition={(state) => state.thread.messages.length === 0}>
+          <AuiIf
+            condition={(state) => state.thread.messages.length === 0}
+          >
             <EmptyState />
           </AuiIf>
           <ThreadPrimitive.Messages>
             {({ message }) =>
-              message.role === "user" ? <UserMessage /> : <AssistantMessage />
+              message.role === "user" ? (
+                <UserMessage />
+              ) : (
+                <AssistantMessage />
+              )
             }
           </ThreadPrimitive.Messages>
         </div>
       </ThreadPrimitive.Viewport>
 
-      {/* Bottom bar: scroll-to-bottom + composer */}
       <div className="relative shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
         <div className="pointer-events-none absolute inset-x-0 -top-8 h-8 bg-gradient-to-t from-background to-transparent" />
         <div className="relative mx-auto w-full max-w-3xl">
@@ -122,7 +309,7 @@ function Thread() {
           >
             Latest ↓
           </ThreadPrimitive.ScrollToBottom>
-          <Composer />
+          <Composer onNewChat={onNewChat} />
           <ComposerFooter />
         </div>
       </div>
@@ -166,8 +353,8 @@ function EmptyState() {
         Altoguarda Agent
       </h1>
       <p className="mt-3 max-w-md text-sm leading-relaxed text-muted-foreground">
-        Your swing trading assistant. Ask about your portfolio, scan for setups,
-        analyze risk, or get your daily briefing.
+        Your swing trading assistant. Ask about your portfolio, scan for
+        setups, analyze risk, or get your daily briefing.
       </p>
       <div className="mt-8 flex flex-wrap items-center justify-center gap-2">
         {SUGGESTIONS.map((s) => (
@@ -187,14 +374,40 @@ function EmptyState() {
 
 /* ── Composer ────────────────────────────────────────────── */
 
-function Composer() {
+function Composer({ onNewChat }: { onNewChat?: () => void }) {
+  const hasMessages = useAuiState(
+    (state) => state.thread.messages.length > 0
+  );
+
   return (
-    <ComposerPrimitive.Root className="flex items-end gap-2 rounded-[1.75rem] border border-border/70 bg-card/40 py-2 pl-4 pr-2 backdrop-blur-md focus-within:border-accent/50 transition-colors">
+    <ComposerPrimitive.Root className="flex items-end gap-2 rounded-[1.75rem] border border-border/70 bg-card/40 py-2 pl-2 pr-2 backdrop-blur-md transition-colors focus-within:border-accent/50">
+      {onNewChat && hasMessages && (
+        <button
+          type="button"
+          aria-label="New chat"
+          onClick={onNewChat}
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <svg
+            className="h-5 w-5"
+            fill="none"
+            viewBox="0 0 24 24"
+            strokeWidth={1.8}
+            stroke="currentColor"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M12 4.5v15m7.5-7.5h-15"
+            />
+          </svg>
+        </button>
+      )}
       <ComposerPrimitive.Input
         autoFocus
         rows={1}
         placeholder="Ask about your portfolio, market, or trades..."
-        className="max-h-40 min-h-10 flex-1 resize-none bg-transparent py-2 text-[15px] leading-relaxed text-foreground outline-none placeholder:text-muted-foreground"
+        className="max-h-40 min-h-10 flex-1 resize-none bg-transparent py-2 pl-2 text-[15px] leading-relaxed text-foreground outline-none placeholder:text-muted-foreground"
       />
       <AuiIf condition={(state) => state.thread.isRunning}>
         <StopButton />
@@ -215,10 +428,16 @@ function ComposerFooter() {
   const { mode } = useTradingMode();
   return (
     <p className="px-2 pt-2 text-center text-[11px] leading-relaxed text-muted-foreground">
-      <span className={mode === "LIVE" ? "font-semibold text-live-mode" : "text-paper-mode"}>
+      <span
+        className={
+          mode === "LIVE"
+            ? "font-semibold text-live-mode"
+            : "text-paper-mode"
+        }
+      >
         {mode}
-      </span>
-      {" "}mode · Agent proposes only — all trades require explicit approval
+      </span>{" "}
+      mode · Agent proposes only — all trades require explicit approval
     </p>
   );
 }
@@ -245,7 +464,9 @@ function UserMessage() {
     <MessagePrimitive.Root className="mb-6 flex justify-end">
       <div className="max-w-[85%] whitespace-pre-wrap rounded-3xl rounded-br-lg border border-accent/20 bg-accent/5 px-4 py-2.5 text-[15px] leading-relaxed text-foreground">
         <MessagePrimitive.Parts>
-          {({ part }) => (part.type === "text" ? <UserText /> : null)}
+          {({ part }) =>
+            part.type === "text" ? <UserText /> : null
+          }
         </MessagePrimitive.Parts>
       </div>
     </MessagePrimitive.Root>
@@ -265,6 +486,7 @@ function AssistantMessage() {
           if (part.type === "reasoning") return <ReasoningDisplay />;
           if (part.type === "text") return <AssistantText />;
           if (part.type === "tool-call") return <ToolCallUI />;
+          if (part.type === "data") return <DataPartDisplay />;
           return null;
         }}
       </MessagePrimitive.Parts>
@@ -289,7 +511,7 @@ function AssistantMessage() {
 
 function AssistantText() {
   const part = useAuiState(
-    (state) => (state.part.type === "text" ? state.part : null),
+    (state) => (state.part.type === "text" ? state.part : null)
   );
   if (!part) return null;
   const running = part.status?.type === "running";
@@ -309,7 +531,7 @@ function AssistantText() {
 
 function ReasoningDisplay() {
   const part = useAuiState(
-    (state) => (state.part.type === "reasoning" ? state.part : null),
+    (state) => (state.part.type === "reasoning" ? state.part : null)
   );
   const [collapsed, setCollapsed] = useState(false);
   const wasRunning = useRef(true);
@@ -339,7 +561,9 @@ function ReasoningDisplay() {
         ) : (
           <span>💭</span>
         )}
-        <span>{running ? "Thinking\u2026" : "Thought process"}</span>
+        <span>
+          {running ? "Thinking\u2026" : "Thought process"}
+        </span>
         {!running && (
           <svg
             className={`h-3 w-3 transition-transform ${collapsed ? "" : "rotate-180"}`}
@@ -365,11 +589,52 @@ function ReasoningDisplay() {
   );
 }
 
+/* ── Data Part Display ──────────────────────────────────── */
+
+function DataPartDisplay() {
+  const part = useAuiState(
+    (state) => (state.part.type === "data" ? state.part : null)
+  );
+  const messageRunning = useAuiState(
+    (state) => state.message.status?.type === "running"
+  );
+
+  if (!part) return null;
+
+  const name = (part as { name?: string }).name;
+  const data = (part as { data?: Record<string, unknown> }).data;
+
+  if (name === "agent-status") {
+    const statusText =
+      typeof data?.text === "string" ? data.text : "";
+    if (!statusText || !messageRunning) return null;
+    return (
+      <div className="my-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
+        <span>{statusText}</span>
+      </div>
+    );
+  }
+
+  if (name === "agent-log") {
+    const logText =
+      typeof data?.text === "string" ? data.text : "";
+    if (!logText) return null;
+    return (
+      <div className="my-1.5 rounded-lg border border-border/30 bg-muted/20 px-3 py-1.5 text-xs text-muted-foreground">
+        {logText}
+      </div>
+    );
+  }
+
+  return null;
+}
+
 /* ── Tool Call UI ───────────────────────────────────────── */
 
 function ToolCallUI() {
   const part = useAuiState(
-    (state) => (state.part.type === "tool-call" ? state.part : null),
+    (state) => (state.part.type === "tool-call" ? state.part : null)
   );
   if (!part) return null;
 
@@ -378,8 +643,14 @@ function ToolCallUI() {
   const result = part.result as Record<string, unknown> | undefined;
   const dynamicLabel =
     typeof args?.command === "string" ? args.command : null;
+  const argEmoji =
+    typeof args?.emoji === "string" ? args.emoji : null;
   const resultSummary =
     typeof result?.summary === "string" ? result.summary : null;
+  const resultEmoji =
+    typeof result?.emoji === "string" ? result.emoji : null;
+  const resultLabel =
+    typeof result?.label === "string" ? result.label : null;
   const duration =
     typeof result?.duration_s === "number" ? result.duration_s : null;
 
@@ -393,9 +664,16 @@ function ToolCallUI() {
     create_order: "📝",
     morning_briefing: "☀️",
     risk_summary: "🛡️",
+    terminal: "💻",
+    web_search: "🔍",
+    delegate_task: "🤖",
+    memory: "🧠",
   };
 
-  const emoji = TOOL_EMOJIS[part.toolName] ?? "⚙️";
+  const emoji =
+    argEmoji ?? resultEmoji ?? TOOL_EMOJIS[part.toolName] ?? "⚙️";
+  const displayLabel =
+    dynamicLabel ?? resultLabel ?? null;
 
   if (isRunning) {
     return (
@@ -404,7 +682,8 @@ function ToolCallUI() {
           <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
           <span>{emoji}</span>
           <span>
-            {dynamicLabel ?? `${part.toolName.replace(/_/g, " ")}\u2026`}
+            {displayLabel ??
+              `${part.toolName.replace(/_/g, " ")}\u2026`}
           </span>
         </span>
       </div>
@@ -417,8 +696,10 @@ function ToolCallUI() {
         <span className="text-profit">✓</span>
         <span>{emoji}</span>
         <span>
-          {dynamicLabel ?? part.toolName.replace(/_/g, " ")}
-          {resultSummary ? ` — ${resultSummary}` : ""}
+          {displayLabel ?? part.toolName.replace(/_/g, " ")}
+          {resultSummary && !displayLabel
+            ? ` — ${resultSummary}`
+            : ""}
         </span>
       </span>
       {duration !== null && (
@@ -436,7 +717,7 @@ function ToolCallUI() {
 
 function AssistantActionBar() {
   const isRunning = useAuiState(
-    (state) => state.message.status?.type === "running",
+    (state) => state.message.status?.type === "running"
   );
   if (isRunning) return null;
 
@@ -508,14 +789,16 @@ const STALL_TIMEOUT_MS = 30_000;
 
 function StallDetector() {
   const isRunning = useAuiState(
-    (state) => state.message.status?.type === "running",
+    (state) => state.message.status?.type === "running"
   );
   const hasContent = useAuiState(
     (state) =>
       state.message.content?.some(
         (part: { type: string; text?: string }) =>
-          part.type === "text" && (part.text?.length ?? 0) > 0,
-      ) ?? false,
+          (part.type === "text" && (part.text?.length ?? 0) > 0) ||
+          part.type === "tool-call" ||
+          part.type === "reasoning"
+      ) ?? false
   );
   const [stalled, setStalled] = useState(false);
   const aui = useAui();
@@ -525,7 +808,10 @@ function StallDetector() {
       setStalled(false);
       return;
     }
-    const timer = window.setTimeout(() => setStalled(true), STALL_TIMEOUT_MS);
+    const timer = window.setTimeout(
+      () => setStalled(true),
+      STALL_TIMEOUT_MS
+    );
     return () => window.clearTimeout(timer);
   }, [isRunning, hasContent]);
 
@@ -547,7 +833,7 @@ function StallDetector() {
 
 function MessageLoadingIndicator() {
   const isRunning = useAuiState(
-    (state) => state.message.status?.type === "running",
+    (state) => state.message.status?.type === "running"
   );
   const hasContent = useAuiState(
     (state) =>
@@ -555,8 +841,8 @@ function MessageLoadingIndicator() {
         (part: { type: string; text?: string }) =>
           (part.type === "text" && (part.text?.length ?? 0) > 0) ||
           part.type === "tool-call" ||
-          part.type === "reasoning",
-      ) ?? false,
+          part.type === "reasoning"
+      ) ?? false
   );
 
   if (!isRunning || hasContent) return null;
@@ -565,7 +851,10 @@ function MessageLoadingIndicator() {
 
 function Typing() {
   return (
-    <span className="inline-flex items-center gap-1 py-2" aria-hidden="true">
+    <span
+      className="inline-flex items-center gap-1 py-2"
+      aria-hidden="true"
+    >
       <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-muted-foreground" />
       <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-muted-foreground [animation-delay:150ms]" />
       <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-muted-foreground [animation-delay:300ms]" />

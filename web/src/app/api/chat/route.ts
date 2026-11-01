@@ -9,7 +9,8 @@
  * Response: SSE stream (assistant-ui v1 protocol)
  */
 
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
+import { allowRequest, clientAddress } from "@/lib/rate-limit";
 
 export const maxDuration = 120;
 
@@ -17,6 +18,12 @@ const HERMES_API_URL = process.env.HERMES_API_URL ?? "";
 const HERMES_API_KEY = process.env.HERMES_API_KEY ?? "";
 const HERMES_MODEL = process.env.HERMES_MODEL ?? "altoguarda-paper";
 const HERMES_TIMEOUT = parseInt(process.env.HERMES_TIMEOUT_MS ?? "120000", 10);
+
+const RATE_LIMIT_MAX = parseInt(process.env.CHAT_RATE_LIMIT_MAX ?? "30", 10);
+const RATE_LIMIT_WINDOW = parseInt(
+  process.env.CHAT_RATE_LIMIT_WINDOW_MS ?? "60000",
+  10
+);
 
 const SYSTEM_PROMPT = `You are the Altoguarda trading assistant running in ${process.env.TRADING_MODE ?? "PAPER"} mode. Help the user with portfolio status, market scanning, trade planning, risk analysis, and daily briefings. All trades require explicit human approval before execution.`;
 
@@ -27,6 +34,16 @@ interface UIMessage {
 }
 
 export async function POST(req: NextRequest) {
+  if (
+    !allowRequest(
+      clientAddress(req),
+      RATE_LIMIT_MAX,
+      RATE_LIMIT_WINDOW
+    )
+  ) {
+    return text("Too many messages. Wait a moment, then try again.", 429);
+  }
+
   let payload: unknown;
   try {
     payload = await req.json();

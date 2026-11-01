@@ -6,6 +6,7 @@ import { Bell, User, Moon, Sun, Search, LogOut, Settings, BookOpen } from "lucid
 import type { ServiceHealth } from "@/types/trading";
 import { ModeBadge } from "./ModeBadge";
 import { HealthDot } from "./HealthDot";
+import { AgentStatusButton } from "./AgentStatusButton";
 import { Tooltip } from "@/components/ui/Tooltip";
 import {
   DropdownMenu,
@@ -45,6 +46,8 @@ export function Header({ systemHealth, unreadAlerts }: HeaderProps) {
           </span>
         </Tooltip>
         <ModeBadge />
+        <div className="h-4 w-px bg-border" />
+        <AgentStatusButton />
       </div>
 
       {/* Right: Actions */}
