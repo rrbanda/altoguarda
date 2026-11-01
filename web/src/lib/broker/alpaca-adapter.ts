@@ -26,6 +26,18 @@ import type {
   SubmitOrderResult,
   InstrumentInfo,
   SessionHealth,
+  PortfolioHistory,
+  PortfolioHistoryParams,
+  AccountActivity,
+  AccountActivityParams,
+  MarketClock,
+  MarketCalendarDay,
+  CorporateAction,
+  MarketMoversResult,
+  MostActiveStock,
+  NewsArticle,
+  Bar,
+  HistoricalBarsParams,
 } from "./types";
 
 const ALPACA_PAPER_HOST = "paper-api.alpaca.markets";
@@ -111,6 +123,13 @@ export class AlpacaAdapter implements BrokerAdapter {
     options: RequestInit = {}
   ): Promise<T> {
     return this.request<T>(`${this.dataUrl}${path}`, options);
+  }
+
+  private async dataBeta<T>(
+    path: string,
+    options: RequestInit = {}
+  ): Promise<T> {
+    return this.request<T>(`https://data.alpaca.markets${path}`, options);
   }
 
   // ── Session ──
@@ -297,18 +316,42 @@ export class AlpacaAdapter implements BrokerAdapter {
     try {
       const alpacaPayload: Record<string, unknown> = {
         symbol: payload.symbol.toUpperCase(),
-        qty: payload.quantity,
         side: payload.side.toLowerCase(),
         type: mapOrderTypeToAlpaca(payload.orderType),
         time_in_force: payload.timeInForce.toLowerCase(),
         client_order_id: payload.clientOrderId,
       };
 
+      // Notional (fractional) vs quantity
+      if (payload.notional != null) {
+        alpacaPayload.notional = payload.notional;
+      } else {
+        alpacaPayload.qty = payload.quantity;
+      }
+
       if (payload.limitPrice != null) {
         alpacaPayload.limit_price = payload.limitPrice;
       }
       if (payload.stopPrice != null) {
         alpacaPayload.stop_price = payload.stopPrice;
+      }
+
+      // Trailing stop parameters
+      if (payload.trailPrice != null) {
+        alpacaPayload.trail_price = String(payload.trailPrice);
+      }
+      if (payload.trailPercent != null) {
+        alpacaPayload.trail_percent = String(payload.trailPercent);
+      }
+
+      // Extended hours
+      if (payload.extendedHours) {
+        alpacaPayload.extended_hours = true;
+      }
+
+      // Order class (bracket, oco, oto)
+      if (payload.orderClass && payload.orderClass !== "simple") {
+        alpacaPayload.order_class = payload.orderClass;
       }
 
       const order = await this.trading<AlpacaOrder>("/orders", {
@@ -430,6 +473,9 @@ export class AlpacaAdapter implements BrokerAdapter {
       if (updates.stopPrice != null) payload.stop_price = updates.stopPrice;
       if (updates.timeInForce != null)
         payload.time_in_force = updates.timeInForce.toLowerCase();
+      if (updates.trailPrice != null || updates.trailPercent != null) {
+        payload.trail = String(updates.trailPrice ?? updates.trailPercent);
+      }
 
       const order = await this.trading<AlpacaOrder>(
         `/orders/${orderId}`,
@@ -453,6 +499,280 @@ export class AlpacaAdapter implements BrokerAdapter {
         error: err instanceof Error ? err.message : "Replace failed",
       };
     }
+  }
+
+  // ── Portfolio History ──
+
+  async getPortfolioHistory(
+    params: PortfolioHistoryParams = {}
+  ): Promise<PortfolioHistory> {
+    const qs = new URLSearchParams();
+    if (params.period) qs.set("period", params.period);
+    if (params.timeframe) qs.set("timeframe", params.timeframe);
+    if (params.intraday_reporting) qs.set("intraday_reporting", params.intraday_reporting);
+    if (params.pnl_reset) qs.set("pnl_reset", params.pnl_reset);
+    if (params.start) qs.set("start", params.start);
+    if (params.end) qs.set("end", params.end);
+
+    const query = qs.toString();
+    const path = `/account/portfolio/history${query ? `?${query}` : ""}`;
+    return this.trading<PortfolioHistory>(path);
+  }
+
+  // ── Account Activities ──
+
+  async getAccountActivities(
+    params: AccountActivityParams = {}
+  ): Promise<AccountActivity[]> {
+    const qs = new URLSearchParams();
+    if (params.activity_types) qs.set("activity_types", params.activity_types);
+    if (params.date) qs.set("date", params.date);
+    if (params.after) qs.set("after", params.after);
+    if (params.until) qs.set("until", params.until);
+    if (params.direction) qs.set("direction", params.direction);
+    if (params.page_size) qs.set("page_size", String(params.page_size));
+    if (params.page_token) qs.set("page_token", params.page_token);
+
+    const query = qs.toString();
+    const path = `/account/activities${query ? `?${query}` : ""}`;
+    const activities = await this.trading<AccountActivity[]>(path);
+    return Array.isArray(activities) ? activities : [];
+  }
+
+  // ── Account Configuration ──
+
+  async getAccountConfig(): Promise<Record<string, string>> {
+    return this.trading<Record<string, string>>("/account/configurations");
+  }
+
+  async updateAccountConfig(
+    config: Record<string, string>
+  ): Promise<Record<string, string>> {
+    return this.trading<Record<string, string>>("/account/configurations", {
+      method: "PATCH",
+      body: JSON.stringify(config),
+    });
+  }
+
+  // ── Market Clock ──
+
+  async getMarketClock(): Promise<MarketClock> {
+    return this.trading<MarketClock>("/clock");
+  }
+
+  // ── Market Calendar ──
+
+  async getMarketCalendar(
+    start?: string,
+    end?: string
+  ): Promise<MarketCalendarDay[]> {
+    const qs = new URLSearchParams();
+    if (start) qs.set("start", start);
+    if (end) qs.set("end", end);
+    const query = qs.toString();
+    const cal = await this.trading<MarketCalendarDay[]>(
+      `/calendar${query ? `?${query}` : ""}`
+    );
+    return Array.isArray(cal) ? cal : [];
+  }
+
+  // ── Corporate Actions ──
+
+  async getCorporateActions(
+    symbols: string[],
+    types?: string[],
+    start?: string,
+    end?: string
+  ): Promise<CorporateAction[]> {
+    const qs = new URLSearchParams();
+    qs.set("symbols", symbols.join(","));
+    if (types?.length) qs.set("types", types.join(","));
+    if (start) qs.set("date_from", start);
+    if (end) qs.set("date_to", end);
+
+    const result = await this.dataBeta<Record<string, CorporateAction[]>>(
+      `/v1beta1/corporate-actions?${qs.toString()}`
+    );
+
+    // Flatten the keyed result (keys are CA types: "reverse_splits", "dividends", etc.)
+    const all: CorporateAction[] = [];
+    for (const caList of Object.values(result)) {
+      if (Array.isArray(caList)) all.push(...caList);
+    }
+    return all;
+  }
+
+  // ── Market Movers ──
+
+  async getMarketMovers(
+    marketType: string = "stocks"
+  ): Promise<MarketMoversResult> {
+    const result = await this.dataBeta<{
+      gainers: AlpacaMover[];
+      losers: AlpacaMover[];
+      last_updated: string;
+    }>(`/v1beta1/screener/${marketType}/movers?top=20`);
+
+    const mapMover = (m: AlpacaMover) => ({
+      symbol: m.symbol,
+      price: parseFloat(m.price),
+      change: parseFloat(m.change),
+      percent_change: parseFloat(m.percent_change),
+      trade_count: m.trade_count,
+      volume: m.volume,
+    });
+
+    return {
+      gainers: (result.gainers ?? []).map(mapMover),
+      losers: (result.losers ?? []).map(mapMover),
+      last_updated: result.last_updated ?? new Date().toISOString(),
+    };
+  }
+
+  // ── Most Active Stocks ──
+
+  async getMostActiveStocks(
+    by: "volume" | "trades" = "volume",
+    top: number = 20
+  ): Promise<MostActiveStock[]> {
+    const result = await this.dataBeta<{
+      most_actives: Array<{
+        symbol: string;
+        volume: number;
+        trade_count: number;
+      }>;
+    }>(`/v1beta1/screener/stocks/most-actives?by=${by}&top=${top}`);
+
+    return (result.most_actives ?? []).map((a) => ({
+      symbol: a.symbol,
+      volume: a.volume,
+      trade_count: a.trade_count,
+    }));
+  }
+
+  // ── News ──
+
+  async getNews(
+    params: {
+      symbols?: string;
+      start?: string;
+      end?: string;
+      limit?: number;
+    } = {}
+  ): Promise<NewsArticle[]> {
+    const qs = new URLSearchParams();
+    if (params.symbols) qs.set("symbols", params.symbols);
+    if (params.start) qs.set("start", params.start);
+    if (params.end) qs.set("end", params.end);
+    if (params.limit) qs.set("limit", String(params.limit));
+    qs.set("sort", "desc");
+
+    const query = qs.toString();
+    const result = await this.dataBeta<{ news: NewsArticle[] }>(
+      `/v1beta1/news${query ? `?${query}` : ""}`
+    );
+    return result.news ?? [];
+  }
+
+  // ── Historical Bars ──
+
+  async getHistoricalBars(
+    symbol: string,
+    params: HistoricalBarsParams
+  ): Promise<Bar[]> {
+    const qs = new URLSearchParams();
+    qs.set("timeframe", params.timeframe);
+    if (params.start) qs.set("start", params.start);
+    if (params.end) qs.set("end", params.end);
+    if (params.limit) qs.set("limit", String(params.limit));
+    if (params.feed) qs.set("feed", params.feed);
+    if (params.sort) qs.set("sort", params.sort);
+
+    const result = await this.data<{ bars: Bar[]; next_page_token?: string }>(
+      `/stocks/${symbol.toUpperCase()}/bars?${qs.toString()}`
+    );
+    return result.bars ?? [];
+  }
+
+  // ── Order by Client Order ID ──
+
+  async getOrderByClientId(clientOrderId: string): Promise<BrokerOrder | null> {
+    try {
+      const order = await this.trading<AlpacaOrder>(
+        `/orders:by_client_order_id?client_order_id=${encodeURIComponent(clientOrderId)}`
+      );
+      return mapAlpacaOrder(order);
+    } catch (err) {
+      if (err instanceof AlpacaError && err.statusCode === 404) return null;
+      throw err;
+    }
+  }
+
+  // ── Close Position ──
+
+  async closePosition(
+    symbol: string,
+    qty?: number,
+    percentage?: number
+  ): Promise<SubmitOrderResult> {
+    try {
+      const qs = new URLSearchParams();
+      if (qty != null) qs.set("qty", String(qty));
+      else if (percentage != null) qs.set("percentage", String(percentage));
+
+      const query = qs.toString();
+      const order = await this.trading<AlpacaOrder>(
+        `/positions/${symbol.toUpperCase()}${query ? `?${query}` : ""}`,
+        { method: "DELETE" }
+      );
+
+      return {
+        success: true,
+        brokerOrderId: order.id,
+        clientOrderId: order.client_order_id ?? symbol,
+        status: "SUBMITTED",
+      };
+    } catch (err) {
+      return {
+        success: false,
+        clientOrderId: symbol,
+        status: "FAILED",
+        error: err instanceof Error ? err.message : "Close position failed",
+      };
+    }
+  }
+
+  // ── Close All Positions ──
+
+  async closeAllPositions(
+    cancelOrders: boolean = true
+  ): Promise<Array<{ symbol: string; success: boolean; orderId?: string }>> {
+    const qs = new URLSearchParams();
+    if (cancelOrders) qs.set("cancel_orders", "true");
+
+    const results = await this.trading<
+      Array<{ symbol: string; status: number; body?: { id?: string } }>
+    >(`/positions?${qs.toString()}`, { method: "DELETE" });
+
+    if (!Array.isArray(results)) return [];
+
+    return results.map((r) => ({
+      symbol: r.symbol,
+      success: r.status === 200,
+      orderId: r.body?.id,
+    }));
+  }
+
+  // ── WebSocket URL helper ──
+
+  get streamUrl(): string {
+    return this._mode === "PAPER"
+      ? "wss://paper-api.alpaca.markets/stream"
+      : "wss://api.alpaca.markets/stream";
+  }
+
+  get credentials(): { keyId: string; secretKey: string } {
+    return { keyId: this.keyId, secretKey: this.secretKey };
   }
 }
 
@@ -495,11 +815,17 @@ interface AlpacaOrder {
   limit_price?: string;
   stop_price?: string;
   filled_avg_price?: string;
+  trail_price?: string;
+  trail_percent?: string;
+  hwm?: string;
   time_in_force: string;
   status: string;
   created_at: string;
   updated_at: string;
   filled_at?: string;
+  expired_at?: string;
+  canceled_at?: string;
+  extended_hours?: boolean;
   order_class?: string;
   legs?: AlpacaOrder[];
 }
@@ -525,6 +851,15 @@ interface AlpacaCancelAllResult {
   status: number;
 }
 
+interface AlpacaMover {
+  symbol: string;
+  price: string;
+  change: string;
+  percent_change: string;
+  trade_count?: number;
+  volume?: number;
+}
+
 // ── Helpers ──
 
 function mapAlpacaOrder(o: AlpacaOrder): BrokerOrder {
@@ -541,11 +876,19 @@ function mapAlpacaOrder(o: AlpacaOrder): BrokerOrder {
     avgFillPrice: o.filled_avg_price
       ? parseFloat(o.filled_avg_price)
       : undefined,
+    trailPrice: o.trail_price ? parseFloat(o.trail_price) : undefined,
+    trailPercent: o.trail_percent ? parseFloat(o.trail_percent) : undefined,
+    hwm: o.hwm ? parseFloat(o.hwm) : undefined,
     timeInForce: o.time_in_force.toUpperCase(),
     status: mapAlpacaStatus(o.status),
+    orderClass: o.order_class,
     parentOrderId: undefined,
+    legs: o.legs?.map(mapAlpacaOrder),
     createdAt: o.created_at,
     filledAt: o.filled_at,
+    expiredAt: o.expired_at ?? undefined,
+    canceledAt: o.canceled_at ?? undefined,
+    extendedHours: o.extended_hours,
   };
 }
 
@@ -555,18 +898,20 @@ function mapOrderTypeToAlpaca(type: string): string {
     case "LIMIT": return "limit";
     case "STOP": return "stop";
     case "STOP_LIMIT": return "stop_limit";
+    case "TRAILING_STOP": return "trailing_stop";
     default: return type.toLowerCase();
   }
 }
 
 function reverseMapOrderType(
   alpacaType: string
-): "MARKET" | "LIMIT" | "STOP" | "STOP_LIMIT" {
+): "MARKET" | "LIMIT" | "STOP" | "STOP_LIMIT" | "TRAILING_STOP" {
   switch (alpacaType) {
     case "market": return "MARKET";
     case "limit": return "LIMIT";
     case "stop": return "STOP";
     case "stop_limit": return "STOP_LIMIT";
+    case "trailing_stop": return "TRAILING_STOP";
     default: return "MARKET";
   }
 }

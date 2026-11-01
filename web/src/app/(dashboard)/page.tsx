@@ -12,6 +12,12 @@ import { CircuitBreakers } from "@/components/overview/CircuitBreakers";
 import { Card, CardTitle } from "@/components/ui/Card";
 import { CardSkeleton, Skeleton } from "@/components/ui/Skeleton";
 import { GettingStartedSteps } from "@/components/ui/EmptyState";
+import { MarketStatusBar } from "@/components/overview/MarketStatusBar";
+import { EquityChart } from "@/components/overview/EquityChart";
+import { MarketMoversPanel } from "@/components/overview/MarketMoversPanel";
+import { ActivityFeed } from "@/components/overview/ActivityFeed";
+import { NewsFeed } from "@/components/overview/NewsFeed";
+import { TradeUpdatesPanel } from "@/components/overview/TradeUpdatesPanel";
 import { useAccount } from "@/lib/hooks/use-account";
 import { usePositions } from "@/lib/hooks/use-positions";
 import { useRisk } from "@/lib/hooks/use-risk";
@@ -389,13 +395,18 @@ export default function OverviewPage() {
 
   return (
     <div className="space-y-6 animate-fade-up">
-      {/* Welcome Banner with Quick Actions */}
-      <WelcomeBanner
-        userName={user?.name}
-        positionCount={positions.length}
-        pendingCount={pendingCount}
-        unreadAlerts={alerts.length}
-      />
+      {/* Market Status + Welcome Banner */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
+        <div className="flex-1">
+          <WelcomeBanner
+            userName={user?.name}
+            positionCount={positions.length}
+            pendingCount={pendingCount}
+            unreadAlerts={alerts.length}
+          />
+        </div>
+        <MarketStatusBar />
+      </div>
 
       {/* Getting Started (only shown when no positions yet) */}
       <GettingStartedCard
@@ -403,6 +414,9 @@ export default function OverviewPage() {
         hasProposals={pendingCount > 0}
         hasBriefings={true}
       />
+
+      {/* Portfolio Equity Chart */}
+      <EquityChart />
 
       {/* Key metrics */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 stagger-children">
@@ -430,6 +444,16 @@ export default function OverviewPage() {
         alerts={alerts}
         circuitBreakers={circuitBreakers}
       />
+
+      {/* Market Intelligence + Activity */}
+      <div className="grid gap-4 lg:grid-cols-3">
+        <MarketMoversPanel />
+        <ActivityFeed />
+        <NewsFeed />
+      </div>
+
+      {/* Live Trade Updates */}
+      <TradeUpdatesPanel />
     </div>
   );
 }

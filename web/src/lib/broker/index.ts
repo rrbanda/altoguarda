@@ -25,6 +25,21 @@ export type {
   SubmitOrderResult,
   InstrumentInfo,
   SessionHealth,
+  PortfolioHistory,
+  PortfolioHistoryParams,
+  AccountActivity,
+  AccountActivityParams,
+  MarketClock,
+  MarketCalendarDay,
+  CorporateAction,
+  MarketMover,
+  MarketMoversResult,
+  MostActiveStock,
+  NewsArticle,
+  Bar,
+  HistoricalBarsParams,
+  TradeUpdate,
+  TradeUpdateHandler,
 } from "./types";
 
 const globalForBroker = globalThis as unknown as {
