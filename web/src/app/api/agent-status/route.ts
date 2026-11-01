@@ -5,6 +5,8 @@
  * Cached for 15 seconds to avoid hammering the agent.
  */
 
+export const dynamic = "force-dynamic";
+
 /**
  * Read at request time — not module scope — so the runtime env var
  * is used instead of the empty build-time value.

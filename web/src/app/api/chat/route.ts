@@ -12,6 +12,7 @@
 import { NextRequest } from "next/server";
 import { allowRequest, clientAddress } from "@/lib/rate-limit";
 
+export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
 /** Read at request time — not module scope — so runtime env is used */
