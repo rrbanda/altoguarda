@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import {
   Brain,
   BarChart3,
@@ -13,9 +14,10 @@ import {
   Shield,
   Lightbulb,
   Clock,
-  Target,
-  FileText,
-  AlertTriangle,
+  ChevronRight,
+  CheckCircle2,
+  Circle,
+  ArrowUpRight,
 } from "lucide-react";
 import Link from "next/link";
 import { cn, formatCurrency } from "@/lib/utils";
@@ -23,7 +25,6 @@ import { Card } from "@/components/ui/Card";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useProposals } from "@/lib/hooks/use-proposals";
-import { useState } from "react";
 
 /* ── Types ──────────────────────────────────────────────── */
 
@@ -94,107 +95,123 @@ interface AnalysisEntry {
   createdAt: string;
 }
 
-/* ── Conviction Badge ───────────────────────────────────── */
+/* ── Phase definitions ──────────────────────────────────── */
 
-const convictionConfig: Record<string, { bg: string; text: string; label: string }> = {
-  STRONG_BUY: { bg: "bg-emerald-600/20", text: "text-emerald-500", label: "Strong Buy" },
-  BUY: { bg: "bg-emerald-500/15", text: "text-emerald-400", label: "Buy" },
-  HOLD: { bg: "bg-amber-500/15", text: "text-amber-400", label: "Hold" },
-  UNDERWEIGHT: { bg: "bg-orange-500/15", text: "text-orange-400", label: "Underweight" },
-  SELL: { bg: "bg-red-500/20", text: "text-red-500", label: "Sell" },
+type PhaseKey = "overview" | "technical" | "fundamental" | "sentiment" | "news" | "debate" | "risk" | "lessons";
+
+const phases: { key: PhaseKey; label: string; icon: typeof Brain; color: string }[] = [
+  { key: "overview", label: "Verdict", icon: Brain, color: "text-accent" },
+  { key: "technical", label: "Technical", icon: BarChart3, color: "text-blue-500" },
+  { key: "fundamental", label: "Fundamental", icon: DollarSign, color: "text-emerald-500" },
+  { key: "sentiment", label: "Sentiment", icon: MessageCircle, color: "text-violet-500" },
+  { key: "news", label: "News", icon: Newspaper, color: "text-amber-500" },
+  { key: "debate", label: "Debate", icon: Scale, color: "text-rose-500" },
+  { key: "risk", label: "Risk", icon: Shield, color: "text-orange-500" },
+  { key: "lessons", label: "Lessons", icon: Lightbulb, color: "text-yellow-500" },
+];
+
+function phaseHasData(entry: AnalysisEntry, key: PhaseKey): boolean {
+  switch (key) {
+    case "overview": return true;
+    case "technical": return !!entry.analystReports?.technical;
+    case "fundamental": return !!entry.analystReports?.fundamental;
+    case "sentiment": return !!entry.analystReports?.sentiment;
+    case "news": return !!entry.analystReports?.news;
+    case "debate": return !!(entry.bullCase || entry.bearCase || entry.debateSummary);
+    case "risk": return !!entry.riskAssessment;
+    case "lessons": return !!(entry.pastLessonsUsed && entry.pastLessonsUsed.length > 0);
+    default: return false;
+  }
+}
+
+function completedPhaseCount(entry: AnalysisEntry): number {
+  return phases.filter((p) => p.key !== "overview" && phaseHasData(entry, p.key)).length;
+}
+
+/* ── Conviction config ──────────────────────────────────── */
+
+const convictionStyles: Record<string, { bg: string; text: string; label: string; ring: string }> = {
+  STRONG_BUY: { bg: "bg-emerald-500/10", text: "text-emerald-500", label: "Strong Buy", ring: "ring-emerald-500/30" },
+  BUY: { bg: "bg-emerald-400/10", text: "text-emerald-400", label: "Buy", ring: "ring-emerald-400/30" },
+  HOLD: { bg: "bg-amber-500/10", text: "text-amber-400", label: "Hold", ring: "ring-amber-400/30" },
+  UNDERWEIGHT: { bg: "bg-orange-500/10", text: "text-orange-400", label: "Underweight", ring: "ring-orange-400/30" },
+  SELL: { bg: "bg-red-500/10", text: "text-red-500", label: "Sell", ring: "ring-red-500/30" },
 };
 
-function ConvictionBadge({ rating }: { rating: string }) {
-  const c = convictionConfig[rating.toUpperCase()] ?? {
-    bg: "bg-muted",
-    text: "text-muted-foreground",
-    label: rating,
-  };
+/* ── Phase content renderers ────────────────────────────── */
+
+function OverviewTab({ entry }: { entry: AnalysisEntry }) {
+  const rr = entry.targetPrice && entry.entryPrice && entry.stopPrice
+    ? ((entry.targetPrice - entry.entryPrice) / (entry.entryPrice - entry.stopPrice)).toFixed(1)
+    : null;
+
   return (
-    <span className={cn("inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold", c.bg, c.text)}>
-      <TrendingUp className="h-3 w-3" />
-      {c.label}
-    </span>
+    <div className="space-y-5">
+      {/* Rationale */}
+      {entry.rationale && (
+        <p className="text-sm leading-relaxed text-foreground/80">{entry.rationale}</p>
+      )}
+
+      {/* Trade levels */}
+      <div className="grid grid-cols-4 gap-3">
+        {[
+          { label: "Entry", value: formatCurrency(entry.entryPrice), color: "text-foreground" },
+          { label: "Stop", value: formatCurrency(entry.stopPrice), color: "text-loss" },
+          { label: "Target", value: formatCurrency(entry.targetPrice), color: "text-profit" },
+          { label: "R:R", value: rr ? `${rr}:1` : "—", color: "text-accent" },
+        ].map((item) => (
+          <div key={item.label} className="rounded-lg bg-muted/30 px-3 py-2.5 text-center">
+            <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{item.label}</div>
+            <div className={cn("mt-0.5 text-sm font-semibold", item.color)}>{item.value}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Research synthesis — the verdict explanation */}
+      {entry.debateSummary && (
+        <div className="space-y-1.5">
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Research Manager Verdict</div>
+          <p className="text-sm leading-relaxed text-foreground/70">{entry.debateSummary}</p>
+        </div>
+      )}
+
+      {/* Risk consensus */}
+      {entry.riskAssessment?.consensus && (
+        <div className="rounded-lg border border-border/50 bg-muted/20 px-3 py-2">
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Risk Consensus</div>
+          <p className="mt-0.5 text-sm text-foreground/80">{entry.riskAssessment.consensus}</p>
+        </div>
+      )}
+    </div>
   );
 }
 
-/* ── Analyst Persona Cards ──────────────────────────────── */
-
-const analystPersonas = [
-  {
-    key: "technical" as const,
-    label: "Technical Analyst",
-    description: "Chart patterns, trend structure, volume, relative strength",
-    icon: BarChart3,
-    color: "text-blue-500",
-    border: "border-blue-500/20",
-    bg: "bg-blue-500/5",
-    accentBg: "bg-blue-500/10",
-  },
-  {
-    key: "fundamental" as const,
-    label: "Fundamental Analyst",
-    description: "Earnings growth, revenue, margins, valuation multiples",
-    icon: DollarSign,
-    color: "text-emerald-500",
-    border: "border-emerald-500/20",
-    bg: "bg-emerald-500/5",
-    accentBg: "bg-emerald-500/10",
-  },
-  {
-    key: "sentiment" as const,
-    label: "Sentiment Analyst",
-    description: "Options flow, put/call ratio, social sentiment, short interest",
-    icon: MessageCircle,
-    color: "text-violet-500",
-    border: "border-violet-500/20",
-    bg: "bg-violet-500/5",
-    accentBg: "bg-violet-500/10",
-  },
-  {
-    key: "news" as const,
-    label: "News Analyst",
-    description: "SEC filings, earnings calls, catalysts, industry developments",
-    icon: Newspaper,
-    color: "text-amber-500",
-    border: "border-amber-500/20",
-    bg: "bg-amber-500/5",
-    accentBg: "bg-amber-500/10",
-  },
-];
-
-function AnalystCard({
-  persona,
-  report,
-}: {
-  persona: (typeof analystPersonas)[number];
+function AnalystTab({ report, persona }: {
   report: AnalystReport;
+  persona: { label: string; color: string; icon: typeof Brain; desc: string };
 }) {
   const Icon = persona.icon;
   return (
-    <div className={cn("rounded-xl border p-4 space-y-3", persona.border, persona.bg)}>
-      <div className="flex items-center gap-2">
-        <div className={cn("rounded-lg p-1.5", persona.accentBg)}>
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
           <Icon className={cn("h-4 w-4", persona.color)} />
-        </div>
-        <div>
-          <h4 className={cn("text-sm font-bold", persona.color)}>{persona.label}</h4>
-          <p className="text-[10px] text-muted-foreground">{persona.description}</p>
+          <span className={cn("text-sm font-semibold", persona.color)}>{persona.label} Analyst</span>
         </div>
         {report.score && (
-          <span className={cn("ml-auto rounded-md px-2 py-0.5 text-xs font-bold", persona.accentBg, persona.color)}>
+          <span className={cn("rounded-md px-2.5 py-1 text-xs font-bold", persona.color, "bg-current/10")}
+            style={{ backgroundColor: "color-mix(in srgb, currentColor 10%, transparent)" }}>
             {report.score}
           </span>
         )}
       </div>
+
       <p className="text-sm leading-relaxed text-foreground/80">{report.summary}</p>
+
       {report.signals && report.signals.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {report.signals.map((s, i) => (
-            <span
-              key={i}
-              className={cn("rounded-full px-2 py-0.5 text-[10px] font-medium", persona.accentBg, persona.color)}
-            >
+            <span key={i} className="rounded-full border border-border/50 bg-muted/40 px-2.5 py-0.5 text-[11px] font-medium text-foreground/70">
               {s}
             </span>
           ))}
@@ -204,125 +221,114 @@ function AnalystCard({
   );
 }
 
-/* ── Risk Perspective Card ──────────────────────────────── */
-
-const riskConfig: Record<string, { icon: typeof Flame; color: string; bg: string; border: string }> = {
-  aggressive: { icon: Flame, color: "text-orange-500", bg: "bg-orange-500/10", border: "border-orange-500/20" },
-  conservative: { icon: Shield, color: "text-blue-500", bg: "bg-blue-500/10", border: "border-blue-500/20" },
-  neutral: { icon: Scale, color: "text-violet-500", bg: "bg-violet-500/10", border: "border-violet-500/20" },
-};
-
-function RiskCard({ data, label }: { data: RiskPerspective; label: string }) {
-  const config = riskConfig[label.toLowerCase()] ?? riskConfig.neutral;
-  const Icon = config.icon;
-
+function DebateTab({ entry }: { entry: AnalysisEntry }) {
   return (
-    <div className={cn("rounded-xl border p-3 space-y-2", config.border, config.bg)}>
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-1.5">
-          <Icon className={cn("h-3.5 w-3.5", config.color)} />
-          <span className={cn("text-xs font-bold uppercase tracking-wide", config.color)}>
-            {label}
-          </span>
+    <div className="space-y-4">
+      {entry.bullCase && (
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1.5">
+            <TrendingUp className="h-3.5 w-3.5 text-emerald-500" />
+            <span className="text-xs font-bold uppercase tracking-wider text-emerald-500">Bull Case</span>
+          </div>
+          <p className="text-sm leading-relaxed text-foreground/80">{entry.bullCase}</p>
         </div>
-        <span
-          className={cn(
-            "rounded-md px-2 py-0.5 text-[10px] font-bold uppercase",
-            data.recommendation?.toLowerCase().includes("proceed") ||
-              data.recommendation?.toLowerCase().includes("buy")
-              ? "bg-emerald-500/20 text-emerald-500"
-              : data.recommendation?.toLowerCase().includes("pass") ||
-                  data.recommendation?.toLowerCase().includes("reject")
-                ? "bg-red-500/20 text-red-500"
-                : "bg-amber-500/20 text-amber-500"
-          )}
-        >
-          {data.recommendation}
-        </span>
-      </div>
-      <p className="text-xs leading-relaxed text-foreground/70">{data.reasoning}</p>
+      )}
+
+      {entry.bullCase && entry.bearCase && <div className="border-t border-border/50" />}
+
+      {entry.bearCase && (
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1.5">
+            <TrendingDown className="h-3.5 w-3.5 text-red-500" />
+            <span className="text-xs font-bold uppercase tracking-wider text-red-500">Bear Case</span>
+          </div>
+          <p className="text-sm leading-relaxed text-foreground/80">{entry.bearCase}</p>
+        </div>
+      )}
+
+      {entry.debateSummary && (
+        <>
+          <div className="border-t border-border/50" />
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-1.5">
+              <Scale className="h-3.5 w-3.5 text-violet-500" />
+              <span className="text-xs font-bold uppercase tracking-wider text-violet-500">Synthesis</span>
+            </div>
+            <p className="text-sm leading-relaxed text-foreground/80">{entry.debateSummary}</p>
+          </div>
+        </>
+      )}
     </div>
   );
 }
 
-/* ── Pipeline Navigation ────────────────────────────────── */
-
-const pipelineSteps = [
-  { id: "technical", num: 1, label: "Technical", sub: "Charts & RS", color: "blue" },
-  { id: "fundamental", num: 2, label: "Fundamental", sub: "Earnings & Value", color: "emerald" },
-  { id: "sentiment", num: 3, label: "Sentiment", sub: "Flow & Social", color: "violet" },
-  { id: "news", num: 4, label: "News", sub: "SEC & Catalysts", color: "amber" },
-  { id: "debate", num: 5, label: "Bull/Bear", sub: "Adversarial", color: "accent" },
-  { id: "risk", num: 6, label: "Risk Panel", sub: "3-Way Verdict", color: "accent" },
-] as const;
-
-const stepColors: Record<string, { circle: string; circleText: string; hoverBg: string; activeBg: string }> = {
-  blue: { circle: "bg-blue-500/20", circleText: "text-blue-500", hoverBg: "hover:bg-blue-500/10", activeBg: "bg-blue-500/10" },
-  emerald: { circle: "bg-emerald-500/20", circleText: "text-emerald-500", hoverBg: "hover:bg-emerald-500/10", activeBg: "bg-emerald-500/10" },
-  violet: { circle: "bg-violet-500/20", circleText: "text-violet-500", hoverBg: "hover:bg-violet-500/10", activeBg: "bg-violet-500/10" },
-  amber: { circle: "bg-amber-500/20", circleText: "text-amber-500", hoverBg: "hover:bg-amber-500/10", activeBg: "bg-amber-500/10" },
-  accent: { circle: "bg-accent/20", circleText: "text-accent", hoverBg: "hover:bg-accent/10", activeBg: "bg-accent/10" },
-};
-
-function hasStepData(entry: AnalysisEntry, stepId: string): boolean {
-  switch (stepId) {
-    case "technical": return !!entry.analystReports?.technical;
-    case "fundamental": return !!entry.analystReports?.fundamental;
-    case "sentiment": return !!entry.analystReports?.sentiment;
-    case "news": return !!entry.analystReports?.news;
-    case "debate": return !!(entry.bullCase || entry.bearCase || entry.debateSummary);
-    case "risk": return !!entry.riskAssessment;
-    default: return false;
-  }
-}
-
-function PipelineNav({ analyses }: { analyses: AnalysisEntry[] }) {
-  const firstEntry = analyses[0];
-
-  const scrollToSection = (stepId: string) => {
-    const el = document.getElementById(`section-${stepId}`);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "start" });
-      el.classList.add("ring-2", "ring-accent/50");
-      setTimeout(() => el.classList.remove("ring-2", "ring-accent/50"), 2000);
-    }
-  };
+function RiskTab({ assessment }: { assessment: RiskAssessment }) {
+  const perspectives = [
+    { key: "aggressive", data: assessment.aggressive, icon: Flame, color: "text-orange-500", label: "Aggressive" },
+    { key: "conservative", data: assessment.conservative, icon: Shield, color: "text-blue-500", label: "Conservative" },
+    { key: "neutral", data: assessment.neutral, icon: Scale, color: "text-violet-500", label: "Neutral" },
+  ].filter((p) => p.data);
 
   return (
-    <div className="flex items-center gap-2 overflow-x-auto rounded-xl border border-border/50 bg-muted/20 px-3 py-2.5">
-      {pipelineSteps.map((step, i) => {
-        const colors = stepColors[step.color];
-        const filled = firstEntry ? hasStepData(firstEntry, step.id) : false;
+    <div className="space-y-3">
+      {perspectives.map(({ key, data, icon: Icon, color, label }) => (
+        <div key={key} className="space-y-1.5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-1.5">
+              <Icon className={cn("h-3.5 w-3.5", color)} />
+              <span className={cn("text-xs font-bold uppercase tracking-wider", color)}>{label}</span>
+            </div>
+            <span className={cn(
+              "rounded px-2 py-0.5 text-[10px] font-bold uppercase",
+              data!.recommendation?.toLowerCase().includes("proceed") || data!.recommendation?.toLowerCase().includes("buy")
+                ? "bg-emerald-500/15 text-emerald-500"
+                : data!.recommendation?.toLowerCase().includes("pass") || data!.recommendation?.toLowerCase().includes("reject")
+                  ? "bg-red-500/15 text-red-500"
+                  : "bg-amber-500/15 text-amber-500"
+            )}>
+              {data!.recommendation}
+            </span>
+          </div>
+          <p className="text-sm leading-relaxed text-foreground/70">{data!.reasoning}</p>
+          {key !== "neutral" && <div className="border-t border-border/30" />}
+        </div>
+      ))}
 
+      {assessment.consensus && (
+        <div className="rounded-lg bg-muted/30 px-3 py-2 text-xs text-foreground/70">
+          <span className="font-semibold text-foreground/90">Consensus:</span> {assessment.consensus}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LessonsTab({ lessons }: { lessons: PastLesson[] }) {
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-muted-foreground">
+        Past trades recalled by the agent to inform this analysis.
+      </p>
+      {lessons.map((lesson, i) => {
+        const rMult = Number(lesson.rMultiple) || 0;
         return (
-          <div key={step.id} className="flex shrink-0 items-center gap-2">
-            {i > 0 && (
-              <div className={cn("h-px w-4", filled ? "bg-border" : "bg-border/30")} />
-            )}
-            <button
-              onClick={() => scrollToSection(step.id)}
-              className={cn(
-                "flex items-center gap-2 rounded-lg px-2 py-1.5 transition-all",
-                filled
-                  ? cn(colors.hoverBg, "cursor-pointer")
-                  : "opacity-40 cursor-default"
-              )}
-              disabled={!filled}
-              title={filled ? `Scroll to ${step.label} section` : `${step.label}: no data yet`}
-            >
-              <div className={cn(
-                "flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-bold transition-all",
-                filled ? cn(colors.circle, colors.circleText) : "bg-muted/50 text-muted-foreground"
+          <div key={i} className="space-y-1 rounded-lg bg-muted/20 px-3 py-2.5">
+            <div className="flex items-center gap-2 text-xs">
+              <span className="font-bold text-foreground">{lesson.symbol}</span>
+              <span className="text-muted-foreground">{lesson.setupType}</span>
+              <span className={cn("font-mono font-semibold", rMult >= 0 ? "text-emerald-500" : "text-red-500")}>
+                {rMult >= 0 ? "+" : ""}{rMult.toFixed(1)}R
+              </span>
+              <span className={cn(
+                "rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase",
+                lesson.thesisOutcome === "CONFIRMED" ? "bg-emerald-500/15 text-emerald-500"
+                  : lesson.thesisOutcome === "INVALIDATED" ? "bg-red-500/15 text-red-500"
+                  : "bg-amber-500/15 text-amber-500"
               )}>
-                {filled ? "✓" : step.num}
-              </div>
-              <div className="text-xs">
-                <div className={cn("font-semibold", filled ? "text-foreground" : "text-muted-foreground")}>
-                  {step.label}
-                </div>
-                <div className="text-muted-foreground">{step.sub}</div>
-              </div>
-            </button>
+                {lesson.thesisOutcome}
+              </span>
+            </div>
+            <p className="text-sm leading-relaxed text-foreground/70">{lesson.lesson}</p>
           </div>
         );
       })}
@@ -330,217 +336,163 @@ function PipelineNav({ analyses }: { analyses: AnalysisEntry[] }) {
   );
 }
 
-/* ── Full Analysis Card ────────────────────────────────── */
+/* ── Analysis Card (redesigned) ────────────────────────── */
 
 function AnalysisCard({ entry }: { entry: AnalysisEntry }) {
-  const hasAnalysts = entry.analystReports && Object.keys(entry.analystReports).length > 0;
-  const hasDebate = entry.bullCase || entry.bearCase;
-  const hasRisk = entry.riskAssessment;
-  const rr =
-    entry.targetPrice && entry.entryPrice && entry.stopPrice
-      ? ((entry.targetPrice - entry.entryPrice) / (entry.entryPrice - entry.stopPrice)).toFixed(1)
-      : null;
+  const [activePhase, setActivePhase] = useState<PhaseKey>("overview");
+  const hasAnalysis = entry.analystReports || entry.bullCase || entry.bearCase || entry.riskAssessment;
+  const completed = completedPhaseCount(entry);
+  const total = phases.length - 1; // exclude overview
+  const conviction = entry.convictionRating
+    ? convictionStyles[entry.convictionRating.toUpperCase()]
+    : null;
+
+  const analystDescs: Record<string, string> = {
+    technical: "Chart patterns, trend structure, volume, relative strength",
+    fundamental: "Earnings growth, revenue, margins, valuation multiples",
+    sentiment: "Options flow, put/call ratio, social sentiment, short interest",
+    news: "SEC filings, earnings calls, catalysts, industry developments",
+  };
 
   return (
-    <Card className="space-y-5 p-5">
-      {/* Header */}
-      <div className="flex items-start justify-between">
-        <div className="space-y-1">
+    <Card className="overflow-hidden">
+      {/* ── Hero: Symbol + Conviction + Meta ──────────── */}
+      <div className="flex items-start justify-between px-5 pt-5 pb-4">
+        <div className="space-y-1.5">
           <div className="flex items-center gap-3">
-            <h2 className="text-xl font-bold text-foreground">{entry.symbol}</h2>
-            {entry.convictionRating && <ConvictionBadge rating={entry.convictionRating} />}
-            <span
-              className={cn(
-                "rounded-md px-2 py-0.5 text-[10px] font-bold uppercase",
-                entry.status === "PENDING"
-                  ? "bg-amber-500/15 text-amber-400"
-                  : entry.status === "APPROVED"
-                    ? "bg-emerald-500/15 text-emerald-400"
-                    : "bg-muted text-muted-foreground"
-              )}
-            >
-              {entry.status}
-            </span>
+            <h2 className="text-2xl font-bold tracking-tight text-foreground">{entry.symbol}</h2>
+            {conviction && (
+              <span className={cn(
+                "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ring-1",
+                conviction.bg, conviction.text, conviction.ring
+              )}>
+                <TrendingUp className="h-3 w-3" />
+                {conviction.label}
+              </span>
+            )}
           </div>
-          <div className="flex items-center gap-3 text-xs text-muted-foreground">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
             {entry.companyName && <span>{entry.companyName}</span>}
             {entry.instrumentIdentity?.sector && (
-              <span className="rounded bg-muted px-1.5 py-0.5">{entry.instrumentIdentity.sector}</span>
-            )}
-            {entry.instrumentIdentity?.industry && (
-              <span className="rounded bg-muted px-1.5 py-0.5">{entry.instrumentIdentity.industry}</span>
+              <>
+                <span className="text-border">·</span>
+                <span>{entry.instrumentIdentity.sector}</span>
+              </>
             )}
             {entry.timeHorizon && (
-              <span className="flex items-center gap-1">
+              <>
+                <span className="text-border">·</span>
                 <Clock className="h-3 w-3" />
-                {entry.timeHorizon}
-              </span>
+                <span>{entry.timeHorizon}</span>
+              </>
             )}
           </div>
         </div>
-        <div className="text-right space-y-1">
-          <div className="flex items-center gap-4 text-xs">
-            <span>
-              <span className="text-muted-foreground">Entry</span>{" "}
-              <span className="font-semibold text-foreground">{formatCurrency(entry.entryPrice)}</span>
-            </span>
-            <span>
-              <span className="text-muted-foreground">Stop</span>{" "}
-              <span className="font-semibold text-loss">{formatCurrency(entry.stopPrice)}</span>
-            </span>
-            <span>
-              <span className="text-muted-foreground">Target</span>{" "}
-              <span className="font-semibold text-profit">{formatCurrency(entry.targetPrice)}</span>
-            </span>
-            {rr && (
-              <span>
-                <span className="text-muted-foreground">R:R</span>{" "}
-                <span className="font-semibold text-accent">{rr}:1</span>
-              </span>
-            )}
+
+        {/* Pipeline progress — compact dots */}
+        <div className="flex flex-col items-end gap-1.5">
+          <div className="flex items-center gap-1">
+            {phases.filter((p) => p.key !== "overview").map((phase) => {
+              const has = phaseHasData(entry, phase.key);
+              return has ? (
+                <CheckCircle2 key={phase.key} className={cn("h-3.5 w-3.5", phase.color)} />
+              ) : (
+                <Circle key={phase.key} className="h-3.5 w-3.5 text-muted-foreground/30" />
+              );
+            })}
           </div>
-          <Link
-            href="/proposals"
-            className="text-[10px] text-accent hover:underline"
-          >
-            View Proposal →
-          </Link>
+          <span className="text-[10px] text-muted-foreground">{completed}/{total} phases</span>
         </div>
       </div>
 
-      {/* Rationale */}
-      {entry.rationale && (
-        <div className="rounded-lg bg-muted/30 border border-border/50 px-4 py-3">
-          <p className="text-sm leading-relaxed text-foreground/80">{entry.rationale}</p>
-        </div>
-      )}
+      {/* ── Phase tabs ────────────────────────────────── */}
+      {hasAnalysis && (
+        <>
+          <div className="border-t border-border/50">
+            <div className="flex overflow-x-auto px-2">
+              {phases.map((phase) => {
+                const has = phaseHasData(entry, phase.key);
+                if (!has && phase.key !== "overview") return null;
+                const Icon = phase.icon;
+                const isActive = activePhase === phase.key;
 
-      {/* ── Four Analyst Persona Reports ──────────────── */}
-      {hasAnalysts && (
-        <div className="space-y-3">
-          <h3 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
-            <Brain className="h-3.5 w-3.5" />
-            Analyst Panel — Four Independent Perspectives
-          </h3>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {analystPersonas.map((persona) => {
-              const report = entry.analystReports?.[persona.key];
-              if (!report) return null;
-              return (
-                <div key={persona.key} id={`section-${persona.key}`} className="scroll-mt-20 rounded-xl transition-all duration-500">
-                  <AnalystCard persona={persona} report={report} />
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* ── Bull vs Bear Debate ──────────────────────── */}
-      {hasDebate && (
-        <div id="section-debate" className="scroll-mt-20 space-y-3 rounded-xl transition-all duration-500">
-          <h3 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
-            <Scale className="h-3.5 w-3.5" />
-            Bull / Bear Debate — Two-Round Adversarial Analysis
-          </h3>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {entry.bullCase && (
-              <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4">
-                <div className="mb-2 flex items-center gap-2">
-                  <TrendingUp className="h-4 w-4 text-emerald-500" />
-                  <h4 className="text-sm font-bold text-emerald-500">Bull Case</h4>
-                </div>
-                <p className="text-sm leading-relaxed text-foreground/80">{entry.bullCase}</p>
-              </div>
-            )}
-            {entry.bearCase && (
-              <div className="rounded-xl border border-red-500/20 bg-red-500/5 p-4">
-                <div className="mb-2 flex items-center gap-2">
-                  <TrendingDown className="h-4 w-4 text-red-500" />
-                  <h4 className="text-sm font-bold text-red-500">Bear Case</h4>
-                </div>
-                <p className="text-sm leading-relaxed text-foreground/80">{entry.bearCase}</p>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* ── Research Synthesis ───────────────────────── */}
-      {entry.debateSummary && (
-        <div className="rounded-xl border border-violet-500/20 bg-violet-500/5 p-4">
-          <div className="mb-2 flex items-center gap-2">
-            <Scale className="h-4 w-4 text-violet-500" />
-            <h4 className="text-sm font-bold text-violet-500">Research Manager Synthesis</h4>
-          </div>
-          <p className="text-sm leading-relaxed text-foreground/80">{entry.debateSummary}</p>
-        </div>
-      )}
-
-      {/* ── Three-Way Risk Panel ─────────────────────── */}
-      {hasRisk && (
-        <div id="section-risk" className="scroll-mt-20 space-y-3 rounded-xl transition-all duration-500">
-          <h3 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
-            <Shield className="h-3.5 w-3.5" />
-            Risk Assessment Panel — Three-Way Debate
-          </h3>
-          <div className="grid gap-2 sm:grid-cols-3">
-            {entry.riskAssessment?.aggressive && (
-              <RiskCard data={entry.riskAssessment.aggressive} label="Aggressive" />
-            )}
-            {entry.riskAssessment?.conservative && (
-              <RiskCard data={entry.riskAssessment.conservative} label="Conservative" />
-            )}
-            {entry.riskAssessment?.neutral && (
-              <RiskCard data={entry.riskAssessment.neutral} label="Neutral" />
-            )}
-          </div>
-          {entry.riskAssessment?.consensus && (
-            <div className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-              <span className="font-semibold">Consensus:</span> {entry.riskAssessment.consensus}
+                return (
+                  <button
+                    key={phase.key}
+                    onClick={() => setActivePhase(phase.key)}
+                    className={cn(
+                      "relative flex items-center gap-1.5 whitespace-nowrap px-3 py-2.5 text-xs font-medium transition-colors",
+                      isActive
+                        ? cn(phase.color, "after:absolute after:bottom-0 after:left-2 after:right-2 after:h-[2px] after:rounded-full after:bg-current")
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    {phase.label}
+                  </button>
+                );
+              })}
             </div>
-          )}
+          </div>
+
+          {/* ── Tab content ──────────────────────────── */}
+          <div className="border-t border-border/50 px-5 py-4">
+            {activePhase === "overview" && <OverviewTab entry={entry} />}
+
+            {activePhase === "technical" && entry.analystReports?.technical && (
+              <AnalystTab report={entry.analystReports.technical}
+                persona={{ label: "Technical", color: "text-blue-500", icon: BarChart3, desc: analystDescs.technical }} />
+            )}
+            {activePhase === "fundamental" && entry.analystReports?.fundamental && (
+              <AnalystTab report={entry.analystReports.fundamental}
+                persona={{ label: "Fundamental", color: "text-emerald-500", icon: DollarSign, desc: analystDescs.fundamental }} />
+            )}
+            {activePhase === "sentiment" && entry.analystReports?.sentiment && (
+              <AnalystTab report={entry.analystReports.sentiment}
+                persona={{ label: "Sentiment", color: "text-violet-500", icon: MessageCircle, desc: analystDescs.sentiment }} />
+            )}
+            {activePhase === "news" && entry.analystReports?.news && (
+              <AnalystTab report={entry.analystReports.news}
+                persona={{ label: "News", color: "text-amber-500", icon: Newspaper, desc: analystDescs.news }} />
+            )}
+            {activePhase === "debate" && <DebateTab entry={entry} />}
+            {activePhase === "risk" && entry.riskAssessment && <RiskTab assessment={entry.riskAssessment} />}
+            {activePhase === "lessons" && entry.pastLessonsUsed && <LessonsTab lessons={entry.pastLessonsUsed} />}
+          </div>
+        </>
+      )}
+
+      {/* No analysis fallback */}
+      {!hasAnalysis && (
+        <div className="border-t border-border/50 px-5 py-4">
+          <p className="text-sm text-muted-foreground">
+            {entry.rationale || "No multi-perspective analysis available for this proposal."}
+          </p>
         </div>
       )}
 
-      {/* ── Past Lessons Applied ─────────────────────── */}
-      {entry.pastLessonsUsed && entry.pastLessonsUsed.length > 0 && (
-        <div className="space-y-2">
-          <h3 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
-            <Lightbulb className="h-3.5 w-3.5" />
-            Past Lessons Applied (Memory Recall)
-          </h3>
-          <div className="space-y-1.5">
-            {entry.pastLessonsUsed.map((lesson, i) => {
-              const rMult = Number(lesson.rMultiple) || 0;
-              return (
-                <div key={i} className="flex items-start gap-2 rounded-lg bg-muted/30 px-3 py-2">
-                  <Lightbulb className="mt-0.5 h-3 w-3 shrink-0 text-amber-500" />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 text-[10px]">
-                      <span className="font-semibold text-foreground">{lesson.symbol}</span>
-                      <span className="text-muted-foreground">{lesson.setupType}</span>
-                      <span
-                        className={cn(
-                          "font-mono",
-                          rMult >= 0 ? "text-emerald-500" : "text-red-500"
-                        )}
-                      >
-                        {rMult >= 0 ? "+" : ""}
-                        {rMult.toFixed(2)}R
-                      </span>
-                      <span className="text-muted-foreground">{lesson.thesisOutcome}</span>
-                    </div>
-                    <p className="text-[11px] leading-relaxed text-foreground/70">
-                      {lesson.lesson}
-                    </p>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+      {/* ── Footer: proposal link ─────────────────────── */}
+      <div className="flex items-center justify-between border-t border-border/50 bg-muted/10 px-5 py-2.5">
+        <div className="flex items-center gap-3 text-xs text-muted-foreground">
+          <span className={cn(
+            "rounded px-1.5 py-0.5 text-[10px] font-bold uppercase",
+            entry.status === "PENDING" ? "bg-amber-500/15 text-amber-400"
+              : entry.status === "APPROVED" ? "bg-emerald-500/15 text-emerald-400"
+              : "bg-muted text-muted-foreground"
+          )}>
+            {entry.status}
+          </span>
+          <span>{entry.setupType}</span>
+          {entry.confidence && <span>Confidence: {entry.confidence}</span>}
         </div>
-      )}
+        <Link
+          href="/proposals"
+          className="flex items-center gap-1 text-xs font-medium text-accent hover:underline"
+        >
+          View Proposal
+          <ArrowUpRight className="h-3 w-3" />
+        </Link>
+      </div>
     </Card>
   );
 }
@@ -549,80 +501,67 @@ function AnalysisCard({ entry }: { entry: AnalysisEntry }) {
 
 export default function AnalysisPage() {
   const { data, isLoading } = useProposals({ limit: 50 });
-  const [filter, setFilter] = useState<"all" | "with-analysis">("all");
+  const [filter, setFilter] = useState<"all" | "with-analysis">("with-analysis");
 
   const proposals = (data?.proposals ?? []) as unknown as AnalysisEntry[];
 
-  const analyses =
-    filter === "with-analysis"
-      ? proposals.filter(
-          (p) =>
-            p.analystReports ||
-            p.bullCase ||
-            p.bearCase ||
-            p.riskAssessment
-        )
-      : proposals;
-
-  const withAnalysisCount = proposals.filter(
+  const withAnalysis = proposals.filter(
     (p) => p.analystReports || p.bullCase || p.bearCase || p.riskAssessment
-  ).length;
+  );
+
+  const analyses = filter === "with-analysis" ? withAnalysis : proposals;
 
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-start justify-between">
+      <div className="flex items-end justify-between">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Analysis</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Multi-perspective analysis for each trade candidate — four independent analyst personas,
-            adversarial bull/bear debate, and three-way risk assessment.
+          <p className="mt-1 max-w-lg text-sm text-muted-foreground">
+            Each candidate goes through four independent analyst perspectives,
+            an adversarial debate, and a three-way risk panel before receiving a conviction rating.
           </p>
         </div>
-        <div className="flex items-center gap-1 rounded-lg bg-muted/50 p-1">
-          <button
-            onClick={() => setFilter("all")}
-            className={cn(
-              "rounded-md px-3 py-1.5 text-xs font-medium transition-all",
-              filter === "all"
-                ? "bg-background text-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            All ({proposals.length})
-          </button>
-          <button
-            onClick={() => setFilter("with-analysis")}
-            className={cn(
-              "rounded-md px-3 py-1.5 text-xs font-medium transition-all",
-              filter === "with-analysis"
-                ? "bg-background text-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            With Analysis ({withAnalysisCount})
-          </button>
+        <div className="flex items-center gap-1 rounded-lg bg-muted/50 p-0.5">
+          {[
+            { key: "with-analysis" as const, label: `Analyzed (${withAnalysis.length})` },
+            { key: "all" as const, label: `All (${proposals.length})` },
+          ].map((opt) => (
+            <button
+              key={opt.key}
+              onClick={() => setFilter(opt.key)}
+              className={cn(
+                "rounded-md px-3 py-1.5 text-xs font-medium transition-all",
+                filter === opt.key
+                  ? "bg-background text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              {opt.label}
+            </button>
+          ))}
         </div>
       </div>
-
-      {/* Interactive Pipeline — clickable steps scroll to sections */}
-      <PipelineNav analyses={analyses} />
 
       {/* Content */}
       {isLoading ? (
         <div className="space-y-4">
           {[1, 2].map((i) => (
-            <Skeleton key={i} className="h-64 w-full rounded-xl" />
+            <Skeleton key={i} className="h-48 w-full rounded-xl" />
           ))}
         </div>
       ) : analyses.length === 0 ? (
         <EmptyState
           icon={Brain}
           title="No analyses yet"
-          description="When the agent evaluates trade candidates, each one goes through a 6-phase multi-perspective analysis with four independent analyst personas, adversarial debate, and risk panel. Results will appear here."
+          description={
+            filter === "with-analysis"
+              ? "When the agent evaluates trade candidates, each goes through a 6-phase multi-perspective analysis. Switch to 'All' to see proposals without analysis."
+              : "No proposals found. The agent creates proposals during the entry-window cron job."
+          }
         />
       ) : (
-        <div className="space-y-6">
+        <div className="space-y-4">
           {analyses.map((entry) => (
             <AnalysisCard key={entry.proposalId} entry={entry} />
           ))}
