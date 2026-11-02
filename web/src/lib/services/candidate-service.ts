@@ -10,7 +10,16 @@
 
 import { db } from "@/lib/db";
 import { discoverCandidates } from "@/db/schema";
-import { desc, eq, and, inArray, sql } from "drizzle-orm";
+import { desc, eq, and, or, type SQL } from "drizzle-orm";
+
+/** Active stages filter — replaces inArray for compatibility */
+function activeStageFilter() {
+  return or(
+    eq(discoverCandidates.stage, "WATCHLIST"),
+    eq(discoverCandidates.stage, "ON_DECK"),
+    eq(discoverCandidates.stage, "ACTIONABLE")
+  )!;
+}
 
 /* ── Types ──────────────────────────────────────────────── */
 
@@ -78,27 +87,24 @@ export async function getActiveCandidates() {
     .select()
     .from(discoverCandidates)
     .where(
-      inArray(discoverCandidates.stage, ["WATCHLIST", "ON_DECK", "ACTIONABLE"])
+      activeStageFilter()
     )
     .orderBy(desc(discoverCandidates.score));
 }
 
 /** Get pipeline counts per stage */
 export async function getPipelineCounts() {
-  const rows = await db
-    .select({
-      stage: discoverCandidates.stage,
-      count: sql<number>`count(*)::int`,
-    })
+  // Simple approach: count from the full candidate list to avoid groupBy issues
+  const all = await db
+    .select({ stage: discoverCandidates.stage })
     .from(discoverCandidates)
     .where(
-      inArray(discoverCandidates.stage, ["WATCHLIST", "ON_DECK", "ACTIONABLE"])
-    )
-    .groupBy(discoverCandidates.stage);
+      activeStageFilter()
+    );
 
   const counts: Record<string, number> = { WATCHLIST: 0, ON_DECK: 0, ACTIONABLE: 0 };
-  for (const row of rows) {
-    counts[row.stage] = row.count;
+  for (const row of all) {
+    if (row.stage in counts) counts[row.stage]++;
   }
   return counts;
 }
@@ -120,7 +126,7 @@ export async function getCandidateBySymbol(symbol: string) {
     .where(
       and(
         eq(discoverCandidates.symbol, symbol.toUpperCase()),
-        inArray(discoverCandidates.stage, ["WATCHLIST", "ON_DECK", "ACTIONABLE"])
+        activeStageFilter()
       )
     );
   return row ?? null;
@@ -355,20 +361,25 @@ export async function invalidateBrokenCandidates(
 ) {
   if (brokenSymbols.length === 0) return [];
 
-  const updated = await db
-    .update(discoverCandidates)
-    .set({
-      stage: "REJECTED",
-      rejectionReason: `Auto-invalidated: ${reason}`,
-      rejectedAt: new Date(),
-      updatedAt: new Date(),
-    })
-    .where(
-      and(
-        inArray(discoverCandidates.symbol, brokenSymbols),
-        inArray(discoverCandidates.stage, ["WATCHLIST", "ON_DECK", "ACTIONABLE"])
+  // Process one at a time to avoid inArray compatibility issues
+  const results = [];
+  for (const sym of brokenSymbols) {
+    const [row] = await db
+      .update(discoverCandidates)
+      .set({
+        stage: "REJECTED",
+        rejectionReason: `Auto-invalidated: ${reason}`,
+        rejectedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(discoverCandidates.symbol, sym),
+          activeStageFilter()
+        )
       )
-    )
-    .returning();
-  return updated;
+      .returning();
+    if (row) results.push(row);
+  }
+  return results;
 }
