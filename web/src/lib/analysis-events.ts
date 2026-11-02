@@ -14,48 +14,59 @@ export function classifyPhase(toolName: string, preview: string): PhaseKey | nul
   const t = toolName.toLowerCase();
   const p = preview.toLowerCase();
 
-  // Technical
+  // Technical — MCP tools: get_tv_analysis, analyze_technicals, generate_chart, get_historical_data
   if (
     t.includes("chart") || t.includes("rsi") || t.includes("macd") ||
     t.includes("volume") || t.includes("trend") || t.includes("sma") ||
     t.includes("ema") || t.includes("bollinger") || t.includes("atr") ||
-    t.includes("technical") || t.includes("price") || t.includes("candle") ||
+    t.includes("technical") || t.includes("candle") ||
     t.includes("moving_average") || t.includes("indicator") ||
+    t.includes("tv_analysis") || t.includes("analyze_technical") ||
+    t.includes("generate_chart") || t.includes("historical_data") ||
+    t.includes("get_historical") || t.includes("price_action") ||
     p.includes("technical") || p.includes("relative strength") ||
     p.includes("moving average") || p.includes("support") || p.includes("resistance") ||
     p.includes("chart") || p.includes("trend") || p.includes("rsi") ||
-    p.includes("macd") || p.includes("volume analysis") || p.includes("price action")
+    p.includes("macd") || p.includes("volume analysis") || p.includes("price action") ||
+    p.includes("technical analyst") || p.includes("phase 1")
   ) return "technical";
 
-  // Fundamental
+  // Fundamental — MCP tools: get_fundamentals, get_financial_statements, get_ratios
   if (
     t.includes("earning") || t.includes("revenue") || t.includes("balance") ||
     t.includes("financial") || t.includes("valuation") || t.includes("pe_ratio") ||
     t.includes("fundamentals") || t.includes("income") || t.includes("cash_flow") ||
     t.includes("balance_sheet") || t.includes("ratio") || t.includes("growth") ||
+    t.includes("get_fundamentals") || t.includes("financial_statement") ||
+    t.includes("get_ratios") || t.includes("stock_fundamental") ||
     p.includes("fundamental") || p.includes("margin") || p.includes("eps") ||
     p.includes("revenue") || p.includes("earnings") || p.includes("balance sheet") ||
     p.includes("income statement") || p.includes("cash flow") || p.includes("p/e") ||
-    p.includes("valuation") || p.includes("financial")
+    p.includes("valuation") || p.includes("financial") ||
+    p.includes("fundamental analyst") || p.includes("phase 2")
   ) return "fundamental";
 
-  // Sentiment
+  // Sentiment — MCP tools: get_sentiment, get_options_flow, get_short_interest
   if (
     t.includes("sentiment") || t.includes("options") || t.includes("put_call") ||
     t.includes("short_interest") || t.includes("social") || t.includes("reddit") ||
     t.includes("fear") || t.includes("greed") || t.includes("analyst_rating") ||
+    t.includes("get_sentiment") || t.includes("options_flow") ||
     p.includes("sentiment") || p.includes("options flow") || p.includes("put/call") ||
-    p.includes("short interest") || p.includes("social media") || p.includes("analyst")
+    p.includes("short interest") || p.includes("social media") || p.includes("analyst") ||
+    p.includes("sentiment analyst") || p.includes("phase 3")
   ) return "sentiment";
 
-  // News
+  // News — MCP tools: get_news, get_sec_filings, search_news
   if (
     t.includes("news") || t.includes("sec") || t.includes("filing") ||
     t.includes("catalyst") || t.includes("headline") || t.includes("article") ||
     t.includes("press") || t.includes("announcement") ||
+    t.includes("get_news") || t.includes("search_news") || t.includes("sec_filing") ||
     p.includes("news") || p.includes("headline") || p.includes("filing") ||
     p.includes("sec") || p.includes("catalyst") || p.includes("press release") ||
-    p.includes("article") || p.includes("announcement")
+    p.includes("article") || p.includes("announcement") ||
+    p.includes("news analyst") || p.includes("phase 4")
   ) return "news";
 
   // Debate
@@ -63,7 +74,8 @@ export function classifyPhase(toolName: string, preview: string): PhaseKey | nul
     t.includes("debate") || t.includes("bull") || t.includes("bear") ||
     t.includes("synthesis") || t.includes("adversarial") ||
     p.includes("bull") || p.includes("bear") || p.includes("debate") ||
-    p.includes("synthesis") || p.includes("adversarial") || p.includes("counter")
+    p.includes("synthesis") || p.includes("adversarial") || p.includes("counter") ||
+    p.includes("phase 5")
   ) return "debate";
 
   // Risk
@@ -72,7 +84,7 @@ export function classifyPhase(toolName: string, preview: string): PhaseKey | nul
     t.includes("drawdown") || t.includes("portfolio") ||
     p.includes("risk") || p.includes("aggressive") || p.includes("conservative") ||
     p.includes("position size") || p.includes("drawdown") || p.includes("stop loss") ||
-    p.includes("risk/reward")
+    p.includes("risk/reward") || p.includes("phase 6")
   ) return "risk";
 
   return null;
@@ -113,7 +125,15 @@ interface AnalysisStream {
   completed: boolean;
 }
 
-const streams = new Map<string, AnalysisStream>();
+// Use globalThis to survive Next.js HMR and ensure the same Map
+// is shared across all route handlers in the same Node.js process.
+const globalForStreams = globalThis as unknown as {
+  __analysisStreams?: Map<string, AnalysisStream>;
+};
+if (!globalForStreams.__analysisStreams) {
+  globalForStreams.__analysisStreams = new Map();
+}
+const streams = globalForStreams.__analysisStreams;
 
 export function createStream(symbol: string): AnalysisStream {
   const existing = streams.get(symbol);

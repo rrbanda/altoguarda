@@ -373,18 +373,18 @@ async function triggerAgentAnalysis(
           const chunk = JSON.parse(payload);
           chunkCount++;
 
-          // Log every 10th chunk + all tool events for debugging
-          const chunkType = chunk.object ?? (chunk.choices?.[0]?.delta?.content ? "delta" : chunk.choices?.[0]?.delta?.reasoning_content ? "reasoning" : chunk.choices?.[0]?.finish_reason ? "finish" : "unknown");
-          if (chunkCount <= 5 || chunkCount % 20 === 0 || chunk.object) {
-            console.log(`[analysis/${symbol}] chunk #${chunkCount} type=${chunkType}`, chunk.object ? `tool=${chunk.tool} preview=${(chunk.preview || "").slice(0, 80)}` : "");
+          // Log tool events and periodic progress
+          if (chunkCount === 1) {
+            console.log(`[analysis/${symbol}] First chunk received`);
           }
 
-          // Tool progress events from Hermes
-          if (chunk.object === "hermes.tool.progress") {
+          // Tool events from Hermes — format: { tool, label?, emoji?, status, toolCallId }
+          // NOT the previously-assumed { object: "hermes.tool.progress" }
+          if (chunk.tool && chunk.status && !chunk.choices) {
             const toolName = (chunk.tool || "working") as string;
-            const preview = (chunk.preview || "") as string;
+            const preview = (chunk.label || chunk.preview || "") as string;
             const phase = classifyPhase(toolName, preview);
-            console.log(`[analysis/${symbol}] TOOL: ${toolName} → phase=${phase ?? "null"} preview=${preview.slice(0, 60)}`);
+            if (phase) console.log(`[analysis/${symbol}] phase=${phase} tool=${toolName}`);
 
             if (phase && phase !== currentPhase) {
               if (currentPhase && !completedPhases.has(currentPhase)) {
@@ -459,7 +459,7 @@ async function triggerAgentAnalysis(
 
             const inferred = inferPhaseFromText(textBuffer);
             if (inferred && inferred !== currentPhase) {
-              console.log(`[analysis/${symbol}] TEXT phase inferred: ${inferred} (was ${currentPhase}) from: "${textBuffer.slice(-100)}..."`);
+              console.log(`[analysis/${symbol}] phase=${inferred} (from text)`);
               if (currentPhase && !completedPhases.has(currentPhase)) {
                 completedPhases.add(currentPhase);
                 pushEvent(symbol, { event: "phase.complete", data: { phase: currentPhase } });
