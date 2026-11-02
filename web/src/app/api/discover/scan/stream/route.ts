@@ -10,8 +10,6 @@ import { NextRequest } from "next/server";
 import { requireAuth } from "@/lib/api/auth-guard";
 import { getScanStream, subscribeScan, type ScanEvent } from "@/lib/scan-events";
 
-export const dynamic = "force-dynamic";
-
 export async function GET(req: NextRequest) {
   const { error } = await requireAuth();
   if (error) return error;
