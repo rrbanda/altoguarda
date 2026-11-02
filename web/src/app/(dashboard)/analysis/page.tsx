@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useState, useEffect, useCallback, useRef, useMemo, Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   Brain,
   BarChart3,
@@ -1237,7 +1237,36 @@ function AnalysisEmptyState() {
    ================================================================ */
 
 export default function AnalysisPage() {
-  const router = useRouter();
+  return (
+    <Suspense fallback={<AnalysisPageSkeleton />}>
+      <AnalysisPageInner />
+    </Suspense>
+  );
+}
+
+function AnalysisPageSkeleton() {
+  return (
+    <div className="space-y-6">
+      <div>
+        <Skeleton className="h-8 w-32" />
+        <Skeleton className="mt-1.5 h-4 w-64" />
+      </div>
+      <div className="grid gap-6 lg:grid-cols-[380px_1fr]">
+        <div className="space-y-3">
+          <Skeleton className="h-11 w-full rounded-xl" />
+          <Skeleton className="h-24 w-full rounded-xl" />
+          <Skeleton className="h-24 w-full rounded-xl" />
+        </div>
+        <div className="space-y-4">
+          <Skeleton className="h-48 w-full rounded-2xl" />
+          <Skeleton className="h-20 w-full rounded-xl" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AnalysisPageInner() {
   const searchParams = useSearchParams();
   const { data, isLoading, mutate } = useProposals({ limit: 50 });
   const { trigger: triggerAnalysis, isMutating: isTriggering } = useTriggerAnalysis();
