@@ -164,6 +164,35 @@ export async function submitScanResults(input: ScanRunInput) {
   });
 }
 
+/** Insert a single candidate result (used during per-stock sequential scan) */
+export async function insertSingleCandidate(scanId: string, c: ScanCandidateInput) {
+  const [inserted] = await db
+    .insert(scanResults)
+    .values({
+      scanId,
+      symbol: c.symbol,
+      companyName: c.companyName,
+      score: c.score,
+      rank: c.rank,
+      setupType: c.setupType,
+      currentPrice: c.currentPrice?.toString(),
+      entryZone: c.entryZone,
+      stopArea: c.stopArea,
+      targetArea: c.targetArea,
+      rewardToRisk: c.rewardToRisk?.toString(),
+      volumeSignal: c.volumeSignal,
+      relativeStrength: c.relativeStrength,
+      sector: c.sector,
+      earningsDays: c.earningsDays,
+      scansMatched: c.scansMatched,
+      riskNote: c.riskNote,
+      trendStatus: c.trendStatus,
+      dataTimestamp: c.dataTimestamp ? new Date(c.dataTimestamp) : undefined,
+    })
+    .returning();
+  return inserted;
+}
+
 /** Mark a scan run as FAILED */
 export async function failScanRun(scanId: string, reason: string) {
   const [updated] = await db

@@ -17,8 +17,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/api/auth-guard";
 import {
   createScanRun,
+  completeScanRun,
   failScanRun,
+  insertSingleCandidate,
   getLatestScan,
+  type ScanCandidateInput,
 } from "@/lib/services/discovery-service";
 import { getBroker } from "@/lib/broker";
 import type { MarketMover, MostActiveStock } from "@/lib/broker/types";
@@ -39,7 +42,7 @@ function hermesModel() {
 }
 
 const SCAN_COOLDOWN_MS = 5 * 60 * 1000;
-const AGENT_TIMEOUT_MS = 600_000; // 10 minutes — full universe scan with MCP tool calls
+const PER_STOCK_TIMEOUT_MS = 90_000; // 90 seconds per stock
 
 /* ── Build a candidate universe from the broker API ─────── */
 
@@ -130,85 +133,44 @@ async function fetchCandidateUniverse(): Promise<UniverseStock[]> {
   return universe;
 }
 
-function buildScanPrompt(universe: UniverseStock[]): string {
-  const stockLines = universe
-    .map(
-      (s) =>
-        `- ${s.symbol} (${s.source}${s.price ? `, $${s.price.toFixed(2)}` : ""}${s.changePct != null ? `, ${s.changePct > 0 ? "+" : ""}${s.changePct.toFixed(1)}%` : ""}${s.volume ? `, vol: ${(s.volume / 1e6).toFixed(1)}M` : ""})`
-    )
-    .join("\n");
+function buildSingleStockPrompt(s: UniverseStock): string {
+  return `Analyze ${s.symbol} as a swing trade candidate.${s.price ? ` Current price: $${s.price.toFixed(2)}.` : ""}${s.changePct != null ? ` Today's change: ${s.changePct > 0 ? "+" : ""}${s.changePct.toFixed(1)}%.` : ""}
 
-  return `Run a market scan on these ${universe.length} candidate stocks, which were pre-screened from today's market movers and most active stocks:
+Use the momentum-mcp tools:
+1. Call get_tv_analysis for the daily timeframe
+2. Call get_fundamentals for key metrics
+3. If promising, call get_historical_data (daily, 3 months)
 
-${stockLines}
+Score 0-100:
+- TradingView STRONG_BUY/BUY: +30
+- Price above 50 & 200 MA: +20
+- Positive earnings growth: +15
+- RS outperforming SPY: +15
+- Volume above average: +10
+- Clean higher-highs/lows: +10
 
-For each candidate, use the available momentum-mcp tools to evaluate it:
+DISQUALIFY (score=0) if: STRONG_SELL/SELL consensus, below 200 MA, RSI>80, earnings within 3 days.
 
-1. Call get_tv_analysis (TradingView) for the daily timeframe to get the technical consensus (buy/sell/neutral, oscillator & MA signals)
-2. Call get_fundamentals to get key metrics (P/E, market cap, sector, earnings)
-3. If the stock looks promising from steps 1-2, call get_historical_data (daily, 3 months) to verify the trend structure
+Classify setup: VCP | PULLBACK | BREAKOUT | RS_LEADER | NONE
 
-SCORING CRITERIA (score 0-100):
-- TradingView consensus STRONG_BUY or BUY: +30 points
-- Price above 50-day and 200-day MA: +20 points
-- Positive earnings growth or beat: +15 points
-- Volume above average: +10 points
-- Relative strength (outperforming SPY): +15 points
-- Clean trend (higher highs/lows): +10 points
-
-SETUP TYPE CLASSIFICATION:
-- VCP: Tight consolidation near highs, declining volume → volatility contraction
-- PULLBACK: Uptrend stock pulling back to 21 EMA or 50 SMA support
-- BREAKOUT: Price breaking above clear resistance on above-average volume
-- RS_LEADER: Outperforming SPY over 1-3 months, in a defined uptrend
-
-DISQUALIFY if:
-- TradingView consensus is STRONG_SELL or SELL
-- Price below 200-day MA (broken long-term trend)
-- RSI > 80 (severely overbought)
-- Earnings within 3 trading days
-
-For qualifying candidates (score >= 50), determine:
-- entryZone: price range for entry
-- stopArea: where the setup invalidates (below key support)
-- targetArea: first upside target (prior high, measured move, etc.)
-- rewardToRisk: distance to target / distance to stop
-
-After analyzing all stocks, POST the results to the web dashboard:
-
-curl -s -X POST "$ALTOGUARDA_API_URL/api/discover" \\
-  -H "Content-Type: application/json" \\
-  -H "x-api-key: $ALTOGUARDA_API_KEY" \\
-  -d '{
-    "status": "COMPLETED",
-    "regime": "<current market regime based on SPY trend>",
-    "triggeredBy": "user",
-    "candidates": [
-      {
-        "symbol": "AAPL",
-        "companyName": "Apple Inc.",
-        "score": 85,
-        "rank": 1,
-        "setupType": "VCP",
-        "currentPrice": 175.50,
-        "entryZone": "$173-$176",
-        "stopArea": "$168",
-        "targetArea": "$190",
-        "rewardToRisk": 2.8,
-        "volumeSignal": "ACCUMULATION",
-        "relativeStrength": 88,
-        "sector": "Technology",
-        "earningsDays": 45,
-        "scansMatched": ["VCP"],
-        "riskNote": "Near all-time high",
-        "trendStatus": "Strong uptrend, above all major MAs"
-      }
-    ]
-  }'
-
-If NO candidates score >= 50, POST with status "NO_TRADE" and explain why.
-Include ALL candidates that score >= 50, ranked by score descending.
-The top candidate gets rank 1, second gets rank 2, etc.`;
+Respond ONLY with a JSON object (no markdown, no explanation):
+{
+  "symbol": "${s.symbol}",
+  "companyName": "...",
+  "score": 0-100,
+  "setupType": "VCP|PULLBACK|BREAKOUT|RS_LEADER|NONE",
+  "currentPrice": 123.45,
+  "entryZone": "$X-$Y",
+  "stopArea": "$Z",
+  "targetArea": "$W",
+  "rewardToRisk": 2.5,
+  "volumeSignal": "ACCUMULATION|DISTRIBUTION|NEUTRAL",
+  "relativeStrength": 0-99,
+  "sector": "...",
+  "earningsDays": 45,
+  "riskNote": "...",
+  "trendStatus": "One-line trend assessment"
+}`;
 }
 
 /* ── Route handler ──────────────────────────────────────── */
@@ -262,8 +224,6 @@ export async function POST(_req: NextRequest) {
 
   // Create a scan run + event stream
   const run = await createScanRun("user");
-  const prompt = buildScanPrompt(universe);
-  const symbols = universe.map((u) => u.symbol);
   createScanStream(run.scanId);
 
   pushScanEvent(run.scanId, {
@@ -280,17 +240,17 @@ export async function POST(_req: NextRequest) {
     },
   });
 
-  // Fire-and-forget: agent analyzes the universe, we parse streaming events
-  triggerAgentScan(run.scanId, symbols, prompt).catch(async (err) => {
-    console.error("[discover/scan] Agent trigger failed:", err);
+  // Fire-and-forget: analyze each stock sequentially, one at a time
+  runSequentialScan(run.scanId, universe).catch(async (err) => {
+    console.error("[discover/scan] Sequential scan failed:", err);
     pushScanEvent(run.scanId, {
       event: "scan.error",
-      data: { message: err instanceof Error ? err.message : "Agent scan failed" },
+      data: { message: err instanceof Error ? err.message : "Scan failed" },
     });
     try {
       await failScanRun(
         run.scanId,
-        err instanceof Error ? err.message : "Agent scan failed"
+        err instanceof Error ? err.message : "Scan failed"
       );
     } catch (dbErr) {
       console.error("[discover/scan] Failed to mark scan as failed:", dbErr);
@@ -301,7 +261,7 @@ export async function POST(_req: NextRequest) {
     {
       scanId: run.scanId,
       status: "RUNNING",
-      message: `Scan triggered. Analyzing ${universe.length} candidates from market movers.`,
+      message: `Scan triggered. Analyzing ${universe.length} candidates one by one.`,
       candidateCount: universe.length,
     },
     { status: 202 }
@@ -333,7 +293,88 @@ export async function DELETE(_req: NextRequest) {
   });
 }
 
-async function triggerAgentScan(scanId: string, symbols: string[], prompt: string) {
+/* ── Per-stock sequential scan ──────────────────────────── */
+
+async function runSequentialScan(scanId: string, universe: UniverseStock[]) {
+  const qualifiedCandidates: ScanCandidateInput[] = [];
+
+  for (let i = 0; i < universe.length; i++) {
+    const stock = universe[i];
+    const symbol = stock.symbol;
+
+    // Signal: now analyzing this stock
+    pushScanEvent(scanId, {
+      event: "scan.analyzing",
+      data: { symbol, progress: i, total: universe.length },
+    });
+
+    try {
+      const result = await analyzeOneStock(scanId, stock, universe.length);
+
+      if (result && result.score >= 50) {
+        result.rank = qualifiedCandidates.length + 1;
+        qualifiedCandidates.push(result);
+        await insertSingleCandidate(scanId, result);
+      }
+
+      // Push per-stock result to UI
+      pushScanEvent(scanId, {
+        event: "scan.stock_complete",
+        data: {
+          symbol,
+          index: i,
+          progress: i + 1,
+          total: universe.length,
+          result: result ?? { symbol, score: 0, setupType: "NONE", trendStatus: "Disqualified or insufficient data" },
+        },
+      });
+    } catch (err) {
+      console.error(`[discover/scan] Failed to analyze ${symbol}:`, err);
+      pushScanEvent(scanId, {
+        event: "scan.stock_complete",
+        data: {
+          symbol,
+          index: i,
+          progress: i + 1,
+          total: universe.length,
+          result: { symbol, score: 0, setupType: "ERROR", trendStatus: "Analysis failed" },
+        },
+      });
+    }
+  }
+
+  // Final: mark scan complete
+  const status = qualifiedCandidates.length > 0 ? "COMPLETED" as const : "NO_TRADE" as const;
+  await completeScanRun({
+    scanId,
+    status,
+    noTradeReason: status === "NO_TRADE" ? "No candidates scored >= 50" : undefined,
+    candidates: [], // Already inserted individually
+  });
+
+  // Update candidateCount
+  pushScanEvent(scanId, {
+    event: "scan.complete",
+    data: {
+      analyzed: universe.length,
+      total: universe.length,
+      qualified: qualifiedCandidates.length,
+    },
+  });
+
+  console.log(
+    `[discover/scan] Sequential scan done. ${qualifiedCandidates.length}/${universe.length} qualified.`
+  );
+}
+
+/** Analyze a single stock via Hermes and extract the structured result. */
+async function analyzeOneStock(
+  scanId: string,
+  stock: UniverseStock,
+  totalStocks: number
+): Promise<ScanCandidateInput | null> {
+  const prompt = buildSingleStockPrompt(stock);
+
   const resp = await fetch(`${hermesApiUrl()}/chat/completions`, {
     method: "POST",
     headers: {
@@ -346,28 +387,26 @@ async function triggerAgentScan(scanId: string, symbols: string[], prompt: strin
         {
           role: "system",
           content:
-            "You are the Altoguarda trading assistant. Analyze each candidate stock using available momentum-mcp tools and produce a scored, ranked watchlist. Be thorough but practical — analyze all candidates.",
+            "You are the Altoguarda trading assistant. Analyze the stock using momentum-mcp tools. Return ONLY a JSON object with the analysis results. No markdown, no explanation — just the JSON.",
         },
         { role: "user", content: prompt },
       ],
       stream: true,
     }),
-    signal: AbortSignal.timeout(AGENT_TIMEOUT_MS),
+    signal: AbortSignal.timeout(PER_STOCK_TIMEOUT_MS),
   });
 
   if (!resp.ok || !resp.body) {
     const body = await resp.text().catch(() => "");
-    throw new Error(`Agent responded ${resp.status}: ${body.slice(0, 200)}`);
+    console.error(`[discover/scan] Agent error for ${stock.symbol}: ${resp.status} ${body.slice(0, 200)}`);
+    return null;
   }
 
-  // Parse the streaming response to extract tool calls and text content,
-  // pushing progress events so the UI can show live updates.
+  // Parse the streaming response: relay tool events to UI, collect text
   const reader = resp.body.getReader();
   const decoder = new TextDecoder();
   let buf = "";
-  let currentSymbol: string | null = null;
-  const analyzedSymbols = new Set<string>();
-  let textBuffer = "";
+  let fullText = "";
 
   try {
     while (true) {
@@ -387,91 +426,78 @@ async function triggerAgentScan(scanId: string, symbols: string[], prompt: strin
         try {
           const chunk = JSON.parse(payload);
 
-          // Tool events: { tool, label?, status }
+          // Relay tool events to UI
           if (chunk.tool && chunk.status && !chunk.choices) {
-            const toolName = (chunk.tool || "") as string;
-            const label = (chunk.label || chunk.preview || "") as string;
-
-            // Detect which symbol the agent is analyzing from tool args or label
-            const sym = inferSymbolFromText(
-              `${toolName} ${label}`,
-              symbols
-            );
-            if (sym && sym !== currentSymbol) {
-              currentSymbol = sym;
-              analyzedSymbols.add(sym);
-              pushScanEvent(scanId, {
-                event: "scan.analyzing",
-                data: {
-                  symbol: sym,
-                  progress: analyzedSymbols.size,
-                  total: symbols.length,
-                },
-              });
-            }
-
             pushScanEvent(scanId, {
               event: "scan.tool",
               data: {
-                tool: toolName,
-                label,
-                symbol: currentSymbol,
-                progress: analyzedSymbols.size,
-                total: symbols.length,
+                tool: chunk.tool,
+                label: chunk.label || chunk.preview || "",
+                symbol: stock.symbol,
+                progress: 0,
+                total: totalStocks,
               },
             });
             continue;
           }
 
-          // Text content
+          // Collect text content
           const delta = chunk.choices?.[0]?.delta?.content;
           if (delta) {
-            textBuffer += delta;
-
-            // Check for symbol mentions in text
-            const sym = inferSymbolFromText(delta, symbols);
-            if (sym && sym !== currentSymbol) {
-              currentSymbol = sym;
-              analyzedSymbols.add(sym);
+            fullText += delta;
+            // Relay short writing events to UI
+            if (fullText.length % 80 < (delta as string).length) {
               pushScanEvent(scanId, {
-                event: "scan.analyzing",
-                data: {
-                  symbol: sym,
-                  progress: analyzedSymbols.size,
-                  total: symbols.length,
-                },
+                event: "scan.writing",
+                data: { text: delta, symbol: stock.symbol },
               });
             }
-
-            pushScanEvent(scanId, {
-              event: "scan.writing",
-              data: { text: delta, symbol: currentSymbol },
-            });
-
-            if (textBuffer.length > 500) textBuffer = textBuffer.slice(-200);
-          }
-
-          // Finish
-          if (chunk.choices?.[0]?.finish_reason) {
-            pushScanEvent(scanId, {
-              event: "scan.complete",
-              data: {
-                analyzed: analyzedSymbols.size,
-                total: symbols.length,
-                symbols: Array.from(analyzedSymbols),
-              },
-            });
           }
         } catch {
-          // Skip unparseable lines
+          // Skip unparseable
         }
       }
     }
-
-    console.log(
-      `[discover/scan] Stream ended. Analyzed ${analyzedSymbols.size}/${symbols.length} symbols`
-    );
   } finally {
     reader.releaseLock();
+  }
+
+  // Extract JSON from the response text
+  return parseStockResult(fullText, stock.symbol);
+}
+
+/** Parse the agent's text response into a structured candidate result. */
+function parseStockResult(text: string, symbol: string): ScanCandidateInput | null {
+  // Try to find JSON in the response
+  const jsonMatch = text.match(/\{[\s\S]*"symbol"[\s\S]*"score"[\s\S]*\}/);
+  if (!jsonMatch) {
+    console.warn(`[discover/scan] No JSON found in response for ${symbol}`);
+    return null;
+  }
+
+  try {
+    const data = JSON.parse(jsonMatch[0]);
+    return {
+      symbol: data.symbol ?? symbol,
+      companyName: data.companyName,
+      score: typeof data.score === "number" ? data.score : 0,
+      rank: 0, // Assigned later
+      setupType: data.setupType ?? "NONE",
+      currentPrice: typeof data.currentPrice === "number" ? data.currentPrice : undefined,
+      entryZone: data.entryZone,
+      stopArea: data.stopArea,
+      targetArea: data.targetArea,
+      rewardToRisk: typeof data.rewardToRisk === "number" ? data.rewardToRisk : undefined,
+      volumeSignal: data.volumeSignal,
+      relativeStrength: typeof data.relativeStrength === "number" ? data.relativeStrength : undefined,
+      sector: data.sector,
+      earningsDays: typeof data.earningsDays === "number" ? data.earningsDays : undefined,
+      riskNote: data.riskNote,
+      trendStatus: data.trendStatus,
+      scansMatched: data.scansMatched ?? [data.setupType ?? "SCAN"],
+    };
+  } catch (err) {
+    console.warn(`[discover/scan] Failed to parse JSON for ${symbol}:`, err);
+    return null;
   }
 }

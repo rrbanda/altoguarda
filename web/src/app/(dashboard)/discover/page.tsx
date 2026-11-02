@@ -39,7 +39,7 @@ import {
   type ScanCandidateRow,
 } from "@/lib/hooks/use-discovery";
 import { useTriggerAnalysis } from "@/lib/hooks/use-analysis";
-import { useScanStream, type ScanCandidate } from "@/lib/hooks/use-scan-stream";
+import { useScanStream, type ScanCandidate, type StockResult } from "@/lib/hooks/use-scan-stream";
 import type { SetupType } from "@/types/trading";
 
 /* ── Helpers ──────────────────────────────────────────────── */
@@ -275,18 +275,20 @@ function LiveScanProgress({
   isConnected,
   onStop,
   isCancelling,
+  onSelectCandidate,
 }: {
   stream: ReturnType<typeof import("@/lib/hooks/use-scan-stream").useScanStream>;
   isConnected: boolean;
   onStop: () => void;
   isCancelling: boolean;
+  onSelectCandidate: (c: ScanCandidate) => void;
 }) {
   const { candidates, currentSymbol, progress, total, lastTool, lastToolLabel, agentText, elapsedSeconds } = stream;
   const pct = total > 0 ? Math.round((progress / total) * 100) : 0;
   const mins = Math.floor(elapsedSeconds / 60);
   const secs = elapsedSeconds % 60;
   const toolInfo = lastTool ? formatToolName(lastTool) : null;
-  const doneCount = candidates.filter((c) => c.status === "done").length;
+  const scoredCount = candidates.filter((c) => c.status === "scored" || c.status === "done").length;
   const analyzingCount = candidates.filter((c) => c.status === "analyzing").length;
 
   return (
@@ -369,10 +371,10 @@ function LiveScanProgress({
               <span className="text-xs font-semibold tabular-nums">{progress}/{total}</span>
               <span className="text-[10px] text-muted-foreground">analyzed</span>
             </div>
-            {doneCount > 0 && (
+            {scoredCount > 0 && (
               <div className="flex items-center gap-1.5 rounded-lg bg-profit/10 px-2.5 py-1">
                 <TrendingUp className="h-3.5 w-3.5 text-profit" />
-                <span className="text-xs font-semibold tabular-nums text-profit">{doneCount}</span>
+                <span className="text-xs font-semibold tabular-nums text-profit">{scoredCount}</span>
                 <span className="text-[10px] text-profit/70">scored</span>
               </div>
             )}
@@ -438,12 +440,18 @@ function LiveScanProgress({
               Candidate Universe
             </span>
             <span className="text-[10px] text-muted-foreground tabular-nums">
-              {doneCount} of {total} complete
+              {scoredCount} of {total} complete
             </span>
           </div>
           <div className="grid grid-cols-5 sm:grid-cols-7 md:grid-cols-8 lg:grid-cols-10 gap-2 auto-rows-fr">
             {candidates.map((c, idx) => (
-              <ScanStockChip key={c.symbol} candidate={c} isCurrent={c.symbol === currentSymbol} index={idx + 1} />
+              <ScanStockChip
+                key={c.symbol}
+                candidate={c}
+                isCurrent={c.symbol === currentSymbol}
+                index={idx + 1}
+                onSelect={c.status === "scored" || c.status === "done" ? () => onSelectCandidate(c) : undefined}
+              />
             ))}
           </div>
         </div>
@@ -456,19 +464,27 @@ function ScanStockChip({
   candidate: c,
   isCurrent,
   index,
+  onSelect,
 }: {
   candidate: ScanCandidate;
   isCurrent: boolean;
   index: number;
+  onSelect?: () => void;
 }) {
+  const isScored = c.status === "scored" || c.status === "done";
+  const hasGoodScore = isScored && c.result && c.result.score >= 50;
+
   return (
     <div
+      onClick={onSelect}
       className={cn(
         "relative flex flex-col items-center justify-center rounded-xl border min-h-[64px] px-1 py-2 text-center transition-all duration-300",
         isCurrent && "border-accent/50 bg-accent/10 shadow-md shadow-accent/10 scale-[1.03] z-10",
-        c.status === "done" && !isCurrent && "border-profit/30 bg-profit/[0.06]",
+        isScored && hasGoodScore && !isCurrent && "border-profit/30 bg-profit/[0.06] hover:bg-profit/[0.12] hover:shadow-sm",
+        isScored && !hasGoodScore && !isCurrent && "border-border/40 bg-muted/20",
         c.status === "pending" && "border-border/40 bg-muted/20",
-        c.status === "analyzing" && !isCurrent && "border-accent/20 bg-accent/[0.04]"
+        c.status === "analyzing" && !isCurrent && "border-accent/20 bg-accent/[0.04]",
+        onSelect && "cursor-pointer"
       )}
     >
       {/* Glow ring for active */}
@@ -486,7 +502,8 @@ function ScanStockChip({
         className={cn(
           "text-xs font-bold leading-tight tracking-wide",
           isCurrent && "text-accent",
-          c.status === "done" && !isCurrent && "text-profit",
+          isScored && hasGoodScore && !isCurrent && "text-profit",
+          isScored && !hasGoodScore && !isCurrent && "text-foreground/50",
           c.status === "pending" && "text-foreground/60",
           c.status === "analyzing" && !isCurrent && "text-accent/80"
         )}
@@ -499,7 +516,17 @@ function ScanStockChip({
         {c.status === "analyzing" && (
           <Loader2 className="h-3.5 w-3.5 text-accent animate-spin" />
         )}
-        {c.status === "done" && (
+        {isScored && c.result && (
+          <span className={cn(
+            "text-[11px] font-bold tabular-nums",
+            c.result.score >= 80 ? "text-profit" :
+            c.result.score >= 50 ? "text-regime-moderate" :
+            "text-muted-foreground"
+          )}>
+            {c.result.score}
+          </span>
+        )}
+        {isScored && !c.result && (
           <svg width="14" height="14" viewBox="0 0 14 14">
             <circle cx="7" cy="7" r="6" fill="currentColor" className="text-profit/20" />
             <polyline
@@ -1118,6 +1145,33 @@ export default function DiscoverPage() {
           isConnected={isStreamingActive}
           onStop={handleStopScan}
           isCancelling={isCancelling}
+          onSelectCandidate={(c) => {
+            if (c.result) {
+              setSelectedCandidate({
+                id: 0,
+                scanId: activeScanId ?? "",
+                symbol: c.result.symbol ?? c.symbol,
+                companyName: c.result.companyName ?? null,
+                score: c.result.score,
+                rank: 0,
+                setupType: c.result.setupType,
+                currentPrice: c.result.currentPrice?.toString() ?? null,
+                entryZone: c.result.entryZone ?? null,
+                stopArea: c.result.stopArea ?? null,
+                targetArea: c.result.targetArea ?? null,
+                rewardToRisk: c.result.rewardToRisk?.toString() ?? null,
+                volumeSignal: c.result.volumeSignal ?? null,
+                relativeStrength: c.result.relativeStrength ?? null,
+                sector: c.result.sector ?? null,
+                earningsDays: c.result.earningsDays ?? null,
+                scansMatched: null,
+                riskNote: c.result.riskNote ?? null,
+                trendStatus: c.result.trendStatus ?? null,
+                dataTimestamp: null,
+                createdAt: new Date().toISOString(),
+              });
+            }
+          }}
         />
       )}
 

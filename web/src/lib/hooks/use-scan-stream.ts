@@ -4,6 +4,24 @@ import { useEffect, useReducer, useCallback } from "react";
 
 /* ── Types ──────────────────────────────────────────────── */
 
+export interface StockResult {
+  symbol: string;
+  companyName?: string;
+  score: number;
+  setupType: string;
+  currentPrice?: number;
+  entryZone?: string;
+  stopArea?: string;
+  targetArea?: string;
+  rewardToRisk?: number;
+  volumeSignal?: string;
+  relativeStrength?: number;
+  sector?: string;
+  earningsDays?: number;
+  riskNote?: string;
+  trendStatus?: string;
+}
+
 export interface ScanCandidate {
   symbol: string;
   source: string;
@@ -12,6 +30,7 @@ export interface ScanCandidate {
   status: "pending" | "analyzing" | "scored" | "done";
   lastTool?: string;
   lastToolLabel?: string;
+  result?: StockResult;
 }
 
 export interface ScanStreamState {
@@ -47,6 +66,7 @@ type Action =
   | { type: "ANALYZING"; symbol: string; progress: number; total: number }
   | { type: "TOOL"; tool: string; label: string; symbol: string | null; progress: number; total: number }
   | { type: "WRITING"; text: string; symbol: string | null }
+  | { type: "STOCK_COMPLETE"; symbol: string; progress: number; total: number; result: StockResult }
   | { type: "COMPLETE"; analyzed: number; total: number }
   | { type: "ERROR"; message: string };
 
@@ -118,6 +138,21 @@ function reducer(state: ScanStreamState, action: Action): ScanStreamState {
         ...state,
         agentText: action.text,
       };
+    case "STOCK_COMPLETE":
+      return {
+        ...state,
+        progress: action.progress,
+        total: action.total,
+        currentSymbol: null,
+        lastTool: null,
+        lastToolLabel: null,
+        agentText: null,
+        candidates: state.candidates.map((c) =>
+          c.symbol === action.symbol
+            ? { ...c, status: "scored" as const, result: action.result }
+            : c
+        ),
+      };
     case "COMPLETE":
       return {
         ...state,
@@ -182,6 +217,17 @@ export function useScanStream(scanId: string | null) {
     es.addEventListener("scan.writing", (e) => {
       const d = JSON.parse(e.data);
       dispatch({ type: "WRITING", text: d.text ?? "", symbol: d.symbol });
+    });
+
+    es.addEventListener("scan.stock_complete", (e) => {
+      const d = JSON.parse(e.data);
+      dispatch({
+        type: "STOCK_COMPLETE",
+        symbol: d.symbol ?? "",
+        progress: d.progress ?? 0,
+        total: d.total ?? 0,
+        result: d.result ?? { symbol: d.symbol, score: 0, setupType: "NONE" },
+      });
     });
 
     es.addEventListener("scan.complete", (e) => {
