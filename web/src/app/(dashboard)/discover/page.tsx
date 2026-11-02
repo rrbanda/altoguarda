@@ -290,6 +290,7 @@ export default function DiscoverPage() {
     useTriggerScan();
   const { trigger: triggerAnalysis } = useTriggerAnalysis();
   const [analyzingSymbol, setAnalyzingSymbol] = useState<string | null>(null);
+  const [scanError, setScanError] = useState<string | null>(null);
   const isTriggering = isTriggeringRaw || isScanning;
 
   async function handleAnalyze(symbol: string) {
@@ -304,11 +305,13 @@ export default function DiscoverPage() {
   }
 
   async function handleRunScan() {
+    setScanError(null);
     try {
       await triggerScan();
       mutate();
     } catch (err) {
-      console.error("Scan trigger failed:", err);
+      const msg = err instanceof Error ? err.message : "Scan trigger failed";
+      setScanError(msg);
     }
   }
 
@@ -463,6 +466,23 @@ export default function DiscoverPage() {
               Results will appear here automatically.
             </p>
           </div>
+        </Card>
+      )}
+
+      {/* Scan error (e.g. market closed, agent unavailable) */}
+      {scanError && (
+        <Card className="flex items-center gap-3 border-regime-cautious/30 bg-regime-cautious/[0.06] px-4 py-3">
+          <AlertTriangle className="h-5 w-5 text-regime-cautious shrink-0" />
+          <div className="flex-1">
+            <p className="text-sm font-medium">Scan Not Available</p>
+            <p className="text-xs text-muted-foreground">{scanError}</p>
+          </div>
+          <button
+            onClick={() => setScanError(null)}
+            className="text-xs text-muted-foreground hover:text-foreground"
+          >
+            Dismiss
+          </button>
         </Card>
       )}
 

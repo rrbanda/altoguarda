@@ -75,7 +75,8 @@ async function triggerScan(url: string) {
   const resp = await fetch(url, { method: "POST" });
   if (!resp.ok) {
     const body = await resp.json().catch(() => ({ error: "Scan failed" }));
-    throw new Error(body.error ?? `Scan trigger failed (${resp.status})`);
+    const msg = body.detail ?? body.error ?? `Scan trigger failed (${resp.status})`;
+    throw new Error(msg);
   }
   return resp.json() as Promise<TriggerScanResponse>;
 }

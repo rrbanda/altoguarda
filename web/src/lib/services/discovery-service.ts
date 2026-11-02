@@ -144,15 +144,36 @@ export async function completeScanRun(input: {
   return updated;
 }
 
-/** Submit a full scan (create run + candidates in one call) */
+/** Submit a full scan — completes the latest RUNNING record, or creates a new one */
 export async function submitScanResults(input: ScanRunInput) {
-  const run = await createScanRun(input.triggeredBy ?? "agent");
+  // Try to find and complete the latest RUNNING scan instead of creating
+  // a duplicate. The trigger route creates RUNNING records; the agent
+  // posts results back here when done.
+  const latest = await getLatestScan();
+  const scanId =
+    latest && latest.status === "RUNNING"
+      ? latest.scanId
+      : (await createScanRun(input.triggeredBy ?? "agent")).scanId;
 
   return completeScanRun({
-    scanId: run.scanId,
+    scanId,
     status: input.status === "RUNNING" ? "COMPLETED" : input.status,
     regime: input.regime,
     noTradeReason: input.noTradeReason,
     candidates: input.candidates,
   });
+}
+
+/** Mark a scan run as FAILED */
+export async function failScanRun(scanId: string, reason: string) {
+  const [updated] = await db
+    .update(scanRuns)
+    .set({
+      status: "FAILED",
+      noTradeReason: reason,
+      completedAt: new Date(),
+    })
+    .where(eq(scanRuns.scanId, scanId))
+    .returning();
+  return updated;
 }
