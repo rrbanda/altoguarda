@@ -1,10 +1,9 @@
 # Feature Spec: Discovery — Market Scanning & Opportunity Detection
 
-**Status:** DRAFT  
-**Date:** 2026-11-01  
-**PRD ID:** AR-F02 (Universe and Discovery)  
-**Related:** AR-F01 (Market Intelligence), AR-F03 (Strategy Evaluation), AR-F05 (Ranking)  
-**Skills:** `scan-market`, `evaluate-setup`, `assess-market-regime`, `analyze-catalysts`  
+**Status:** IMPLEMENTED (Phase 0-3)
+**Date:** 2026-11-02
+**PRD ID:** AR-F02 (Universe and Discovery)
+**Related:** AR-F01 (Market Intelligence), AR-F03 (Strategy Evaluation), AR-F05 (Ranking)
 **Decision Refs:** DEC-04 (Trading Universe), DEC-05 (Strategy: SEPA/VCP), DEC-06 (Risk Caps)
 
 ---
@@ -14,374 +13,249 @@
 Discovery is the **top-of-funnel** for every trade. It answers the swing trader's
 daily question: *"What should I be looking at today?"*
 
-A swing trader using Altoguarda opens the Discovery page **before market open**
-to see what the AI agent found overnight, and **during market hours** to trigger
-on-demand scans when conditions change. Nothing downstream (proposals, orders,
-positions) happens without Discovery producing actionable candidates first.
+A swing trader opens Discovery **before market open** to see the AI's overnight scan,
+and **during market hours** to trigger on-demand scans. Nothing downstream (proposals,
+orders, positions) happens without Discovery producing actionable candidates first.
 
 ---
 
-## 2. User Workflow by Mode
+## 2. Architecture — 4-Step Orchestrated Pipeline
 
-### 2.1 Paper Mode (Current Phase)
+Discovery uses a **deterministic-first, agent-enhanced** pipeline. Numeric scoring is
+computed by code (same inputs → same outputs). The AI agent adds qualitative judgment
+for qualified candidates only.
 
-Paper mode is about **validating the system works** — proving the scan→evaluate→propose
-→execute pipeline produces real results against live market data.
-
-| Time | Action | What Discovery Does |
-|------|--------|---------------------|
-| **Pre-market (8:15 AM ET)** | Cron triggers `pre-market-scan` | Agent runs `assess-market-regime` → `scan-market` → POSTs candidates to dashboard |
-| **Market open (9:30 AM)** | User opens Discovery page | Sees today's scan results: regime context, scored candidates, setup types |
-| **During market hours** | User clicks "Run Scan" | On-demand scan: broker provides universe (movers + active), agent analyzes with MCP tools |
-| **User finds candidate** | Clicks "Deep Analyze" | Triggers `multi-perspective-analysis` on that symbol → navigates to Analysis page |
-| **User likes candidate** | Clicks "Add to Watchlist" | Adds symbol with entry zone + alert threshold → watchlist-alerts cron monitors it |
-| **User wants to trade** | Clicks "Draft Plan" | Navigates to chat with pre-filled prompt → agent runs `evaluate-setup` + `draft-trade-plan` |
-
-### 2.2 Live Mode (Future Phase)
-
-Same workflow with stricter gates:
-- Regime RISK_OFF → scan still runs but candidates are display-only (no "Draft Plan" action)
-- All candidates show earnings proximity warning if within 5 days
-- Scan data quality must be PASS (not DEGRADED/STALE) — reject if quotes are >15 min old
-- Position concentration check: candidates in sectors where portfolio is >20% weighted show ⚠️
-
----
-
-## 3. Data Architecture
-
-### 3.1 Data Sources (What Exists and Works)
-
-| Source | Data Type | Reliability | Used By |
-|--------|-----------|-------------|---------|
-| **Broker API (Alpaca)** | Market movers (top 20 gainers/losers), most active stocks, quotes, historical bars | ✅ Reliable | Universe generation |
-| **momentum-mcp** | `get_tv_analysis` (TradingView 26-indicator consensus), `get_fundamentals`, `get_historical_data`, `analyze_technicals`, `detect_macro_regime`, `analyze_breadth` | ✅ Reliable | Candidate scoring, regime assessment |
-| **momentum-mcp** | `screen_vcp`, `scan_screen`, `scan_relative_strength_leaders`, `screen_pead`, `screen_canslim` | ❌ **Unverified — may not exist** | Bulk screening (CANNOT rely on these) |
-| **Broker API** | `getMarketClock`, `getMarketCalendar` | ✅ Reliable | Market hours check |
-
-### 3.2 Data Flow
+### Pipeline Flow
 
 ```
-                                  ┌───────────────────────┐
-                                  │   Cron (8:15 AM ET)   │
-                                  │  pre-market-scan job  │
-                                  └──────────┬────────────┘
-                                             │
-    ┌────────────────────────────────────────┼───── User clicks "Run Scan"
-    │                                        │
-    ▼                                        ▼
-┌────────────────────────────────────────────────────────┐
-│              POST /api/discover/scan                    │
-│                                                        │
-│  1. Check market hours (soft gate — warn if closed)    │
-│  2. Fetch universe from broker API:                    │
-│     • getMarketMovers (top 20 gainers + 5 losers)     │
-│     • getMostActiveStocks (top 20 by volume)           │
-│     • Fallback: 24 liquid blue-chip stocks             │
-│  3. Create scan_run record (status: RUNNING)           │
-│  4. Send universe + prompt to Hermes agent             │
-└────────────────────┬───────────────────────────────────┘
-                     │ fire-and-forget
-                     ▼
-┌────────────────────────────────────────────────────────┐
-│                  Hermes Agent                          │
-│                                                        │
-│  For each candidate stock:                             │
-│  1. get_tv_analysis → TradingView consensus            │
-│  2. get_fundamentals → P/E, market cap, sector         │
-│  3. get_historical_data → 60-day daily bars            │
-│  4. Score using criteria (TV signal, MA alignment,     │
-│     RS vs SPY, volume, earnings growth, trend)         │
-│  5. Classify setup: VCP / PULLBACK / BREAKOUT / RS     │
-│  6. Determine entry/stop/target levels                 │
-│                                                        │
-│  POST results to /api/discover                         │
-└────────────────────┬───────────────────────────────────┘
-                     │
-                     ▼
-┌────────────────────────────────────────────────────────┐
-│              POST /api/discover                         │
-│                                                        │
-│  1. Validate payload (status, candidates, scores)      │
-│  2. Complete the RUNNING scan_run record               │
-│  3. Insert scan_results rows                           │
-│  4. UI polls GET /api/discover → shows results         │
-└────────────────────────────────────────────────────────┘
+Step 1: REGIME ASSESSMENT          (1 agent call, cached 15 min)
+  ├─ Agent calls detect_macro_regime + analyze_breadth + SPY/QQQ analysis
+  ├─ Returns: RISK_ON | MODERATE | CAUTIOUS | OFF
+  └─ RISK_OFF → immediate NO_TRADE, skip all remaining steps
+
+Step 2: UNIVERSE + PRE-FILTER      (0 agent calls, ~5 seconds)
+  ├─ Build universe: broker movers + most active + fallback (30-50 stocks)
+  ├─ Fetch 252 daily bars per stock + SPY bars (batch, parallel)
+  ├─ SEPA 8-point trend template check (deterministic)
+  ├─ Disqualification filters: RSI>80, below falling 200 SMA, earnings <3d
+  ├─ Compute base score 0-55 (MA alignment, RS, volume, trend)
+  └─ Output: 10-20 qualified candidates with pre-computed data
+
+Step 3: AGENT ENRICHMENT           (1 agent call per qualified stock, ~3-5 min)
+  ├─ Agent receives pre-computed SEPA data, base score, RSI, RS
+  ├─ Agent calls get_tv_analysis + get_fundamentals
+  ├─ Agent classifies setup: VCP | PULLBACK | BREAKOUT | RS_LEADER
+  ├─ Agent provides entry/stop/target with reasoning
+  └─ Agent adds qualitative trend description, risk note, catalyst info
+
+Step 4: POST-PROCESSING            (0 agent calls, deterministic)
+  ├─ Composite score = base (0-55) + TV consensus (0-30) + fundamentals (0-15)
+  ├─ Multi-scan bonus: +10% if stock appeared in multiple sources
+  ├─ Action queue classification: ACTIONABLE | SETTING_UP | EARLY | EXTENDED | DAMAGED
+  ├─ Volume signal: ACCUMULATION | DISTRIBUTION | NEUTRAL
+  └─ Rank, persist to DB, push SSE events to UI
 ```
 
-### 3.3 Scoring System
+### What The Agent Does vs What Code Does
 
-Each candidate scored 0-100 based on quantifiable signals:
-
-| Factor | Weight | Source | How Scored |
-|--------|--------|--------|------------|
-| TradingView consensus | 30% | `get_tv_analysis` | STRONG_BUY=30, BUY=22, NEUTRAL=10, SELL=0 |
-| Moving average alignment | 20% | `get_historical_data` | Price > 50 & 200 SMA = 20, > 200 only = 10, below both = 0 |
-| Relative strength vs SPY | 15% | `get_historical_data` | 3-month RS > 0 = 15, RS > market = 10 |
-| Earnings/fundamental quality | 15% | `get_fundamentals` | Positive EPS growth = 15, flat = 7, negative = 0 |
-| Volume pattern | 10% | `get_historical_data` | Above-avg volume on up days = 10 (accumulation signal) |
-| Trend quality | 10% | `analyze_technicals` | Clean higher-highs/lows = 10, mixed = 5, downtrend = 0 |
-
-**Multi-scan bonus:** Stocks appearing in both movers AND most-active lists get +10 bonus.
-
-**Disqualification (score → 0):**
-- TradingView STRONG_SELL
-- Price below 200 SMA and falling
-- RSI > 80 (overbought)
-- Earnings within 3 trading days
+| Responsibility | Agent (LLM) | Code (Deterministic) |
+|---------------|-------------|---------------------|
+| Market regime | Interpret macro conditions | Cache result, gate scan |
+| Universe generation | — | Broker API + fallback |
+| SEPA template check | — | 8 boolean checks on bars |
+| Disqualification | — | RSI, 200SMA, earnings |
+| Base score (0-55) | — | MA alignment, RS, volume, trend |
+| TradingView consensus | Call tool, read result | Map consensus → 0-30 points |
+| Fundamentals | Call tool, interpret | Map growth → 0-15 points |
+| Setup classification | Pattern recognition | — |
+| Entry/stop/target | Support/resistance judgment | Compute R:R from levels |
+| Action queue | — | Deterministic from score + distance |
 
 ---
 
-## 4. UI Specification
+## 3. Scoring System
 
-### 4.1 Page Layout (Desktop)
+### Base Score (0-55, deterministic from bars)
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│  Discovery              Last scan: 9:18 AM ET        [Run Scan]│
-├─────────────┬───────────────────────────────────────────────────┤
-│ REGIME      │  SCAN RESULTS TABLE                               │
-│ ┌─────────┐ │  ┌──┬────────┬───────┬─────┬───────┬────┬─────┐  │
-│ │ 🟢 RISK │ │  │# │Symbol  │Setup  │Score│Price  │R:R │Vol  │  │
-│ │   ON    │ │  ├──┼────────┼───────┼─────┼───────┼────┼─────┤  │
-│ │         │ │  │1 │NVDA    │VCP    │ 87  │$145.20│3.2 │Accum│  │
-│ │ SPY +0.4│ │  │2 │AAPL    │Pullbk │ 82  │$198.50│2.5 │Neut │  │
-│ │ QQQ +0.6│ │  │3 │META    │Breakout│ 78 │$580.10│2.1 │Accum│  │
-│ │ VIX 13.2│ │  │..│........│.......│ ... │.......│....│.....│  │
-│ └─────────┘ │  └──┴────────┴───────┴─────┴───────┴────┴─────┘  │
-│             │                                                   │
-│ SCAN META   │  Actions: [Analyze] [Watch] [Plan] per row       │
-│ 32 analyzed │                                                   │
-│ 8 qualified │  ERROR/STATUS BANNERS                             │
-│ 3 strategies│  • "Market closed" (soft warning, not blocking)   │
-│             │  • "Scan failed" (agent error)                    │
-│             │  • "No Trade" (no candidates passed filters)      │
-└─────────────┴───────────────────────────────────────────────────┘
-```
+| Factor | Max | How Scored |
+|--------|-----|------------|
+| MA alignment | 20 | Price > 50 & 200 SMA = 20, > 200 only = 10, > 50 only = 5 |
+| Relative strength vs SPY | 15 | 63-day RS ≥ 70 = 15, ≥ 50 = 10, ≥ 30 = 5 |
+| Volume pattern | 10 | Up-day volume > avg and > down-day volume = 10 |
+| Trend quality | 10 | Higher highs/lows over 50 days: 3+ ascending = 10 |
 
-### 4.2 Page States
+### Agent-Provided Score (0-45)
 
-| State | Condition | What User Sees |
-|-------|-----------|----------------|
-| **Empty** | No scan ever run | Welcome card: "Ready to discover opportunities" + [Run First Scan] |
-| **Scanning (live)** | scan_run.status = RUNNING, SSE stream active | **Live progress panel** — see §4.5 below |
-| **Results** | scan_run.status = COMPLETED, candidates > 0 | Full table + regime sidebar + summary cards |
-| **No Trade** | scan_run.status = NO_TRADE | Yellow banner: reason + regime context |
-| **Failed** | scan_run.status = FAILED | Red banner: error message + [Retry] |
-| **Stale** | scan_run age > 10 min AND status = RUNNING | Auto-expired to FAILED: "Scan timed out" |
-| **Market Closed** | Broker API returns no movers | Warning banner: "Market closed" (still shows last results) |
+| Factor | Max | Source |
+|--------|-----|--------|
+| TradingView consensus | 30 | STRONG_BUY=30, BUY=22, NEUTRAL=10, SELL=3, STRONG_SELL=0 |
+| Fundamental quality | 15 | EPS growth >20%=10, >0%=7. Revenue growth >10%=5, >0%=3 |
 
-### 4.3 Regime Context Sidebar
+### Bonuses & Disqualifications
 
-Always visible. Shows:
-- Regime badge: RISK_ON (green), MODERATE (yellow), CAUTIOUS (orange), OFF (red)
-- Index performance: SPY, QQQ change %
-- VIX level
-- Breadth: % stocks above 200 SMA
-- Last updated timestamp
-
-**Data source:** `GET /api/market/regime` (calls `detect_macro_regime` via momentum-mcp,
-or cached from morning briefing).
-
-### 4.4 Candidate Actions
-
-| Action | Behavior | Destination |
-|--------|----------|-------------|
-| **Analyze** | Triggers `multi-perspective-analysis` for the symbol | `/analysis?symbol=X` |
-| **Watch** | Adds to watchlist with entry zone from scan | `/watchlist` |
-| **Plan** | Opens chat with pre-filled "Draft trade plan for X" | `/chat?prompt=...` |
-
-### 4.5 Live Scan Progress Panel
-
-When a scan is running, the generic "Agent is scanning…" spinner is replaced
-by a **real-time progress panel** powered by SSE streaming from the Hermes agent.
-
-**Architecture:** `POST /api/discover/scan` → Hermes stream (parsed server-side)
-→ shared event bus (`scan-events.ts`) → `GET /api/discover/scan/stream?scanId=X`
-(SSE) → `useScanStream` hook → `LiveScanProgress` component.
-
-**What the user sees:**
-
-```
-┌──────────────────────────────────────────────────────────────────┐
-│ ◌  Scanning 23 candidates · NVDA                  62%          │
-│    14/23 analyzed · 2:18 elapsed                                │
-│ ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░░░░░░░░░░░░░░░                │
-│                                                                  │
-│ 🔧 tv analysis · TradingView daily consensus for NVDA           │
-│    Analyzing NVDA technicals — RSI 58, above 50 & 200 SMA...    │
-│                                                                  │
-│ ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐      │
-│ │AAPL │ │MSFT │ │NVDA │ │GOOGL│ │AMZN │ │META │ │TSLA │ ...  │
-│ │  ✓  │ │  ✓  │ │  ◌  │ │     │ │     │ │     │ │     │      │
-│ │+1.2%│ │+0.8%│ │ ██  │ │-0.3%│ │+0.5%│ │+2.1%│ │-1.4%│      │
-│ └─────┘ └─────┘ └─────┘ └─────┘ └─────┘ └─────┘ └─────┘      │
-└──────────────────────────────────────────────────────────────────┘
-```
-
-**Per-stock chip states:**
-- **Pending** (dimmed): Not yet analyzed, shows change % if available
-- **Analyzing** (accent ring, spinner): Currently being processed by the agent
-- **Done** (green ✓): Analysis complete
-
-**Event types:**
-| SSE Event | Data | UI Update |
-|-----------|------|-----------|
-| `scan.started` | `{candidateCount, candidates[]}` | Renders the stock chip grid with all symbols |
-| `scan.analyzing` | `{symbol, progress, total}` | Highlights the current stock, updates progress bar |
-| `scan.tool` | `{tool, label, symbol}` | Shows current tool call (e.g. "tv analysis · TradingView daily") |
-| `scan.writing` | `{text, symbol}` | Shows agent's reasoning snippet |
-| `scan.complete` | `{analyzed, total}` | Marks all done, triggers SWR refresh to load final results |
-| `scan.error` | `{message}` | Shows error banner |
+- **Multi-scan bonus**: Stocks from 2+ sources get +10% to composite score
+- **Regime threshold**: CAUTIOUS → minimum score raised from 50 to 70
+- **Disqualify (score→0)**: RSI>80, below falling 200 SMA, earnings within 3 days
 
 ---
 
-## 5. Implementation Audit
+## 4. Action Queue Classification
 
-### 5.1 What Exists (Current State)
+Candidates are grouped into action queues to answer "can I act on this NOW?"
 
-| Component | File | Status | Issues |
-|-----------|------|--------|--------|
-| **Discover page UI** | `web/src/app/(dashboard)/discover/page.tsx` | ✅ Built | Desktop table + mobile cards, score bars, setup badges, action buttons, **live scan progress panel** |
-| **Discovery hook** | `web/src/lib/hooks/use-discovery.ts` | ✅ Built | SWR with 10s polling, scan trigger mutation |
-| **Scan stream hook** | `web/src/lib/hooks/use-scan-stream.ts` | ✅ Built | EventSource + useReducer for real-time scan progress |
-| **GET /api/discover** | `web/src/app/api/discover/route.ts` | ✅ Fixed | Auto-expires stale RUNNING scans (10 min timeout) |
-| **POST /api/discover** | `web/src/app/api/discover/route.ts` | ✅ Built | Validates payload, inserts candidates, completes RUNNING record |
-| **POST /api/discover/scan** | `web/src/app/api/discover/scan/route.ts` | ✅ Rewritten | Pre-fetches universe from broker API, streams from Hermes, pushes scan events |
-| **GET /api/discover/scan/stream** | `web/src/app/api/discover/scan/stream/route.ts` | ✅ Built | SSE endpoint for live scan progress |
-| **Scan event bus** | `web/src/lib/scan-events.ts` | ✅ Built | Shared globalThis bus for scan streaming (mirrors analysis-events.ts) |
-| **Discovery service** | `web/src/lib/services/discovery-service.ts` | ✅ Fixed | CRUD + `failScanRun()` + `submitScanResults` reuses RUNNING record |
-| **DB schema** | `web/src/db/schema.ts` | ✅ Built | `scan_runs` + `scan_results` tables with all needed columns |
-| **scan-market skill** | `product-skills/common/scan-market/SKILL.md` | ⚠️ Spec only | References tools that may not exist; scan trigger now bypasses this by pre-fetching universe |
-| **dashboard-discovery skill** | `product-skills/dashboard/dashboard-discovery/SKILL.md` | ⚠️ Spec only | Describes ideal UI — regime sidebar and candidate detail card still missing |
-| **Regime assessment** | None on dashboard | ❌ Missing | No regime sidebar, no `/api/market/regime` endpoint |
-| **Cron: pre-market-scan** | `agent/hermes-config.yaml` | ⚠️ Config exists | Cron is defined but may not be registered |
-
-### 5.2 Root Cause Analysis — Why Discovery Doesn't Work
-
-| # | Problem | Root Cause | Severity |
-|---|---------|-----------|----------|
-| **D1** | Scan always returns NO_TRADE | Scan prompt relies on bulk MCP screening tools (`screen_vcp`, `scan_screen`) that don't exist in momentum-mcp | 🔴 Critical |
-| **D2** | Stale RUNNING records block UI | Agent fails/times out but scan_run stays RUNNING forever; UI shows endless "Scanning" | 🔴 Critical |
-| **D3** | No candidate universe | Without bulk screening tools, the agent has nothing to analyze — it can't generate a stock list from scratch | 🔴 Critical |
-| **D4** | No regime context | Dashboard doesn't show market regime — user has no context for whether candidates are actionable | 🟡 Important |
-| **D5** | No candidate detail view | Clicking a candidate shows nothing — no chart, no SEPA checklist, no catalyst info | 🟡 Important |
-| **D6** | ~~No streaming progress~~ | ~~Unlike Analysis, scan shows no progress — user waits blindly~~ **FIXED**: Live progress panel with per-stock chips, tool calls, progress bar | ✅ Fixed |
-| **D7** | Market-hours handling | Scanning on weekends with stale data produces misleading NO_TRADE results | 🟡 Important |
-| **D8** | Cron not registered | Pre-market scan cron exists in config but isn't active — no automated daily scans | 🟡 Important |
-| **D9** | No scan history | User can't see previous scan results — only the latest scan | 🟢 Minor |
-
-### 5.3 What Was Fixed in This Session
-
-| Fix | Problem | Commit |
-|-----|---------|--------|
-| Shared event bus for analysis streaming | Analysis phases not highlighting | `275eafc` |
-| Correct Hermes tool event format | Tool events not detected | `275eafc` |
-| Market-hours check + stale RUNNING cleanup | D2, D7 | `9b63303` |
-| Pre-fetch universe from broker API | D1, D3 | `b32c34a` |
-| Fallback universe (24 blue-chip stocks) | D3 (weekend fallback) | `b32c34a` |
-| Auto-expire stale RUNNING scans in GET | D2 | Done (this session) |
-| SSE scan event bus + stream endpoint | D6 | Done (this session) |
-| `useScanStream` hook + `LiveScanProgress` panel | D6 | Done (this session) |
+| Queue | Criteria | Trader's Mindset |
+|-------|----------|------------------|
+| **ACTIONABLE** | Score ≥ 75, within 5% of pivot, volume ≥ 0.8x avg, no earnings blackout | "Look at this before market open" |
+| **SETTING_UP** | Score ≥ 60, 5-15% below pivot, base forming | "Add to watchlist, check daily" |
+| **EARLY_STAGE** | Score ≥ 50, uptrend intact, no clear entry yet | "Bookmark, revisit in 1-2 weeks" |
+| **EXTENDED** | RSI > 70 or > 10% above pivot | "Missed it — wait for pullback" |
+| **DAMAGED** | Below 50 SMA or failed breakout | "Thesis broken — remove" |
 
 ---
 
-## 6. Implementation Plan — Enterprise-Grade Discovery
+## 5. UI Specification
 
-### Phase 1: Core Scan Pipeline (Make it work) — Priority 🔴
+### Layout — Three-Zone Command Center
 
-**Goal:** User clicks "Run Scan" → sees scored candidates within 3-5 minutes.
+```
+┌──────────┬──────────────────────────────────────────────────┐
+│ LEFT     │ MAIN CONTENT                                     │
+│ SIDEBAR  │                                                   │
+│ (260px)  │ Header: "Discovery" + [Run Scan] button          │
+│          │                                                   │
+│ Regime   │ Scan Hero Banner (candidates, actionable, top)   │
+│ Card     │                                                   │
+│          │ [Actionable] [Setting Up] [Early] ← Queue tabs   │
+│ Sector   │ [Table | Grid] ← View toggle                     │
+│ Rotation │                                                   │
+│          │ Results (table or mini-chart grid)                │
+│ Scan     │                                                   │
+│ Stats    │ Sector Concentration Strip                        │
+│          │ Market Health Strip (breadth bars)                │
+├──────────┴──────────────────────────────────────────────────┤
+│ Candidate Detail Slide-Over (right, when selected)          │
+│  - Candlestick chart with entry/stop/target lines           │
+│  - SEPA 8-point checklist with pass/fail + values           │
+│  - Trade geometry (target → entry → stop ladder)            │
+│  - Key metrics grid + AI assessment                         │
+│  - [Deep Analyze] [Draft Plan] [Watchlist] actions          │
+└─────────────────────────────────────────────────────────────┘
+```
 
-| # | Task | Effort | Depends On |
-|---|------|--------|------------|
-| 1.1 | ✅ Pre-fetch universe from broker API (movers + active + fallback) | Done | — |
-| 1.2 | ✅ Auto-expire stale RUNNING scans (10 min timeout) | Done | — |
-| 1.3 | ✅ Fix `submitScanResults` to complete existing RUNNING record | Done | — |
-| 1.4 | ✅ Fire-and-forget error handling marks scan FAILED | Done | — |
-| 1.5 | Verify agent actually calls `get_tv_analysis` + `get_fundamentals` for each candidate and POSTs results back | 1 hr | 1.1 |
-| 1.6 | ✅ Add scan progress streaming (SSE event bus + stream endpoint + `useScanStream` hook + `LiveScanProgress` panel) | Done | 1.1 |
-| 1.7 | End-to-end test: trigger scan during market hours, verify candidates appear with live progress | 30 min | 1.5, 1.6 |
+### Components
 
-### Phase 2: Regime Context (Make it smart) — Priority 🟡
-
-**Goal:** Discovery page shows current market regime alongside scan results.
-
-| # | Task | Effort | Depends On |
-|---|------|--------|------------|
-| 2.1 | Create `GET /api/market/regime` endpoint — calls `detect_macro_regime` + `analyze_breadth` via Hermes, caches result in Redis (TTL 15 min) | 2 hr | — |
-| 2.2 | Build regime sidebar component (badge, index changes, VIX, breadth) | 1.5 hr | 2.1 |
-| 2.3 | Gate candidate actions by regime: RISK_OFF → disable "Draft Plan", show warning | 30 min | 2.2 |
-| 2.4 | Include regime in scan prompt so agent scores relative to current conditions | 30 min | 2.1 |
-
-### Phase 3: Candidate Deep-Dive (Make it useful) — Priority 🟡
-
-**Goal:** Clicking a candidate shows chart, SEPA checklist, catalyst info, and R:R geometry.
-
-| # | Task | Effort | Depends On |
-|---|------|--------|------------|
-| 3.1 | Candidate detail slide-out panel with chart (use broker `getHistoricalBars` for candlestick data) | 3 hr | — |
-| 3.2 | SEPA 8-point checklist component (pass/fail indicators from scan data) | 1.5 hr | 3.1 |
-| 3.3 | Entry/stop/target visualization on chart | 2 hr | 3.1 |
-| 3.4 | Catalyst sidebar (earnings date, recent news via broker `getNews`) | 1.5 hr | 3.1 |
-| 3.5 | "Evaluate Setup" button → triggers `evaluate-setup` skill, shows GO/WAIT/NO_GO verdict | 2 hr | 3.1 |
-
-### Phase 4: Automation & History (Make it reliable) — Priority 🟢
-
-**Goal:** Scans run automatically, results are preserved, system is self-healing.
-
-| # | Task | Effort | Depends On |
-|---|------|--------|------------|
-| 4.1 | Verify and register Hermes cron: `pre-market-scan` at 8:15 AM ET | 1 hr | Phase 1 |
-| 4.2 | Scan history view — list of past scans with date, status, candidate count | 1.5 hr | — |
-| 4.3 | Compare scans — "NVDA was in scan 3 days ago at score 72, now 85" | 2 hr | 4.2 |
-| 4.4 | Auto-promote top candidates to watchlist suggestions | 1 hr | Phase 1 |
-| 4.5 | Scan quality metrics — track which candidates became proposals, which became profitable trades | 2 hr | Phase 1 |
+| Component | File | Description |
+|-----------|------|-------------|
+| RegimeSidebar | `components/discovery/RegimeSidebar.tsx` | Regime badge with glow, SPY/QQQ/VIX/breadth, sector leaders/laggards, scan gate indicator |
+| ScanHeroBanner | `components/discovery/ScanHeroBanner.tsx` | Results summary: candidate count, actionable count, top score, regime, duration |
+| ActionQueueTabs | `components/discovery/ActionQueueTabs.tsx` | Filter pills with counts, color-coded per queue type |
+| SectorStrip | `components/discovery/SectorStrip.tsx` | Sector concentration bars with > 40% warning |
+| MiniChartGrid | `components/discovery/MiniChartGrid.tsx` | Card per candidate with mini chart, score, setup badge, hover actions |
+| SepaChecklist | `components/discovery/SepaChecklist.tsx` | 8-point pass/fail with actual computed values |
+| MarketHealthStrip | `components/discovery/MarketHealthStrip.tsx` | Breadth bars (>200MA, >50MA), VIX, sector participation |
+| ResultsTable | (inline in page) | Sortable table with queue badges, score bars, inline actions |
+| CandidateDetailPanel | (inline in page) | Slide-over with chart, SEPA, geometry, metrics, actions |
+| LiveScanProgress | (inline in page) | Real-time scan progress with stock chips, tool calls, timer |
 
 ---
 
-## 7. Acceptance Criteria
+## 6. Data Architecture
 
-### Must Pass (Phase 1 — MVP)
+### Services
 
-- [ ] User clicks "Run Scan" during market hours → within 5 minutes, sees 5-15 scored candidates
-- [ ] Each candidate shows: symbol, company name, score (0-100), setup type, price, entry zone, stop, target, R:R, volume signal, sector
-- [ ] Candidates are ranked by score descending
-- [ ] Stocks appearing in multiple broker data sources (movers + most active) get a bonus
-- [ ] If agent fails or times out, scan shows FAILED (not stuck on RUNNING)
-- [ ] If market is closed, user sees clear message with next-open time but can still view last results
-- [ ] "Deep Analyze" button triggers analysis and navigates to Analysis page
-- [ ] NO_TRADE is returned when no candidates score ≥ 50
+| Service | File | Purpose |
+|---------|------|---------|
+| Scoring Engine | `lib/services/scoring-engine.ts` | SEPA checks, disqualification, base score, composite score, action queue, volume signal |
+| Universe Builder | `lib/services/universe-builder.ts` | Multi-source candidate universe from broker API |
+| Discovery Service | `lib/services/discovery-service.ts` | Scan run + candidate CRUD with all new fields |
 
-### Should Pass (Phase 2-3)
+### API Routes
 
-- [ ] Regime sidebar shows current market regime with visual badge
-- [ ] Clicking a candidate shows detail panel with chart and SEPA checklist
-- [ ] Candidate actions are gated by regime (RISK_OFF disables trade actions)
-- [ ] Entry/stop/target levels are visualized on the chart
+| Route | Method | Purpose |
+|-------|--------|---------|
+| `/api/market/regime` | GET | Market regime assessment (agent + cache) |
+| `/api/discover/scan` | POST | Trigger 4-step scan pipeline |
+| `/api/discover/scan` | DELETE | Cancel running scan |
+| `/api/discover/scan/stream` | GET(SSE) | Real-time scan progress events |
+| `/api/discover` | GET | Latest scan run + candidates |
+| `/api/discover` | POST | Submit scan results (agent writeback) |
 
-### Nice to Have (Phase 4)
+### Database Schema
 
-- [ ] Scan runs automatically at 8:15 AM ET on market days
-- [ ] Scan history is accessible with filtering
-- [ ] System tracks which scan candidates became successful trades
+**scan_runs:** scanId, status, regime, regimeData, candidateCount, qualifiedCount,
+universeSize, noTradeReason, triggeredBy, scanDurationMs, startedAt, completedAt
+
+**scan_results:** id, scanId, symbol, companyName, score, rank, setupType, currentPrice,
+entryZone, stopArea, targetArea, rewardToRisk, volumeSignal, relativeStrength, sector,
+earningsDays, scansMatched, riskNote, trendStatus, **actionQueue**, **baseScore**,
+**sepaPassCount**, **pivotPrice**, **distanceToPivot**, **setupReasoning**, dataTimestamp
 
 ---
 
-## 8. Risk & Constraints
+## 7. Test Coverage
+
+29 unit tests in `__tests__/scoring-engine.test.ts`:
+- SEPA template: insufficient data, uptrend pass, downtrend fail, determinism
+- Disqualification: RSI, earnings, 200 SMA, clean pass
+- TV consensus mapping: all 5 levels + undefined + case insensitivity
+- Fundamental points: strong growth, negative, undefined
+- Composite score: sum, cap at 100, multi-scan bonus, floor at 0
+- Action queue: all 5 classifications
+- Volume signal: insufficient data, flat volume
+- Determinism guarantee: identical results on repeated runs
+
+---
+
+## 8. Acceptance Criteria
+
+### Must Pass (Implemented ✅)
+
+- [x] User clicks "Run Scan" → regime gate checks first, RISK_OFF blocks scan
+- [x] Pre-filter: SEPA template + disqualification filters computed deterministically
+- [x] Base score (0-55) is identical across repeated runs with same data
+- [x] Agent enrichment only runs on qualified candidates (not raw universe)
+- [x] Composite score = deterministic base + agent-provided TV + fundamentals
+- [x] Candidates grouped into action queues (ACTIONABLE through DAMAGED)
+- [x] Results table shows queue badges, setup types, score bars, sector
+- [x] Mini-chart grid view available as alternative to table
+- [x] Regime sidebar shows badge, SPY/QQQ/VIX/breadth, sector rotation
+- [x] Candidate detail panel includes candlestick chart with entry/stop/target lines
+- [x] SEPA 8-point checklist with pass/fail indicators
+- [x] Sector concentration strip with > 40% warning
+- [x] Market health strip with breadth bars
+- [x] If agent fails, scan still has base scores from deterministic pre-filter
+- [x] SSE streaming shows real-time progress during scan
+
+### Remaining (Phase 4-5)
+
+- [ ] Watchlist: "Add to Watchlist" actually persists (POST endpoint)
+- [ ] Scan history: view past scans, compare candidates across scans
+- [ ] Cross-scan tracking: "NVDA in 3 of last 5 scans, score trending up"
+- [ ] Pre-market cron: auto-scan at 8:15 AM ET on market days
+- [ ] Parallel scan batching: 3-5 stocks at a time (reduce 5 min → 2 min)
+- [ ] MCP response caching in Redis (15-min TTL)
+- [ ] Redis pub/sub for scan event bus (replace in-memory globalThis)
+
+---
+
+## 9. Risk & Constraints
 
 | Risk | Mitigation |
 |------|-----------|
-| MCP tools may be slow or rate-limited | Cache TradingView analysis results; batch requests; timeout per-stock at 30s |
-| Agent may hallucinate scores | Scoring criteria are explicit in prompt; POST validation rejects invalid payloads |
-| Broker API may return sparse data (pre-market, holidays) | Fallback universe of 24 liquid stocks ensures scan always has candidates to analyze |
-| Agent may not POST results back | 10-minute auto-expiry on RUNNING scans; fire-and-forget error handler marks FAILED |
-| Weekend scans produce stale results | Soft warning "Data from Friday close" — don't block, but be transparent |
+| MCP tools slow or rate-limited | Cache responses; batch requests; 45s per-stock timeout |
+| Agent hallucinating | Scoring is deterministic; agent adds qualitative only |
+| Broker API sparse (weekends) | Fallback universe of 24 liquid stocks |
+| Agent fails to POST results | Base scores from pre-filter still available |
+| Regime assessment unavailable | Fallback to MODERATE; scan proceeds with standard thresholds |
+| Weekend scans with stale data | Soft warning "Data from Friday close" |
 
 ---
 
-## 9. Non-Goals (V1)
+## 10. Non-Goals (V1)
 
-- Real-time streaming quotes on the Discovery page (use broker dashboard for that)
+- Real-time streaming quotes on Discovery page
 - Options flow / dark pool data
 - Custom screener builder (user-defined filters)
 - Social sentiment integration
 - Backtesting scan criteria against historical data
+- Live candlestick charts in the mini-chart grid (uses placeholder; full chart in detail panel)

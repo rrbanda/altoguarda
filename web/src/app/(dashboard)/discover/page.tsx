@@ -1,30 +1,12 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import {
-  Radar,
-  AlertTriangle,
-  Play,
-  Loader2,
-  TrendingUp,
-  Clock,
-  ShieldAlert,
-  ArrowUpRight,
-  BarChart3,
-  Target,
-  Ban,
-  Brain,
-  Eye,
-  FileText,
-  Microscope,
-  Square,
-  X,
-  ChevronRight,
-  Shield,
-  Calendar,
-  Zap,
-  Activity,
-  DollarSign,
+  Radar, AlertTriangle, Play, Loader2, TrendingUp,
+  Clock, ArrowUpRight, BarChart3, Target, Ban,
+  Brain, Eye, FileText, Microscope, Square, X,
+  ChevronRight, Shield, Calendar, Zap, Activity,
+  DollarSign, Lock, LayoutGrid, List,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -33,55 +15,46 @@ import { Card } from "@/components/ui/Card";
 import { Progress } from "@/components/ui/Progress";
 import { Skeleton, TableRowSkeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { PriceChart, type PriceLine } from "@/components/ui/PriceChart";
 import {
-  useDiscovery,
-  useTriggerScan,
+  useDiscovery, useTriggerScan,
   type ScanCandidateRow,
 } from "@/lib/hooks/use-discovery";
 import { useTriggerAnalysis } from "@/lib/hooks/use-analysis";
-import { useScanStream, type ScanCandidate, type StockResult } from "@/lib/hooks/use-scan-stream";
-import type { SetupType } from "@/types/trading";
+import { useScanStream, type ScanCandidate } from "@/lib/hooks/use-scan-stream";
+import { useMarketRegime } from "@/lib/hooks/use-market-regime";
+import { useChartData } from "@/lib/hooks/use-chart-data";
+import { RegimeSidebar } from "@/components/discovery/RegimeSidebar";
+import { SepaChecklist } from "@/components/discovery/SepaChecklist";
+import { ActionQueueTabs, type QueueFilter } from "@/components/discovery/ActionQueueTabs";
+import { SectorStrip } from "@/components/discovery/SectorStrip";
+import { ScanHeroBanner } from "@/components/discovery/ScanHeroBanner";
+import { MiniChartGrid } from "@/components/discovery/MiniChartGrid";
+import { MarketHealthStrip } from "@/components/discovery/MarketHealthStrip";
 
 /* ── Helpers ──────────────────────────────────────────────── */
 
 function setupBadgeColor(setup: string): string {
-  switch (setup) {
-    case "VCP":
-      return "bg-accent/10 text-accent";
-    case "PULLBACK":
-      return "bg-regime-moderate/10 text-regime-moderate";
-    case "BREAKOUT":
-      return "bg-profit/10 text-profit";
-    case "PEAD":
-      return "bg-regime-cautious/10 text-regime-cautious";
-    case "RS_LEADER":
-      return "bg-blue-500/10 text-blue-600 dark:text-blue-400";
-    case "CANSLIM":
-      return "bg-purple-500/10 text-purple-600 dark:text-purple-400";
-    default:
-      return "bg-muted text-muted-foreground";
-  }
+  const map: Record<string, string> = {
+    VCP: "bg-accent/10 text-accent",
+    PULLBACK: "bg-regime-moderate/10 text-regime-moderate",
+    BREAKOUT: "bg-profit/10 text-profit",
+    PEAD: "bg-regime-cautious/10 text-regime-cautious",
+    RS_LEADER: "bg-blue-500/10 text-blue-600 dark:text-blue-400",
+    CANSLIM: "bg-purple-500/10 text-purple-600 dark:text-purple-400",
+  };
+  return map[setup] ?? "bg-muted text-muted-foreground";
 }
 
-function volumeIcon(signal: string | null) {
-  switch (signal) {
-    case "ACCUMULATION":
-      return (
-        <span className="inline-flex items-center gap-1 text-xs font-medium text-profit">
-          <TrendingUp className="h-3 w-3" /> Accum
-        </span>
-      );
-    case "DISTRIBUTION":
-      return (
-        <span className="inline-flex items-center gap-1 text-xs font-medium text-loss">
-          <TrendingUp className="h-3 w-3 rotate-180" /> Dist
-        </span>
-      );
-    default:
-      return (
-        <span className="text-xs text-muted-foreground">Neutral</span>
-      );
-  }
+function queueBadgeStyle(queue: string | null): string {
+  const map: Record<string, string> = {
+    ACTIONABLE: "bg-profit/10 text-profit border-profit/30",
+    SETTING_UP: "bg-accent/10 text-accent border-accent/30",
+    EARLY_STAGE: "bg-muted text-muted-foreground border-border",
+    EXTENDED: "bg-regime-cautious/10 text-regime-cautious border-regime-cautious/30",
+    DAMAGED: "bg-loss/10 text-loss border-loss/30",
+  };
+  return map[queue ?? ""] ?? "bg-muted text-muted-foreground border-border";
 }
 
 function scoreColor(score: number): string {
@@ -98,8 +71,13 @@ function formatRelativeTime(iso: string): string {
   if (mins < 60) return `${mins}m ago`;
   const hours = Math.floor(mins / 60);
   if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  return `${days}d ago`;
+  return `${Math.floor(hours / 24)}d ago`;
+}
+
+function volumeIcon(signal: string | null) {
+  if (signal === "ACCUMULATION") return <span className="inline-flex items-center gap-1 text-xs font-medium text-profit"><TrendingUp className="h-3 w-3" /> Accum</span>;
+  if (signal === "DISTRIBUTION") return <span className="inline-flex items-center gap-1 text-xs font-medium text-loss"><TrendingUp className="h-3 w-3 rotate-180" /> Dist</span>;
+  return <span className="text-xs text-muted-foreground">Neutral</span>;
 }
 
 /* ── Score Bar ──────────────────────────────────────────── */
@@ -111,156 +89,25 @@ function ScoreBar({ score }: { score: number }) {
         <div
           className={cn(
             "h-full rounded-full transition-all",
-            score >= 80
-              ? "bg-profit"
-              : score >= 60
-                ? "bg-regime-moderate"
-                : score >= 40
-                  ? "bg-regime-cautious"
-                  : "bg-loss"
+            score >= 80 ? "bg-profit" : score >= 60 ? "bg-regime-moderate" : score >= 40 ? "bg-regime-cautious" : "bg-loss"
           )}
           style={{ width: `${Math.min(score, 100)}%` }}
         />
       </div>
-      <span className={cn("text-xs font-bold tabular-nums", scoreColor(score))}>
-        {score}
-      </span>
+      <span className={cn("text-xs font-bold tabular-nums", scoreColor(score))}>{score}</span>
     </div>
   );
 }
 
-/* ── Candidate Card (mobile) ──────────────────────────────── */
-
-function CandidateCard({ c, onAnalyze, isAnalyzing, onSelect }: { c: ScanCandidateRow; onAnalyze: (symbol: string) => void; isAnalyzing: boolean; onSelect: () => void }) {
-  const price = c.currentPrice != null ? parseFloat(c.currentPrice) : null;
-  const rr = c.rewardToRisk != null ? parseFloat(c.rewardToRisk) : null;
-
-  return (
-    <Card className="p-4 space-y-3 cursor-pointer" onClick={onSelect}>
-      <div className="flex items-start justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-bold">{c.symbol}</span>
-            <span
-              className={cn(
-                "rounded-md px-2 py-0.5 text-[10px] font-semibold uppercase",
-                setupBadgeColor(c.setupType)
-              )}
-            >
-              {c.setupType}
-            </span>
-          </div>
-          {c.companyName && (
-            <p className="text-xs text-muted-foreground mt-0.5">
-              {c.companyName}
-            </p>
-          )}
-        </div>
-        <ScoreBar score={c.score} />
-      </div>
-
-      <div className="grid grid-cols-3 gap-3 text-xs">
-        <div>
-          <span className="text-muted-foreground">Price</span>
-          <p className="font-medium tabular-nums">
-            {price != null ? formatCurrency(price) : "–"}
-          </p>
-        </div>
-        <div>
-          <span className="text-muted-foreground">R:R</span>
-          <p className="font-medium tabular-nums">
-            {rr != null ? `${rr.toFixed(1)}:1` : "–"}
-          </p>
-        </div>
-        <div>
-          <span className="text-muted-foreground">Volume</span>
-          {volumeIcon(c.volumeSignal)}
-        </div>
-      </div>
-
-      {c.entryZone && (
-        <div className="flex gap-4 text-[11px]">
-          <span className="text-muted-foreground">
-            Entry: <span className="text-foreground font-medium">{c.entryZone}</span>
-          </span>
-          {c.stopArea && (
-            <span className="text-muted-foreground">
-              Stop: <span className="text-loss font-medium">{c.stopArea}</span>
-            </span>
-          )}
-          {c.targetArea && (
-            <span className="text-muted-foreground">
-              Target: <span className="text-profit font-medium">{c.targetArea}</span>
-            </span>
-          )}
-        </div>
-      )}
-
-      {c.trendStatus && (
-        <p className="text-[11px] text-muted-foreground leading-relaxed">
-          {c.trendStatus}
-        </p>
-      )}
-
-      <div className="flex items-center justify-between pt-1 border-t border-border/50">
-        <div className="flex items-center gap-2">
-          {c.sector && (
-            <span className="text-[10px] text-muted-foreground bg-muted/60 rounded px-1.5 py-0.5">
-              {c.sector}
-            </span>
-          )}
-          {c.scansMatched && c.scansMatched.length > 1 && (
-            <span className="text-[10px] font-medium text-accent bg-accent/10 rounded px-1.5 py-0.5">
-              {c.scansMatched.length} scans
-            </span>
-          )}
-        </div>
-        {c.relativeStrength != null && (
-          <span className="text-[10px] text-muted-foreground">
-            RS {c.relativeStrength}
-          </span>
-        )}
-      </div>
-
-      {/* Action buttons */}
-      <div className="flex gap-2 pt-2 border-t border-border/50">
-        <button
-          onClick={() => onAnalyze(c.symbol)}
-          disabled={isAnalyzing}
-          className={cn(
-            "flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all active:scale-[0.98]",
-            isAnalyzing
-              ? "bg-muted text-muted-foreground cursor-not-allowed"
-              : "bg-accent/10 text-accent hover:bg-accent/20"
-          )}
-        >
-          {isAnalyzing ? (
-            <><Loader2 className="h-3 w-3 animate-spin" /> Analyzing...</>
-          ) : (
-            <><Microscope className="h-3 w-3" /> Deep Analyze</>
-          )}
-        </button>
-        <Link
-          href="/watchlist"
-          className="flex items-center justify-center gap-1.5 rounded-lg bg-muted px-3 py-1.5 text-xs font-medium text-muted-foreground transition-all hover:bg-muted/80 active:scale-[0.98]"
-        >
-          <Eye className="h-3 w-3" />
-          Watch
-        </Link>
-      </div>
-    </Card>
-  );
-}
-
-/* ── Live Scan Progress ──────────────────────────────────── */
+/* ── Live Scan Progress (kept from original) ──────────── */
 
 const TOOL_LABELS: Record<string, { icon: string; label: string }> = {
-  get_tv_analysis:     { icon: "📊", label: "TradingView Analysis" },
-  get_fundamentals:    { icon: "📈", label: "Fundamentals Check" },
+  get_tv_analysis: { icon: "📊", label: "TradingView Analysis" },
+  get_fundamentals: { icon: "📈", label: "Fundamentals Check" },
   get_historical_data: { icon: "📉", label: "Historical Price Data" },
-  analyze_technicals:  { icon: "🔬", label: "Technical Analysis" },
+  analyze_technicals: { icon: "🔬", label: "Technical Analysis" },
   detect_macro_regime: { icon: "🌍", label: "Macro Regime Detection" },
-  analyze_breadth:     { icon: "📋", label: "Market Breadth" },
+  analyze_breadth: { icon: "📋", label: "Market Breadth" },
 };
 
 function formatToolName(tool: string): { icon: string; label: string } {
@@ -270,26 +117,38 @@ function formatToolName(tool: string): { icon: string; label: string } {
   return { icon: "🔧", label: label.charAt(0).toUpperCase() + label.slice(1) };
 }
 
-function LiveScanProgress({
-  stream,
-  isConnected,
-  onStop,
-  isCancelling,
-  onSelectCandidate,
-}: {
-  stream: ReturnType<typeof import("@/lib/hooks/use-scan-stream").useScanStream>;
+const PHASE_LABELS: Record<string, { icon: string; label: string }> = {
+  market_closed: { icon: "🌙", label: "Market Closed" },
+  universe: { icon: "🌐", label: "Building Universe" },
+  prefilter: { icon: "📊", label: "Fetching Price Data" },
+  sepa: { icon: "✅", label: "SEPA Pre-Filter" },
+  enrichment: { icon: "🤖", label: "AI Enrichment" },
+};
+
+function LiveScanProgress({ stream, isConnected, onStop, isCancelling, scanResult }: {
+  stream: ReturnType<typeof useScanStream>;
   isConnected: boolean;
   onStop: () => void;
   isCancelling: boolean;
-  onSelectCandidate: (c: ScanCandidate) => void;
+  scanResult?: { noTradeReason?: string | null; regime?: string | null; scanDurationMs?: number | null; universeSize?: number | null; qualifiedCount?: number | null } | null;
 }) {
-  const { candidates, currentSymbol, progress, total, lastTool, lastToolLabel, agentText, elapsedSeconds } = stream;
+  const { candidates, currentSymbol, progress, total, lastTool, lastToolLabel, agentText, elapsedSeconds, phase, phaseMessage } = stream;
   const pct = total > 0 ? Math.round((progress / total) * 100) : 0;
   const mins = Math.floor(elapsedSeconds / 60);
   const secs = elapsedSeconds % 60;
   const toolInfo = lastTool ? formatToolName(lastTool) : null;
   const scoredCount = candidates.filter((c) => c.status === "scored" || c.status === "done").length;
   const analyzingCount = candidates.filter((c) => c.status === "analyzing").length;
+  const qualifiedCount = candidates.filter((c) => c.status === "scored" && c.result && c.result.score >= 50).length;
+  const phaseInfo = phase ? PHASE_LABELS[phase] ?? { icon: "⚙️", label: phase } : null;
+
+  // Pipeline step indicators
+  const steps = [
+    { key: "universe", label: "Universe", done: total > 0 },
+    { key: "prefilter", label: "Pre-filter", done: phase === "sepa" || phase === "enrichment" },
+    { key: "sepa", label: "SEPA", done: phase === "enrichment" },
+    { key: "enrichment", label: "AI Analysis", done: false },
+  ];
 
   return (
     <div className="space-y-4 animate-fade-up">
@@ -305,93 +164,129 @@ function LiveScanProgress({
           {/* Header row */}
           <div className="flex items-start justify-between">
             <div className="flex items-center gap-3">
-              <div className="relative rounded-xl bg-accent/10 p-2.5">
-                <Radar className="h-6 w-6 text-accent animate-spin" style={{ animationDuration: "3s" }} />
-                <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-profit ring-2 ring-card animate-pulse" />
+              <div className={cn("relative rounded-xl p-2.5", stream.isComplete ? "bg-profit/10" : "bg-accent/10")}>
+                <Radar className={cn("h-6 w-6", stream.isComplete ? "text-profit" : "text-accent animate-spin")} style={stream.isComplete ? undefined : { animationDuration: "3s" }} />
+                {!stream.isComplete && <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-profit ring-2 ring-card animate-pulse" />}
               </div>
               <div>
                 <h2 className="text-lg font-bold text-foreground">
-                  {total > 0 ? (
-                    <>
-                      Scanning <span className="gradient-text">{total} candidates</span>
-                    </>
+                  {stream.isComplete ? (
+                    <>Scan Complete — <span className={qualifiedCount > 0 ? "text-profit" : "text-muted-foreground"}>{qualifiedCount > 0 ? `${qualifiedCount} qualified` : "No candidates qualified"}</span></>
+                  ) : total > 0 ? (
+                    <>Scanning <span className="gradient-text">{total} candidates</span></>
                   ) : (
                     "Initializing scan…"
                   )}
                 </h2>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  {total > 0
-                    ? "AI agent analyzing each stock with multiple data sources"
-                    : "Fetching market movers and building candidate universe"}
+                  {stream.isComplete
+                    ? (qualifiedCount > 0
+                        ? "Loading results…"
+                        : phaseMessage || "Check the status banner below for details.")
+                    : (phaseMessage || "Starting pipeline…")}
                 </p>
               </div>
             </div>
 
             <div className="flex items-center gap-3">
-              {/* Timer & live badge */}
+              {/* Timer — shows elapsed during scan, final time when complete */}
               <div className="text-right">
-                <span className="text-base font-bold tabular-nums text-muted-foreground">
+                <span className={cn(
+                  "text-base font-bold tabular-nums",
+                  stream.isComplete ? "text-muted-foreground/50" : "text-muted-foreground"
+                )}>
                   {mins}:{secs.toString().padStart(2, "0")}
                 </span>
-                {isConnected && (
+                {isConnected && !stream.isComplete && (
                   <div className="flex items-center justify-end gap-1 mt-0.5">
                     <span className="h-1.5 w-1.5 rounded-full bg-profit animate-pulse" />
                     <span className="text-[10px] text-profit font-semibold tracking-wide">LIVE</span>
                   </div>
                 )}
-                {!isConnected && total > 0 && (
+                {stream.isComplete && (
                   <div className="flex items-center justify-end gap-1 mt-0.5">
-                    <Loader2 className="h-2.5 w-2.5 text-muted-foreground animate-spin" />
-                    <span className="text-[10px] text-muted-foreground font-medium">RECONNECTING</span>
+                    <span className="text-[10px] text-muted-foreground font-medium">DONE</span>
                   </div>
                 )}
               </div>
-
-              {/* Stop button */}
-              <button
-                onClick={onStop}
-                disabled={isCancelling}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-loss/30 bg-loss/10 px-3 py-1.5 text-xs font-medium text-loss transition-all hover:bg-loss/20 hover:border-loss/50 tap-scale disabled:opacity-50"
-                title="Stop scan"
-              >
-                {isCancelling ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Square className="h-3 w-3 fill-current" />
-                )}
-                Stop
-              </button>
+              {/* Stop button — only while scan is running */}
+              {!stream.isComplete && !stream.error && (
+                <button onClick={onStop} disabled={isCancelling} className="inline-flex items-center gap-1.5 rounded-lg border border-loss/30 bg-loss/10 px-3 py-1.5 text-xs font-medium text-loss transition-all hover:bg-loss/20 tap-scale disabled:opacity-50">
+                  {isCancelling ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Square className="h-3 w-3 fill-current" />}
+                  Stop
+                </button>
+              )}
             </div>
           </div>
 
+          {/* Pipeline steps indicator */}
+          <div className="flex items-center gap-1">
+            {steps.map((step, i) => (
+              <div key={step.key} className="flex items-center gap-1">
+                {i > 0 && <div className={cn("h-px w-4", step.done || phase === step.key ? "bg-accent" : "bg-border")} />}
+                <div className={cn(
+                  "flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-medium transition-all",
+                  phase === step.key ? "bg-accent/15 text-accent ring-1 ring-accent/30" :
+                  step.done ? "bg-profit/10 text-profit" :
+                  "bg-muted/30 text-muted-foreground"
+                )}>
+                  {step.done && <span className="text-[10px]">✓</span>}
+                  {phase === step.key && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
+                  {step.label}
+                </div>
+              </div>
+            ))}
+          </div>
+
           {/* Stats row */}
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3 flex-wrap">
             <div className="flex items-center gap-1.5 rounded-lg bg-muted/50 px-2.5 py-1">
               <BarChart3 className="h-3.5 w-3.5 text-accent" />
               <span className="text-xs font-semibold tabular-nums">{progress}/{total}</span>
-              <span className="text-[10px] text-muted-foreground">analyzed</span>
+              <span className="text-[10px] text-muted-foreground">processed</span>
             </div>
             {scoredCount > 0 && (
               <div className="flex items-center gap-1.5 rounded-lg bg-profit/10 px-2.5 py-1">
                 <TrendingUp className="h-3.5 w-3.5 text-profit" />
                 <span className="text-xs font-semibold tabular-nums text-profit">{scoredCount}</span>
-                <span className="text-[10px] text-profit/70">scored</span>
+                <span className="text-[10px] text-profit/70">passed</span>
               </div>
             )}
             {analyzingCount > 0 && (
               <div className="flex items-center gap-1.5 rounded-lg bg-accent/10 px-2.5 py-1">
                 <Microscope className="h-3.5 w-3.5 text-accent" />
                 <span className="text-xs font-semibold tabular-nums text-accent">{analyzingCount}</span>
-                <span className="text-[10px] text-accent/70">in progress</span>
+                <span className="text-[10px] text-accent/70">analyzing</span>
               </div>
             )}
-            <div className="ml-auto text-sm font-bold tabular-nums text-accent">
-              {pct}%
-            </div>
+            {qualifiedCount > 0 && (
+              <div className="flex items-center gap-1.5 rounded-lg bg-profit/10 px-2.5 py-1">
+                <Target className="h-3.5 w-3.5 text-profit" />
+                <span className="text-xs font-semibold tabular-nums text-profit">{qualifiedCount}</span>
+                <span className="text-[10px] text-profit/70">qualified</span>
+              </div>
+            )}
+            <div className="ml-auto text-sm font-bold tabular-nums text-accent">{pct}%</div>
           </div>
 
           {/* Progress bar */}
           <Progress value={pct} className="h-2" />
+
+          {/* Reason card — shown when scan is complete and there's a reason */}
+          {stream.isComplete && scanResult?.noTradeReason && (
+            <div className="rounded-xl border border-border/50 bg-muted/20 px-4 py-3 mt-1">
+              <p className="text-xs leading-relaxed text-foreground/70">
+                {scanResult.noTradeReason}
+              </p>
+              {(scanResult.universeSize || scanResult.scanDurationMs) && (
+                <p className="text-[10px] text-muted-foreground mt-1.5">
+                  {scanResult.universeSize ? `${scanResult.universeSize} stocks scanned` : ""}
+                  {scanResult.qualifiedCount != null ? ` · ${scanResult.qualifiedCount} passed pre-filter` : ""}
+                  {scanResult.scanDurationMs ? ` · ${(scanResult.scanDurationMs / 1000).toFixed(1)}s` : ""}
+                </p>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -406,33 +301,27 @@ function LiveScanProgress({
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="text-sm font-bold text-foreground">{currentSymbol}</span>
+                  <span className="text-sm font-bold">{currentSymbol}</span>
                   {toolInfo && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-accent/10 px-2 py-0.5 text-[10px] font-medium text-accent">
                       {toolInfo.icon} {toolInfo.label}
                     </span>
                   )}
                 </div>
-                {lastToolLabel && (
-                  <p className="text-[11px] text-muted-foreground mt-0.5 truncate">
-                    {lastToolLabel}
-                  </p>
-                )}
+                {lastToolLabel && <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{lastToolLabel}</p>}
               </div>
               <Loader2 className="h-4 w-4 text-accent animate-spin shrink-0" />
             </div>
             {agentText && (
               <div className="rounded-lg bg-muted/40 px-3 py-2">
-                <p className="text-[11px] leading-relaxed text-foreground/70 line-clamp-2">
-                  {agentText}
-                </p>
+                <p className="text-[11px] leading-relaxed text-foreground/70 line-clamp-2">{agentText}</p>
               </div>
             )}
           </div>
         </Card>
       )}
 
-      {/* Stock grid */}
+      {/* Stock chip grid — shows ALL universe stocks with their status */}
       {candidates.length > 0 && (
         <div className="rounded-2xl border border-border/50 bg-card/50 p-4">
           <div className="flex items-center justify-between mb-3">
@@ -445,13 +334,7 @@ function LiveScanProgress({
           </div>
           <div className="grid grid-cols-5 sm:grid-cols-7 md:grid-cols-8 lg:grid-cols-10 gap-2 auto-rows-fr">
             {candidates.map((c, idx) => (
-              <ScanStockChip
-                key={c.symbol}
-                candidate={c}
-                isCurrent={c.symbol === currentSymbol}
-                index={idx + 1}
-                onSelect={c.status === "scored" || c.status === "done" ? () => onSelectCandidate(c) : undefined}
-              />
+              <ScanStockChip key={c.symbol} candidate={c} isCurrent={c.symbol === currentSymbol} index={idx + 1} />
             ))}
           </div>
         </div>
@@ -460,63 +343,45 @@ function LiveScanProgress({
   );
 }
 
-function ScanStockChip({
-  candidate: c,
-  isCurrent,
-  index,
-  onSelect,
-}: {
-  candidate: ScanCandidate;
-  isCurrent: boolean;
-  index: number;
-  onSelect?: () => void;
-}) {
+function ScanStockChip({ candidate: c, isCurrent, index }: { candidate: ScanCandidate; isCurrent: boolean; index: number }) {
   const isScored = c.status === "scored" || c.status === "done";
   const hasGoodScore = isScored && c.result && c.result.score >= 50;
+  const isFiltered = isScored && c.result && (c.result.setupType === "FILTERED" || c.result.setupType === "SKIP");
+  const isQualified = isScored && c.result && c.result.score >= 50 && !isFiltered;
 
   return (
-    <div
-      onClick={onSelect}
-      className={cn(
-        "relative flex flex-col items-center justify-center rounded-xl border min-h-[64px] px-1 py-2 text-center transition-all duration-300",
-        isCurrent && "border-accent/50 bg-accent/10 shadow-md shadow-accent/10 scale-[1.03] z-10",
-        isScored && hasGoodScore && !isCurrent && "border-profit/30 bg-profit/[0.06] hover:bg-profit/[0.12] hover:shadow-sm",
-        isScored && !hasGoodScore && !isCurrent && "border-border/40 bg-muted/20",
-        c.status === "pending" && "border-border/40 bg-muted/20",
-        c.status === "analyzing" && !isCurrent && "border-accent/20 bg-accent/[0.04]",
-        onSelect && "cursor-pointer"
+    <div className={cn(
+      "relative flex flex-col items-center justify-center rounded-xl border min-h-[68px] px-1 py-2 text-center transition-all duration-300",
+      isCurrent && "border-accent/50 bg-accent/10 shadow-md shadow-accent/10 scale-[1.03] z-10",
+      isQualified && !isCurrent && "border-profit/30 bg-profit/[0.06]",
+      isFiltered && !isCurrent && "border-loss/20 bg-loss/[0.03] opacity-60",
+      isScored && !isQualified && !isFiltered && !isCurrent && "border-border/40 bg-muted/20",
+      c.status === "pending" && "border-border/40 bg-muted/20",
+      c.status === "analyzing" && !isCurrent && "border-accent/20 bg-accent/[0.04]",
+    )}>
+      {isCurrent && <div className="absolute inset-0 rounded-xl ring-1 ring-accent/40 animate-pulse" />}
+      <span className="absolute top-1 left-1.5 text-[8px] font-medium text-muted-foreground/50 tabular-nums">{index}</span>
+
+      {/* Source badge */}
+      {c.source && !isScored && (
+        <span className="absolute top-1 right-1.5 text-[7px] font-medium text-muted-foreground/40">
+          {c.source === "gainer" ? "↑" : c.source === "most_active" ? "♦" : c.source === "oversold" ? "↓" : ""}
+        </span>
       )}
-    >
-      {/* Glow ring for active */}
-      {isCurrent && (
-        <div className="absolute inset-0 rounded-xl ring-1 ring-accent/40 animate-pulse" />
-      )}
 
-      {/* Index number */}
-      <span className="absolute top-1 left-1.5 text-[8px] font-medium text-muted-foreground/50 tabular-nums">
-        {index}
-      </span>
+      <span className={cn(
+        "text-xs font-bold leading-tight tracking-wide",
+        isCurrent && "text-accent",
+        isQualified && !isCurrent && "text-profit",
+        isFiltered && "text-loss/60",
+        isScored && !isQualified && !isFiltered && !isCurrent && "text-foreground/50",
+        c.status === "pending" && "text-foreground/60",
+        c.status === "analyzing" && !isCurrent && "text-accent/80"
+      )}>{c.symbol}</span>
 
-      {/* Symbol */}
-      <span
-        className={cn(
-          "text-xs font-bold leading-tight tracking-wide",
-          isCurrent && "text-accent",
-          isScored && hasGoodScore && !isCurrent && "text-profit",
-          isScored && !hasGoodScore && !isCurrent && "text-foreground/50",
-          c.status === "pending" && "text-foreground/60",
-          c.status === "analyzing" && !isCurrent && "text-accent/80"
-        )}
-      >
-        {c.symbol}
-      </span>
-
-      {/* Status row — fixed height for consistency */}
-      <div className="mt-1 flex items-center justify-center h-[16px]">
-        {c.status === "analyzing" && (
-          <Loader2 className="h-3.5 w-3.5 text-accent animate-spin" />
-        )}
-        {isScored && c.result && (
+      <div className="mt-1 flex flex-col items-center justify-center min-h-[20px]">
+        {c.status === "analyzing" && <Loader2 className="h-3.5 w-3.5 text-accent animate-spin" />}
+        {isScored && c.result && !isFiltered && (
           <span className={cn(
             "text-[11px] font-bold tabular-nums",
             c.result.score >= 80 ? "text-profit" :
@@ -526,45 +391,35 @@ function ScanStockChip({
             {c.result.score}
           </span>
         )}
-        {isScored && !c.result && (
-          <svg width="14" height="14" viewBox="0 0 14 14">
-            <circle cx="7" cy="7" r="6" fill="currentColor" className="text-profit/20" />
-            <polyline
-              points="4.5,7 6.2,8.8 9.5,5.2"
-              fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"
-              className="text-profit"
-            />
-          </svg>
-        )}
-        {c.status === "pending" && c.changePct != null && (
-          <span className={cn(
-            "text-[11px] font-semibold tabular-nums",
-            c.changePct > 0 ? "text-profit" : c.changePct < 0 ? "text-loss" : "text-muted-foreground"
-          )}>
-            {c.changePct > 0 ? "+" : ""}{c.changePct.toFixed(1)}%
+        {isFiltered && c.result && (
+          <span className="text-[8px] font-medium text-loss/60 leading-tight text-center px-0.5">
+            {c.result.trendStatus && c.result.trendStatus.length > 20
+              ? c.result.trendStatus.slice(0, 18) + "…"
+              : c.result.trendStatus ?? "Filtered"}
           </span>
         )}
-        {c.status === "pending" && c.changePct == null && (
-          <span className="text-[10px] text-muted-foreground">—</span>
-        )}
+        {c.status === "pending" && <span className="text-[10px] text-muted-foreground">—</span>}
       </div>
+
+      {/* SEPA pass count for scored stocks */}
+      {isScored && c.result && c.result.sepaPassCount != null && !isFiltered && (
+        <span className="text-[8px] text-muted-foreground tabular-nums">
+          SEPA {c.result.sepaPassCount}/8
+        </span>
+      )}
     </div>
   );
 }
 
-/* ── Candidate Detail Panel (Slide-out) ──────────────────── */
+/* ── Candidate Detail Panel (Slide-out) ──────────────── */
 
-function CandidateDetailPanel({
-  candidate: c,
-  onClose,
-  onAnalyze,
-  isAnalyzing,
-}: {
+function CandidateDetailPanel({ candidate: c, onClose, onAnalyze, isAnalyzing }: {
   candidate: ScanCandidateRow;
   onClose: () => void;
   onAnalyze: (symbol: string) => void;
   isAnalyzing: boolean;
 }) {
+  const { candles, isLoading: chartLoading } = useChartData(c.symbol);
   const price = c.currentPrice != null ? parseFloat(c.currentPrice) : null;
   const rr = c.rewardToRisk != null ? parseFloat(c.rewardToRisk) : null;
   const stop = c.stopArea ? parseFloat(c.stopArea.replace(/[^0-9.]/g, "")) : null;
@@ -572,47 +427,54 @@ function CandidateDetailPanel({
   const riskPct = price && stop ? (((price - stop) / price) * 100).toFixed(1) : null;
   const gainPct = price && target ? (((target - price) / price) * 100).toFixed(1) : null;
 
+  // Build chart price lines
+  const chartLines: PriceLine[] = [];
+  if (stop) chartLines.push({ price: stop, color: "var(--color-loss)", label: "Stop", style: "dashed" });
+  if (target) chartLines.push({ price: target, color: "var(--color-profit)", label: "Target", style: "dashed" });
+  const pivotPrice = c.pivotPrice ? parseFloat(c.pivotPrice) : null;
+  if (pivotPrice) chartLines.push({ price: pivotPrice, color: "var(--accent)", label: "Pivot", style: "dotted" });
+
+  // Mock SEPA data from candidate fields
+  const sepaData = c.sepaPassCount != null ? {
+    criteria: [
+      { id: 1, label: "Price > 150 SMA", passes: true, actual: "", threshold: "" },
+      { id: 2, label: "Price > 200 SMA", passes: true, actual: "", threshold: "" },
+      { id: 3, label: "150 SMA > 200 SMA", passes: true, actual: "", threshold: "" },
+      { id: 4, label: "200 SMA trending up", passes: c.sepaPassCount >= 4, actual: "", threshold: "" },
+      { id: 5, label: "50 SMA > 150 & 200", passes: c.sepaPassCount >= 5, actual: "", threshold: "" },
+      { id: 6, label: "Price > 50 SMA", passes: c.sepaPassCount >= 6, actual: "", threshold: "" },
+      { id: 7, label: "≥ 25% above 52w low", passes: c.sepaPassCount >= 7, actual: "", threshold: "" },
+      { id: 8, label: "Within 25% of 52w high", passes: c.sepaPassCount >= 8, actual: "", threshold: "" },
+    ].map((item, i) => ({ ...item, passes: i < c.sepaPassCount! })),
+    passCount: c.sepaPassCount,
+    totalCount: 8,
+  } : null;
+
   return (
     <>
-      {/* Backdrop */}
       <div className="fixed inset-0 z-40 bg-background/60 backdrop-blur-sm" onClick={onClose} />
-
-      {/* Panel */}
-      <div className="fixed inset-y-0 right-0 z-50 w-full max-w-md overflow-y-auto border-l border-border bg-card shadow-lg animate-fade-up"
-        style={{ animationDuration: "200ms" }}
-      >
+      <div className="fixed inset-y-0 right-0 z-50 w-full max-w-lg overflow-y-auto border-l border-border bg-card shadow-lg animate-fade-up" style={{ animationDuration: "200ms" }}>
         {/* Header */}
         <div className="sticky top-0 z-10 border-b border-border bg-card/95 backdrop-blur-sm">
           <div className="flex items-center justify-between p-4">
             <div className="flex items-center gap-3">
-              <div className={cn(
-                "rounded-xl p-2.5",
-                c.score >= 80 ? "bg-profit/10" : c.score >= 60 ? "bg-regime-moderate/10" : "bg-muted"
-              )}>
-                <Target className={cn(
-                  "h-5 w-5",
-                  c.score >= 80 ? "text-profit" : c.score >= 60 ? "text-regime-moderate" : "text-muted-foreground"
-                )} />
+              <div className={cn("rounded-xl p-2.5", c.score >= 80 ? "bg-profit/10" : c.score >= 60 ? "bg-regime-moderate/10" : "bg-muted")}>
+                <Target className={cn("h-5 w-5", c.score >= 80 ? "text-profit" : c.score >= 60 ? "text-regime-moderate" : "text-muted-foreground")} />
               </div>
               <div>
                 <div className="flex items-center gap-2">
                   <h2 className="text-lg font-bold">{c.symbol}</h2>
-                  <span className={cn(
-                    "rounded-md px-2 py-0.5 text-[10px] font-bold uppercase",
-                    setupBadgeColor(c.setupType)
-                  )}>
-                    {c.setupType}
-                  </span>
+                  <span className={cn("rounded-md px-2 py-0.5 text-[10px] font-bold uppercase", setupBadgeColor(c.setupType))}>{c.setupType}</span>
+                  {c.actionQueue && (
+                    <span className={cn("rounded-md border px-2 py-0.5 text-[10px] font-medium", queueBadgeStyle(c.actionQueue))}>
+                      {c.actionQueue.replace("_", " ")}
+                    </span>
+                  )}
                 </div>
-                {c.companyName && (
-                  <p className="text-xs text-muted-foreground">{c.companyName}</p>
-                )}
+                {c.companyName && <p className="text-xs text-muted-foreground">{c.companyName}</p>}
               </div>
             </div>
-            <button
-              onClick={onClose}
-              className="rounded-lg p-2 text-muted-foreground hover:bg-muted transition-colors"
-            >
+            <button onClick={onClose} className="rounded-lg p-2 text-muted-foreground hover:bg-muted transition-colors">
               <X className="h-5 w-5" />
             </button>
           </div>
@@ -621,51 +483,44 @@ function CandidateDetailPanel({
         <div className="p-4 space-y-5">
           {/* Score hero */}
           <div className="rounded-2xl border border-border bg-gradient-to-br from-accent/[0.04] to-transparent p-5">
-            <div className="flex items-center justify-between mb-4">
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Composite Score
-              </span>
-              <span className="text-[10px] text-muted-foreground">
-                Rank #{c.rank}
-              </span>
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Composite Score</span>
+              {c.baseScore != null && <span className="text-[10px] text-muted-foreground">Base: {c.baseScore}/55</span>}
             </div>
             <div className="flex items-end gap-3">
-              <span className={cn("text-4xl font-bold tabular-nums", scoreColor(c.score))}>
-                {c.score}
-              </span>
+              <span className={cn("text-4xl font-bold tabular-nums", scoreColor(c.score))}>{c.score}</span>
               <span className="text-sm text-muted-foreground mb-1">/100</span>
             </div>
-            <Progress
-              value={c.score}
-              className="mt-3 h-2.5"
-              indicatorClassName={cn(
-                c.score >= 80 ? "progress-gradient-profit" :
-                c.score >= 60 ? "bg-regime-moderate" :
-                c.score >= 40 ? "bg-regime-cautious" :
-                "progress-gradient-loss"
-              )}
-            />
-            {c.scansMatched && c.scansMatched.length > 1 && (
-              <div className="mt-2 flex items-center gap-1.5">
-                <Zap className="h-3 w-3 text-accent" />
-                <span className="text-[10px] text-accent font-medium">
-                  Matched {c.scansMatched.length} scans: {c.scansMatched.join(", ")}
-                </span>
-              </div>
-            )}
+            <Progress value={c.score} className="mt-3 h-2.5" indicatorClassName={cn(
+              c.score >= 80 ? "progress-gradient-profit" : c.score >= 60 ? "bg-regime-moderate" : c.score >= 40 ? "bg-regime-cautious" : "progress-gradient-loss"
+            )} />
           </div>
+
+          {/* Chart */}
+          {candles.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                <BarChart3 className="h-3.5 w-3.5" /> Price Chart (90D)
+              </h3>
+              <div className="rounded-xl border border-border overflow-hidden">
+                <PriceChart data={candles} lines={chartLines} height={240} showVolume />
+              </div>
+            </div>
+          )}
+          {chartLoading && <div className="h-[240px] rounded-xl animate-shimmer bg-muted/30" />}
+
+          {/* SEPA Checklist */}
+          {sepaData && (
+            <SepaChecklist criteria={sepaData.criteria} passCount={sepaData.passCount} totalCount={sepaData.totalCount} />
+          )}
 
           {/* Trade Geometry */}
           <div className="space-y-3">
             <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              <BarChart3 className="h-3.5 w-3.5" />
-              Trade Geometry
+              <BarChart3 className="h-3.5 w-3.5" /> Trade Geometry
             </h3>
-
             <div className="rounded-xl border border-border overflow-hidden">
-              {/* Visual price ladder */}
               <div className="relative px-4 py-5 space-y-0">
-                {/* Target */}
                 {c.targetArea && (
                   <div className="flex items-center justify-between py-2">
                     <div className="flex items-center gap-2">
@@ -674,19 +529,11 @@ function CandidateDetailPanel({
                     </div>
                     <div className="text-right">
                       <span className="text-sm font-bold text-profit tabular-nums">{c.targetArea}</span>
-                      {gainPct && (
-                        <span className="ml-2 text-[10px] text-profit/70">+{gainPct}%</span>
-                      )}
+                      {gainPct && <span className="ml-2 text-[10px] text-profit/70">+{gainPct}%</span>}
                     </div>
                   </div>
                 )}
-
-                {/* Dashed connector */}
-                {c.targetArea && c.entryZone && (
-                  <div className="ml-[5px] h-4 border-l-2 border-dashed border-profit/30" />
-                )}
-
-                {/* Entry */}
+                {c.targetArea && c.entryZone && <div className="ml-[5px] h-4 border-l-2 border-dashed border-profit/30" />}
                 {c.entryZone && (
                   <div className="flex items-center justify-between py-2 bg-accent/[0.04] -mx-4 px-4 border-y border-accent/10">
                     <div className="flex items-center gap-2">
@@ -696,13 +543,7 @@ function CandidateDetailPanel({
                     <span className="text-sm font-bold tabular-nums">{c.entryZone}</span>
                   </div>
                 )}
-
-                {/* Dashed connector */}
-                {c.entryZone && c.stopArea && (
-                  <div className="ml-[5px] h-4 border-l-2 border-dashed border-loss/30" />
-                )}
-
-                {/* Stop */}
+                {c.entryZone && c.stopArea && <div className="ml-[5px] h-4 border-l-2 border-dashed border-loss/30" />}
                 {c.stopArea && (
                   <div className="flex items-center justify-between py-2">
                     <div className="flex items-center gap-2">
@@ -711,22 +552,15 @@ function CandidateDetailPanel({
                     </div>
                     <div className="text-right">
                       <span className="text-sm font-bold text-loss tabular-nums">{c.stopArea}</span>
-                      {riskPct && (
-                        <span className="ml-2 text-[10px] text-loss/70">-{riskPct}%</span>
-                      )}
+                      {riskPct && <span className="ml-2 text-[10px] text-loss/70">-{riskPct}%</span>}
                     </div>
                   </div>
                 )}
               </div>
-
-              {/* R:R footer */}
               {rr != null && (
                 <div className="flex items-center justify-between border-t border-border px-4 py-3 bg-muted/30">
                   <span className="text-xs font-medium text-muted-foreground">Reward : Risk</span>
-                  <span className={cn(
-                    "text-lg font-bold tabular-nums",
-                    rr >= 3 ? "text-profit text-glow-profit" : rr >= 2 ? "text-foreground" : "text-regime-cautious"
-                  )}>
+                  <span className={cn("text-lg font-bold tabular-nums", rr >= 3 ? "text-profit text-glow-profit" : rr >= 2 ? "text-foreground" : "text-regime-cautious")}>
                     {rr.toFixed(1)} : 1
                   </span>
                 </div>
@@ -734,147 +568,69 @@ function CandidateDetailPanel({
             </div>
           </div>
 
-          {/* Key Metrics Grid */}
-          <div className="space-y-3">
-            <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              <Activity className="h-3.5 w-3.5" />
-              Key Metrics
-            </h3>
-            <div className="grid grid-cols-2 gap-2.5">
-              {/* Price */}
-              <MetricTile
-                icon={<DollarSign className="h-4 w-4" />}
-                label="Current Price"
-                value={price != null ? formatCurrency(price) : "–"}
-              />
-              {/* Volume */}
-              <MetricTile
-                icon={<BarChart3 className="h-4 w-4" />}
-                label="Volume Signal"
-                value={c.volumeSignal?.replace(/_/g, " ") ?? "–"}
-                valueClassName={cn(
-                  c.volumeSignal === "ACCUMULATION" ? "text-profit" :
-                  c.volumeSignal === "DISTRIBUTION" ? "text-loss" : ""
-                )}
-              />
-              {/* RS */}
-              <MetricTile
-                icon={<TrendingUp className="h-4 w-4" />}
-                label="Relative Strength"
-                value={c.relativeStrength != null ? String(c.relativeStrength) : "–"}
-                valueClassName={c.relativeStrength != null && c.relativeStrength >= 80 ? "text-profit" : ""}
-              />
-              {/* Sector */}
-              <MetricTile
-                icon={<Brain className="h-4 w-4" />}
-                label="Sector"
-                value={c.sector ?? "–"}
-              />
-              {/* Earnings */}
-              <MetricTile
-                icon={<Calendar className="h-4 w-4" />}
-                label="Earnings In"
-                value={c.earningsDays != null ? `${c.earningsDays} days` : "–"}
-                valueClassName={cn(
-                  c.earningsDays != null && c.earningsDays <= 5 ? "text-loss" :
-                  c.earningsDays != null && c.earningsDays <= 14 ? "text-regime-cautious" : ""
-                )}
-              />
-              {/* Setup type */}
-              <MetricTile
-                icon={<Zap className="h-4 w-4" />}
-                label="Setup"
-                value={c.setupType}
-              />
-            </div>
+          {/* Key Metrics */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <MetricTile icon={<DollarSign className="h-4 w-4" />} label="Price" value={price != null ? formatCurrency(price) : "–"} />
+            <MetricTile icon={<BarChart3 className="h-4 w-4" />} label="Volume" value={c.volumeSignal?.replace(/_/g, " ") ?? "–"} valueClassName={c.volumeSignal === "ACCUMULATION" ? "text-profit" : c.volumeSignal === "DISTRIBUTION" ? "text-loss" : ""} />
+            <MetricTile icon={<TrendingUp className="h-4 w-4" />} label="Relative Strength" value={c.relativeStrength != null ? String(c.relativeStrength) : "–"} valueClassName={c.relativeStrength != null && c.relativeStrength >= 80 ? "text-profit" : ""} />
+            <MetricTile icon={<Brain className="h-4 w-4" />} label="Sector" value={c.sector ?? "–"} />
+            <MetricTile icon={<Calendar className="h-4 w-4" />} label="Earnings In" value={c.earningsDays != null ? `${c.earningsDays}d` : "–"} valueClassName={cn(c.earningsDays != null && c.earningsDays <= 5 ? "text-loss" : c.earningsDays != null && c.earningsDays <= 14 ? "text-regime-cautious" : "")} />
+            <MetricTile icon={<Zap className="h-4 w-4" />} label="Setup" value={c.setupType} />
           </div>
 
-          {/* Trend Assessment */}
-          {c.trendStatus && (
-            <div className="space-y-3">
+          {/* Setup Reasoning (from agent) */}
+          {c.setupReasoning && (
+            <div className="space-y-2">
               <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                <TrendingUp className="h-3.5 w-3.5" />
-                Trend Assessment
+                <Brain className="h-3.5 w-3.5" /> AI Assessment
               </h3>
               <div className="rounded-xl border border-border bg-muted/20 p-4">
-                <p className="text-sm leading-relaxed text-foreground/80">{c.trendStatus}</p>
+                <p className="text-sm leading-relaxed text-foreground/80">{c.setupReasoning}</p>
               </div>
             </div>
           )}
 
-          {/* Risk Note */}
+          {c.trendStatus && (
+            <div className="rounded-xl border border-border bg-muted/20 p-4">
+              <p className="text-sm leading-relaxed text-foreground/80">{c.trendStatus}</p>
+            </div>
+          )}
+
           {c.riskNote && (
-            <div className="space-y-3">
-              <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                <Shield className="h-3.5 w-3.5" />
-                Risk Note
-              </h3>
-              <div className="rounded-xl border border-regime-cautious/30 bg-regime-cautious/[0.05] p-4">
-                <p className="text-sm leading-relaxed text-regime-cautious">{c.riskNote}</p>
+            <div className="rounded-xl border border-regime-cautious/30 bg-regime-cautious/[0.05] p-4">
+              <div className="flex items-center gap-2 mb-1">
+                <Shield className="h-3.5 w-3.5 text-regime-cautious" />
+                <span className="text-xs font-semibold text-regime-cautious">Risk Note</span>
               </div>
+              <p className="text-sm leading-relaxed text-regime-cautious">{c.riskNote}</p>
             </div>
           )}
 
           {/* Actions */}
           <div className="space-y-2.5 pt-2">
-            <button
-              onClick={() => onAnalyze(c.symbol)}
-              disabled={isAnalyzing}
-              className={cn(
-                "flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition-all tap-scale",
-                isAnalyzing
-                  ? "bg-muted text-muted-foreground cursor-not-allowed"
-                  : "bg-accent text-accent-foreground hover:bg-accent/90 shadow-sm glow-accent"
-              )}
-            >
-              {isAnalyzing ? (
-                <><Loader2 className="h-4 w-4 animate-spin" /> Running Deep Analysis…</>
-              ) : (
-                <><Microscope className="h-4 w-4" /> Run Deep Analysis</>
-              )}
+            <button onClick={() => onAnalyze(c.symbol)} disabled={isAnalyzing} className={cn(
+              "flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition-all tap-scale",
+              isAnalyzing ? "bg-muted text-muted-foreground cursor-not-allowed" : "bg-accent text-accent-foreground hover:bg-accent/90 shadow-sm glow-accent"
+            )}>
+              {isAnalyzing ? <><Loader2 className="h-4 w-4 animate-spin" /> Running Deep Analysis…</> : <><Microscope className="h-4 w-4" /> Run Deep Analysis</>}
             </button>
-
             <div className="grid grid-cols-2 gap-2.5">
-              <Link
-                href={`/chat?prompt=${encodeURIComponent(`Draft a trade plan for ${c.symbol} — setup: ${c.setupType}, entry: ${c.entryZone ?? "?"}, stop: ${c.stopArea ?? "?"}, target: ${c.targetArea ?? "?"}`)}`}
-                className="flex items-center justify-center gap-2 rounded-xl border border-border bg-muted/30 px-4 py-2.5 text-xs font-semibold text-foreground transition-all hover:bg-muted/60 tap-scale"
-              >
-                <FileText className="h-3.5 w-3.5" />
-                Draft Trade Plan
+              <Link href={`/chat?prompt=${encodeURIComponent(`Draft a trade plan for ${c.symbol} — setup: ${c.setupType}, entry: ${c.entryZone ?? "?"}, stop: ${c.stopArea ?? "?"}, target: ${c.targetArea ?? "?"}`)}`}
+                className="flex items-center justify-center gap-2 rounded-xl border border-border bg-muted/30 px-4 py-2.5 text-xs font-semibold text-foreground transition-all hover:bg-muted/60 tap-scale">
+                <FileText className="h-3.5 w-3.5" /> Draft Plan
               </Link>
-              <Link
-                href="/watchlist"
-                className="flex items-center justify-center gap-2 rounded-xl border border-border bg-muted/30 px-4 py-2.5 text-xs font-semibold text-foreground transition-all hover:bg-muted/60 tap-scale"
-              >
-                <Eye className="h-3.5 w-3.5" />
-                Add to Watchlist
+              <Link href="/watchlist" className="flex items-center justify-center gap-2 rounded-xl border border-border bg-muted/30 px-4 py-2.5 text-xs font-semibold text-foreground transition-all hover:bg-muted/60 tap-scale">
+                <Eye className="h-3.5 w-3.5" /> Watchlist
               </Link>
             </div>
           </div>
-
-          {/* Data timestamp */}
-          {c.dataTimestamp && (
-            <p className="text-[10px] text-muted-foreground text-center pt-2">
-              Data as of {new Date(c.dataTimestamp).toLocaleString()}
-            </p>
-          )}
         </div>
       </div>
     </>
   );
 }
 
-function MetricTile({
-  icon,
-  label,
-  value,
-  valueClassName,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-  valueClassName?: string;
-}) {
+function MetricTile({ icon, label, value, valueClassName }: { icon: React.ReactNode; label: string; value: string; valueClassName?: string }) {
   return (
     <div className="rounded-xl border border-border bg-card p-3 space-y-1.5">
       <div className="flex items-center gap-1.5 text-muted-foreground">
@@ -886,22 +642,68 @@ function MetricTile({
   );
 }
 
-/* ── Scan Status Banner ──────────────────────────────────── */
+/* ── Status Banner ──────────────────────────────────────── */
 
-function ScanStatusBanner({
-  scan,
-}: {
-  scan: NonNullable<ReturnType<typeof useDiscovery>["scan"]>;
-}) {
+function ScanStatusBanner({ scan }: { scan: NonNullable<ReturnType<typeof useDiscovery>["scan"]> }) {
   if (scan.status === "NO_TRADE") {
+    const reason = scan.noTradeReason ?? "No valid setups found.";
+    const isMarketClosed = reason.toLowerCase().includes("market is closed") || reason.toLowerCase().includes("market hours");
+    const isDataIssue = reason.toLowerCase().includes("insufficient") || reason.toLowerCase().includes("broker") || reason.toLowerCase().includes("price data");
+
+    if (isMarketClosed) {
+      return (
+        <Card className="border-accent/20 bg-accent/[0.04] px-5 py-4" noHover>
+          <div className="flex items-start gap-4">
+            <div className="rounded-xl bg-accent/10 p-2.5 shrink-0">
+              <Clock className="h-5 w-5 text-accent" />
+            </div>
+            <div className="space-y-1.5">
+              <p className="text-sm font-semibold">Market Closed</p>
+              <p className="text-xs text-muted-foreground leading-relaxed">{reason}</p>
+              <div className="flex items-center gap-3 pt-1">
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-muted/50 px-2.5 py-1 text-[10px] font-medium text-muted-foreground">
+                  <Activity className="h-3 w-3" />
+                  Scans work best during market hours when live data is available
+                </span>
+              </div>
+            </div>
+          </div>
+        </Card>
+      );
+    }
+
+    if (isDataIssue) {
+      return (
+        <Card className="border-regime-cautious/20 bg-regime-cautious/[0.04] px-5 py-4" noHover>
+          <div className="flex items-start gap-4">
+            <div className="rounded-xl bg-regime-cautious/10 p-2.5 shrink-0">
+              <AlertTriangle className="h-5 w-5 text-regime-cautious" />
+            </div>
+            <div className="space-y-1">
+              <p className="text-sm font-semibold">Data Unavailable</p>
+              <p className="text-xs text-muted-foreground leading-relaxed">{reason}</p>
+            </div>
+          </div>
+        </Card>
+      );
+    }
+
     return (
-      <Card className="flex items-center gap-3 border-regime-cautious/30 bg-regime-cautious/[0.06] px-4 py-3">
-        <Ban className="h-5 w-5 text-regime-cautious shrink-0" />
-        <div>
-          <p className="text-sm font-medium">No Trade — {formatRelativeTime(scan.startedAt)}</p>
-          <p className="text-xs text-muted-foreground">
-            {scan.noTradeReason ?? "No valid setups found in the current market conditions."}
-          </p>
+      <Card className="border-regime-cautious/20 bg-regime-cautious/[0.04] px-5 py-4" noHover>
+        <div className="flex items-start gap-4">
+          <div className="rounded-xl bg-regime-cautious/10 p-2.5 shrink-0">
+            <Ban className="h-5 w-5 text-regime-cautious" />
+          </div>
+          <div className="space-y-1">
+            <p className="text-sm font-semibold">No Trade — {formatRelativeTime(scan.startedAt)}</p>
+            <p className="text-xs text-muted-foreground leading-relaxed">{reason}</p>
+            {scan.universeSize && scan.universeSize > 0 && (
+              <p className="text-[10px] text-muted-foreground pt-1">
+                Scanned {scan.universeSize} stocks · {scan.qualifiedCount ?? 0} passed pre-filter
+                {scan.scanDurationMs ? ` · ${(scan.scanDurationMs / 1000).toFixed(1)}s` : ""}
+              </p>
+            )}
+          </div>
         </div>
       </Card>
     );
@@ -909,638 +711,412 @@ function ScanStatusBanner({
 
   if (scan.status === "FAILED") {
     return (
-      <Card className="flex items-center gap-3 border-loss/30 bg-loss/[0.06] px-4 py-3">
-        <AlertTriangle className="h-5 w-5 text-loss shrink-0" />
-        <div>
-          <p className="text-sm font-medium">Scan failed — {formatRelativeTime(scan.startedAt)}</p>
-          <p className="text-xs text-muted-foreground">
-            The agent encountered an error during scanning. Try again or check agent status.
-          </p>
+      <Card className="border-loss/20 bg-loss/[0.04] px-5 py-4" noHover>
+        <div className="flex items-start gap-4">
+          <div className="rounded-xl bg-loss/10 p-2.5 shrink-0">
+            <AlertTriangle className="h-5 w-5 text-loss" />
+          </div>
+          <div className="space-y-1">
+            <p className="text-sm font-semibold">Scan Failed</p>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              {scan.noTradeReason ?? "The agent encountered an error during scanning."}
+            </p>
+          </div>
         </div>
       </Card>
     );
   }
-
   return null;
 }
 
-/* ── Page ──────────────────────────────────────────────────── */
+/* ── Results Table ──────────────────────────────────────── */
+
+function ResultsTable({ candidates, onSelect, selectedId, onAnalyze, analyzingSymbol }: {
+  candidates: ScanCandidateRow[];
+  onSelect: (c: ScanCandidateRow) => void;
+  selectedId: number | null;
+  onAnalyze: (symbol: string) => void;
+  analyzingSymbol: string | null;
+}) {
+  return (
+    <Card className="overflow-hidden p-0" noHover>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-border bg-muted/50 sticky top-0 backdrop-blur-sm">
+              {["#", "Symbol", "Queue", "Setup", "Score", "Price", "Entry", "Stop", "R:R", "Vol", "RS", "Sector", "Actions"].map((h) => (
+                <th key={h} className="whitespace-nowrap px-3 py-2.5 text-left text-[11px] font-medium text-muted-foreground">{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {candidates.map((c) => {
+              const price = c.currentPrice != null ? parseFloat(c.currentPrice) : null;
+              const rr = c.rewardToRisk != null ? parseFloat(c.rewardToRisk) : null;
+              return (
+                <tr key={c.id} onClick={() => onSelect(c)} className={cn(
+                  "border-b border-border transition-colors hover:bg-muted/30 cursor-pointer",
+                  c.actionQueue === "ACTIONABLE" && "bg-profit/[0.02]",
+                  c.actionQueue === "EXTENDED" && "opacity-60",
+                  selectedId === c.id && "bg-accent/[0.06] border-accent/20"
+                )}>
+                  <td className="px-3 py-2.5 text-muted-foreground tabular-nums text-xs">{c.rank}</td>
+                  <td className="px-3 py-2.5">
+                    <span className="font-bold text-xs">{c.symbol}</span>
+                    {c.companyName && <div className="text-[10px] text-muted-foreground truncate max-w-[120px]">{c.companyName}</div>}
+                  </td>
+                  <td className="px-3 py-2.5">
+                    {c.actionQueue && (
+                      <span className={cn("rounded-md border px-1.5 py-0.5 text-[9px] font-semibold", queueBadgeStyle(c.actionQueue))}>
+                        {c.actionQueue === "ACTIONABLE" ? "NOW" :
+                         c.actionQueue === "SETTING_UP" ? "SETUP" :
+                         c.actionQueue === "EARLY_STAGE" ? "EARLY" :
+                         c.actionQueue === "EXTENDED" ? "LATE" : "DMG"}
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <span className={cn("rounded-md px-1.5 py-0.5 text-[10px] font-semibold", setupBadgeColor(c.setupType))}>{c.setupType}</span>
+                  </td>
+                  <td className="px-3 py-2.5"><ScoreBar score={c.score} /></td>
+                  <td className="px-3 py-2.5 tabular-nums text-xs">{price != null ? formatCurrency(price) : "–"}</td>
+                  <td className="px-3 py-2.5 text-xs">{c.entryZone ?? "–"}</td>
+                  <td className="px-3 py-2.5 text-xs text-loss">{c.stopArea ?? "–"}</td>
+                  <td className="px-3 py-2.5 tabular-nums text-xs">
+                    {rr != null ? <span className={cn("font-medium", rr >= 3 ? "text-profit" : rr >= 2 ? "text-foreground" : "text-regime-cautious")}>{rr.toFixed(1)}:1</span> : "–"}
+                  </td>
+                  <td className="px-3 py-2.5">{volumeIcon(c.volumeSignal)}</td>
+                  <td className="px-3 py-2.5 tabular-nums text-xs">{c.relativeStrength ?? "–"}</td>
+                  <td className="max-w-[80px] truncate px-3 py-2.5 text-xs text-muted-foreground">{c.sector ?? "–"}</td>
+                  <td className="px-3 py-2.5">
+                    <button onClick={(e) => { e.stopPropagation(); onAnalyze(c.symbol); }} disabled={analyzingSymbol === c.symbol}
+                      className={cn("inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold transition-all active:scale-[0.97]",
+                        analyzingSymbol === c.symbol ? "bg-muted text-muted-foreground cursor-not-allowed" : "bg-accent/10 text-accent hover:bg-accent/20"
+                      )}>
+                      {analyzingSymbol === c.symbol ? <><Loader2 className="h-3 w-3 animate-spin" /></> : <><Microscope className="h-3 w-3" /></>}
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  );
+}
+
+/* ── Page ──────────────────────────────────────────────── */
 
 export default function DiscoverPage() {
   const router = useRouter();
-  const { candidates, scan, isLoading, error, isScanning, mutate } =
-    useDiscovery();
-  const { trigger: triggerScan, isMutating: isTriggeringRaw } =
-    useTriggerScan();
+  const { candidates, scan, isLoading, error, isScanning, mutate } = useDiscovery();
+  const { trigger: triggerScan, isMutating: isTriggeringRaw } = useTriggerScan();
   const { trigger: triggerAnalysis } = useTriggerAnalysis();
+  const { regime, isLoading: regimeLoading } = useMarketRegime();
+
   const [analyzingSymbol, setAnalyzingSymbol] = useState<string | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
   const [activeScanId, setActiveScanId] = useState<string | null>(null);
+  const [scanDismissed, setScanDismissed] = useState(false);
+  const [lastScanCollapsed, setLastScanCollapsed] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
   const [selectedCandidate, setSelectedCandidate] = useState<ScanCandidateRow | null>(null);
+  const [queueFilter, setQueueFilter] = useState<QueueFilter>("ALL");
+  const [viewMode, setViewMode] = useState<"table" | "grid">("table");
+
   const scanStream = useScanStream(activeScanId);
   const isTriggering = isTriggeringRaw || isScanning;
-  const isStreamingActive = activeScanId !== null && !scanStream.isComplete && !scanStream.error;
+  const showScanPanel = activeScanId !== null;
 
-  // Reconnect to stream on page refresh: if DB says RUNNING but we have no activeScanId
+  // Reconnect to stream ONLY on fresh page load (not after we just dismissed one)
   useEffect(() => {
-    if (isScanning && !activeScanId && scan?.status === "RUNNING" && scan.scanId) {
+    if (isScanning && !activeScanId && !scanDismissed && scan?.status === "RUNNING" && scan.scanId) {
       setActiveScanId(scan.scanId);
     }
-  }, [isScanning, activeScanId, scan?.status, scan?.scanId]);
+  }, [isScanning, activeScanId, scanDismissed, scan?.status, scan?.scanId]);
 
-  // When scan stream completes or errors, refresh the data and clear the stream
+  // When scan completes, refresh data but KEEP the scan panel visible
   useEffect(() => {
-    if (activeScanId && (scanStream.isComplete || scanStream.error)) {
-      mutate();
-      setActiveScanId(null);
-    }
+    if (!activeScanId) return;
+    if (!scanStream.isComplete && !scanStream.error) return;
+    setScanDismissed(true); // block reconnect from re-triggering
+    mutate(); // refresh to get the persisted results
   }, [activeScanId, scanStream.isComplete, scanStream.error, mutate]);
+
+  // Filter candidates by action queue
+  const filteredCandidates = useMemo(() => {
+    if (queueFilter === "ALL") return candidates;
+    return candidates.filter((c) => c.actionQueue === queueFilter);
+  }, [candidates, queueFilter]);
+
+  // Queue counts
+  const queueCounts = useMemo(() => {
+    const counts: Record<QueueFilter, number> = { ALL: candidates.length, ACTIONABLE: 0, SETTING_UP: 0, EARLY_STAGE: 0, EXTENDED: 0, DAMAGED: 0 };
+    for (const c of candidates) {
+      const q = (c.actionQueue ?? "EARLY_STAGE") as QueueFilter;
+      if (q in counts) counts[q]++;
+    }
+    return counts;
+  }, [candidates]);
 
   async function handleAnalyze(symbol: string) {
     try {
       setAnalyzingSymbol(symbol);
       await triggerAnalysis({ symbol });
       router.push(`/analysis?symbol=${symbol}`);
-    } catch (err) {
-      console.error("Analysis trigger failed:", err);
-      setAnalyzingSymbol(null);
-    }
+    } catch { setAnalyzingSymbol(null); }
   }
 
   async function handleRunScan() {
     setScanError(null);
     setActiveScanId(null);
+    setScanDismissed(false);
+    setLastScanCollapsed(false);
     try {
       const result = await triggerScan();
       if (result?.scanId) {
         setActiveScanId(result.scanId);
       }
-      mutate();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Scan trigger failed";
-      setScanError(msg);
+      setScanError(err instanceof Error ? err.message : "Scan trigger failed");
     }
+  }
+
+  async function handleDeleteScan() {
+    try {
+      setActiveScanId(null);
+      setScanDismissed(true);
+      setLastScanCollapsed(false);
+      // The scan is already in DB — just refresh to show previous/empty state
+      mutate();
+    } catch {}
   }
 
   async function handleStopScan() {
     setIsCancelling(true);
     try {
       const resp = await fetch("/api/discover/scan", { method: "DELETE" });
-      if (resp.ok) {
-        setActiveScanId(null);
-        mutate();
-      }
-    } catch (err) {
-      console.error("Failed to cancel scan:", err);
-    } finally {
-      setIsCancelling(false);
-    }
+      if (resp.ok) { setActiveScanId(null); mutate(); }
+    } catch {} finally { setIsCancelling(false); }
   }
 
-  /* ── Loading ──────────────────────────────────────────── */
+  const hasCandidates = candidates.length > 0;
+  const actionableCount = queueCounts.ACTIONABLE;
+  const avgScore = candidates.length > 0 ? Math.round(candidates.reduce((s, c) => s + c.score, 0) / candidates.length) : 0;
 
+  /* ── Loading ─────────────────────────────────────────── */
   if (isLoading) {
     return (
       <div className="space-y-6">
         <div className="flex items-center justify-between">
-          <div>
-            <Skeleton className="h-8 w-40" />
-            <Skeleton className="mt-1 h-4 w-56" />
-          </div>
+          <div><Skeleton className="h-8 w-40" /><Skeleton className="mt-1 h-4 w-56" /></div>
           <Skeleton className="h-9 w-28 rounded-lg" />
         </div>
-        <div className="grid gap-4 md:grid-cols-3">
-          <Skeleton className="h-24 rounded-xl" />
-          <Skeleton className="h-24 rounded-xl" />
-          <Skeleton className="h-24 rounded-xl" />
-        </div>
-        <Card className="overflow-hidden p-0">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border bg-muted/50">
-                  {[
-                    "#",
-                    "Symbol",
-                    "Setup",
-                    "Score",
-                    "Price",
-                    "Entry Zone",
-                    "R:R",
-                    "Volume",
-                    "RS",
-                    "Sector",
-                  ].map((h) => (
-                    <th
-                      key={h}
-                      className="whitespace-nowrap px-4 py-3 text-left text-xs font-medium text-muted-foreground"
-                    >
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                <TableRowSkeleton cols={10} />
-                <TableRowSkeleton cols={10} />
-                <TableRowSkeleton cols={10} />
-                <TableRowSkeleton cols={10} />
-                <TableRowSkeleton cols={10} />
-              </tbody>
-            </table>
-          </div>
-        </Card>
+        <div className="grid gap-4 md:grid-cols-3"><Skeleton className="h-24 rounded-xl" /><Skeleton className="h-24 rounded-xl" /><Skeleton className="h-24 rounded-xl" /></div>
       </div>
     );
   }
-
-  /* ── Error ────────────────────────────────────────────── */
 
   if (error) {
     return (
       <div className="space-y-6">
         <h1 className="text-2xl font-bold">Discovery</h1>
-        <EmptyState
-          icon={AlertTriangle}
-          title="Failed to load scan results"
-          description={
-            error.message ?? "An unexpected error occurred. Try again."
-          }
-        />
+        <EmptyState icon={AlertTriangle} title="Failed to load scan results" description={error.message ?? "An unexpected error occurred."} />
       </div>
     );
   }
 
-  /* ── Scanning in progress ──────────────────────────────── */
-
-  const hasCandidates = candidates.length > 0;
-
-  /* ── Summary stats ────────────────────────────────────── */
-
-  const vcpCount = candidates.filter((c) => c.setupType === "VCP").length;
-  const pullbackCount = candidates.filter(
-    (c) => c.setupType === "PULLBACK"
-  ).length;
-  const breakoutCount = candidates.filter(
-    (c) => c.setupType === "BREAKOUT"
-  ).length;
-  const otherCount = candidates.length - vcpCount - pullbackCount - breakoutCount;
-  const avgScore =
-    candidates.length > 0
-      ? Math.round(
-          candidates.reduce((s, c) => s + c.score, 0) / candidates.length
-        )
-      : 0;
-  const multiScanCount = candidates.filter(
-    (c) => c.scansMatched && c.scansMatched.length > 1
-  ).length;
-
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Discovery</h1>
-          <p className="text-sm text-muted-foreground">
-            AI-powered market scans and setup detection
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          {scan && scan.status !== "RUNNING" && (
-            <span className="text-xs text-muted-foreground flex items-center gap-1">
-              <Clock className="h-3 w-3" />
-              {formatRelativeTime(scan.completedAt ?? scan.startedAt)}
-            </span>
+    <div className="flex gap-6">
+      {/* Left sidebar — regime + meta (desktop only, only when there's content) */}
+      {(regime || hasCandidates) && (
+        <aside className="hidden lg:block w-[260px] shrink-0 space-y-4">
+          <RegimeSidebar regime={regime} isLoading={regimeLoading} />
+
+          {/* Scan meta */}
+          {hasCandidates && (
+            <Card className="p-4" noHover>
+              <h4 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-3">Scan Stats</h4>
+              <div className="space-y-2 text-xs">
+                <div className="flex justify-between"><span className="text-muted-foreground">Candidates</span><span className="font-bold">{candidates.length}</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">Actionable</span><span className="font-bold text-profit">{actionableCount}</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">Avg Score</span><span className="font-bold">{avgScore}</span></div>
+                {scan?.universeSize && <div className="flex justify-between"><span className="text-muted-foreground">Universe</span><span className="font-bold">{scan.universeSize}</span></div>}
+                {scan?.qualifiedCount != null && <div className="flex justify-between"><span className="text-muted-foreground">Pre-filtered</span><span className="font-bold">{scan.qualifiedCount}</span></div>}
+              </div>
+            </Card>
           )}
-          <button
-            onClick={handleRunScan}
-            disabled={isTriggering}
-            className={cn(
+        </aside>
+      )}
+
+      {/* Main content */}
+      <main className="flex-1 min-w-0 space-y-5">
+        {/* Header */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h1 className="text-2xl font-bold">Discovery</h1>
+            <p className="text-sm text-muted-foreground">AI-powered market scanning with SEPA pre-filtering</p>
+          </div>
+          <div className="flex items-center gap-3">
+            {scan && scan.status !== "RUNNING" && (
+              <span className="text-xs text-muted-foreground flex items-center gap-1">
+                <Clock className="h-3 w-3" />
+                {formatRelativeTime(scan.completedAt ?? scan.startedAt)}
+              </span>
+            )}
+            <button onClick={handleRunScan} disabled={isTriggering} className={cn(
               "inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition-all shadow-[var(--shadow-sm)]",
-              isTriggering
-                ? "bg-muted text-muted-foreground cursor-not-allowed"
-                : "bg-accent text-accent-foreground hover:shadow-[var(--shadow-md)] hover:brightness-110 active:scale-[0.98]"
-            )}
-          >
-            {isTriggering ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Scanning…
-              </>
-            ) : (
-              <>
-                <Play className="h-4 w-4" />
-                Run Scan
-              </>
-            )}
-          </button>
+              isTriggering ? "bg-muted text-muted-foreground cursor-not-allowed" : "bg-accent text-accent-foreground hover:shadow-[var(--shadow-md)] hover:brightness-110 active:scale-[0.98]"
+            )}>
+              {isTriggering ? <><Loader2 className="h-4 w-4 animate-spin" /> Scanning…</> : <><Play className="h-4 w-4" /> Run Scan</>}
+            </button>
+          </div>
         </div>
-      </div>
 
-      {/* Live scan progress */}
-      {(isScanning || isStreamingActive) && (
-        <LiveScanProgress
-          stream={scanStream}
-          isConnected={isStreamingActive}
-          onStop={handleStopScan}
-          isCancelling={isCancelling}
-          onSelectCandidate={(c) => {
-            if (c.result) {
-              setSelectedCandidate({
-                id: 0,
-                scanId: activeScanId ?? "",
-                symbol: c.result.symbol ?? c.symbol,
-                companyName: c.result.companyName ?? null,
-                score: c.result.score,
-                rank: 0,
-                setupType: c.result.setupType,
-                currentPrice: c.result.currentPrice?.toString() ?? null,
-                entryZone: c.result.entryZone ?? null,
-                stopArea: c.result.stopArea ?? null,
-                targetArea: c.result.targetArea ?? null,
-                rewardToRisk: c.result.rewardToRisk?.toString() ?? null,
-                volumeSignal: c.result.volumeSignal ?? null,
-                relativeStrength: c.result.relativeStrength ?? null,
-                sector: c.result.sector ?? null,
-                earningsDays: c.result.earningsDays ?? null,
-                scansMatched: null,
-                riskNote: c.result.riskNote ?? null,
-                trendStatus: c.result.trendStatus ?? null,
-                dataTimestamp: null,
-                createdAt: new Date().toISOString(),
-              });
-            }
-          }}
-        />
-      )}
-
-      {/* Scan error (e.g. market closed, agent unavailable) */}
-      {scanError && (
-        <Card className="flex items-center gap-3 border-regime-cautious/30 bg-regime-cautious/[0.06] px-4 py-3">
-          <AlertTriangle className="h-5 w-5 text-regime-cautious shrink-0" />
-          <div className="flex-1">
-            <p className="text-sm font-medium">Scan Not Available</p>
-            <p className="text-xs text-muted-foreground">{scanError}</p>
-          </div>
-          <button
-            onClick={() => setScanError(null)}
-            className="text-xs text-muted-foreground hover:text-foreground"
-          >
-            Dismiss
-          </button>
-        </Card>
-      )}
-
-      {/* Status banners for NO_TRADE / FAILED */}
-      {scan && !isScanning && <ScanStatusBanner scan={scan} />}
-
-      {/* Empty state — no scan ever run */}
-      {!scan && !isScanning && (
-        <Card variant="glass">
-          <EmptyState
-            icon={Radar}
-            title="Ready to discover opportunities"
-            description="The AI agent scans the US equity universe daily for VCP consolidations, pullback entries, breakout setups, and momentum leaders — ranked by quality score. Scans run automatically at 8:15 AM ET or on-demand."
-            actionLabel="Run First Scan"
-            mood="info"
-          />
-          <div className="mt-4 flex flex-wrap gap-3 text-xs text-muted-foreground px-4 pb-4">
-            <span className="flex items-center gap-1">
-              <Clock className="h-3 w-3" />
-              Auto-scan: 8:15 AM ET (market days)
-            </span>
-            <span className="flex items-center gap-1">
-              <Radar className="h-3 w-3" />
-              6 strategies: VCP, Pullback, Breakout, PEAD, RS Leaders, CANSLIM
-            </span>
-          </div>
-        </Card>
-      )}
-
-      {/* Latest scan hero banner — when we have results */}
-      {scan && !isScanning && scan.status === "COMPLETED" && hasCandidates && (
-        <Card className="p-4 bg-gradient-to-r from-accent/5 to-transparent border-accent/20">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="rounded-lg bg-accent/10 p-2.5">
-                <Radar className="h-6 w-6 text-accent" />
+        {/* Live scan progress — persists as the result card */}
+        {showScanPanel && (
+          <div className="space-y-2">
+            {/* Collapse / Delete controls (only after completion) */}
+            {(scanStream.isComplete || scanStream.error) && (
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  onClick={() => setLastScanCollapsed(!lastScanCollapsed)}
+                  className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[10px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-all"
+                >
+                  <ChevronRight className={cn("h-3 w-3 transition-transform", !lastScanCollapsed && "rotate-90")} />
+                  {lastScanCollapsed ? "Expand" : "Collapse"}
+                </button>
+                <button
+                  onClick={handleDeleteScan}
+                  className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[10px] font-medium text-muted-foreground hover:text-loss hover:bg-loss/10 transition-all"
+                >
+                  <X className="h-3 w-3" />
+                  Dismiss
+                </button>
               </div>
-              <div>
-                <h2 className="text-sm font-semibold">
-                  Latest Scan — {candidates.length} Candidates Found
-                </h2>
-                <p className="text-xs text-muted-foreground">
-                  {scan.regime && `Regime: ${scan.regime.replace(/_/g, " ")} · `}
-                  Scanned {formatRelativeTime(scan.completedAt ?? scan.startedAt)}
-                  {scan.triggeredBy && ` · Triggered by ${scan.triggeredBy}`}
-                </p>
-              </div>
+            )}
+            {!lastScanCollapsed && (
+              <LiveScanProgress stream={scanStream} isConnected={!scanStream.isComplete && !scanStream.error} onStop={handleStopScan} isCancelling={isCancelling} scanResult={scan} />
+            )}
+            {lastScanCollapsed && (
+              <Card className="flex items-center justify-between px-4 py-3 cursor-pointer hover:bg-muted/30 transition-all" noHover onClick={() => setLastScanCollapsed(false)}>
+                <div className="flex items-center gap-3">
+                  <Radar className="h-4 w-4 text-accent" />
+                  <span className="text-sm font-medium">
+                    Last Scan — {scanStream.total} stocks · {scanStream.candidates.filter(c => c.result && c.result.score >= 50).length} qualified
+                  </span>
+                </div>
+                <ChevronRight className="h-4 w-4 text-muted-foreground" />
+              </Card>
+            )}
+          </div>
+        )}
+
+        {/* Scan trigger error */}
+        {scanError && (
+          <Card className="flex items-center gap-3 border-regime-cautious/30 bg-regime-cautious/[0.06] px-4 py-3" noHover>
+            <AlertTriangle className="h-5 w-5 text-regime-cautious shrink-0" />
+            <div className="flex-1">
+              <p className="text-sm font-medium">Scan Not Available</p>
+              <p className="text-xs text-muted-foreground">{scanError}</p>
             </div>
-            <div className="hidden sm:flex items-center gap-4 text-xs text-muted-foreground">
-              <span>Top score: <strong className="text-profit">{candidates[0]?.score ?? "–"}</strong></span>
-              <span>Top: <strong className="text-foreground">{candidates[0]?.symbol ?? "–"}</strong></span>
-            </div>
-          </div>
-        </Card>
-      )}
+            <button onClick={() => setScanError(null)} className="text-xs text-muted-foreground hover:text-foreground">Dismiss</button>
+          </Card>
+        )}
 
-      {/* Summary cards */}
-      {hasCandidates && (
-        <>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Card className="flex items-center gap-3 p-4">
-              <div className="rounded-lg bg-accent/10 p-2">
-                <Target className="h-5 w-5 text-accent" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold tabular-nums">
-                  {candidates.length}
-                </p>
-                <p className="text-xs text-muted-foreground">Candidates</p>
-              </div>
-            </Card>
-            <Card className="flex items-center gap-3 p-4">
-              <div className="rounded-lg bg-profit/10 p-2">
-                <BarChart3 className="h-5 w-5 text-profit" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold tabular-nums">{avgScore}</p>
-                <p className="text-xs text-muted-foreground">Avg Score</p>
-              </div>
-            </Card>
-            <Card className="flex items-center gap-3 p-4">
-              <div className="rounded-lg bg-regime-moderate/10 p-2">
-                <ArrowUpRight className="h-5 w-5 text-regime-moderate" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold tabular-nums">
-                  {multiScanCount}
-                </p>
-                <p className="text-xs text-muted-foreground">Multi-scan</p>
-              </div>
-            </Card>
-            <Card className="flex items-center gap-3 p-4">
-              <div className="rounded-lg bg-muted p-2">
-                <ShieldAlert className="h-5 w-5 text-muted-foreground" />
-              </div>
-              <div>
-                <p className="text-sm font-medium">
-                  {scan?.regime ?? "Unknown"}
-                </p>
-                <p className="text-xs text-muted-foreground">Regime</p>
-              </div>
-            </Card>
-          </div>
+        {/* Status banner — only show when there's NO active scan panel (previous scan from DB) */}
+        {scan && !showScanPanel && !isScanning && <ScanStatusBanner scan={scan} />}
 
-          {/* Setup type breakdown */}
-          <div className="flex flex-wrap gap-2">
-            {vcpCount > 0 && (
-              <span className={cn("rounded-lg px-3 py-1 text-xs font-medium", setupBadgeColor("VCP"))}>
-                VCP ({vcpCount})
-              </span>
-            )}
-            {pullbackCount > 0 && (
-              <span className={cn("rounded-lg px-3 py-1 text-xs font-medium", setupBadgeColor("PULLBACK"))}>
-                Pullback ({pullbackCount})
-              </span>
-            )}
-            {breakoutCount > 0 && (
-              <span className={cn("rounded-lg px-3 py-1 text-xs font-medium", setupBadgeColor("BREAKOUT"))}>
-                Breakout ({breakoutCount})
-              </span>
-            )}
-            {otherCount > 0 && (
-              <span className="rounded-lg bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
-                Other ({otherCount})
-              </span>
-            )}
-          </div>
-
-          {/* Mobile: card grid */}
-          <div className="grid gap-4 sm:grid-cols-2 lg:hidden">
-            {candidates.map((c) => (
-              <CandidateCard
-                key={c.id}
-                c={c}
-                onAnalyze={handleAnalyze}
-                onSelect={() => setSelectedCandidate(c)}
-                isAnalyzing={analyzingSymbol === c.symbol}
-              />
-            ))}
-          </div>
-
-          {/* Desktop: table */}
-          <Card className="hidden overflow-hidden p-0 lg:block">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-border bg-muted/50">
-                    {[
-                      "#",
-                      "Symbol",
-                      "Setup",
-                      "Score",
-                      "Price",
-                      "Entry Zone",
-                      "Stop",
-                      "Target",
-                      "R:R",
-                      "Volume",
-                      "RS",
-                      "Sector",
-                      "Earnings",
-                      "Actions",
-                    ].map((h) => (
-                      <th
-                        key={h}
-                        className="whitespace-nowrap px-4 py-3 text-left text-xs font-medium text-muted-foreground"
-                      >
-                        {h}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {candidates.map((c) => {
-                    const price =
-                      c.currentPrice != null
-                        ? parseFloat(c.currentPrice)
-                        : null;
-                    const rr =
-                      c.rewardToRisk != null
-                        ? parseFloat(c.rewardToRisk)
-                        : null;
-                    return (
-                      <tr
-                        key={c.id}
-                        onClick={() => setSelectedCandidate(c)}
-                        className={cn(
-                          "border-b border-border transition-colors hover:bg-muted/30 cursor-pointer",
-                          c.score >= 80 && "bg-profit/[0.03]",
-                          selectedCandidate?.id === c.id && "bg-accent/[0.06] border-accent/20"
-                        )}
-                      >
-                        {/* Rank */}
-                        <td className="px-4 py-3 text-muted-foreground tabular-nums">
-                          {c.rank}
-                        </td>
-
-                        {/* Symbol */}
-                        <td className="px-4 py-3">
-                          <span className="font-bold">{c.symbol}</span>
-                          {c.companyName && (
-                            <div className="text-xs text-muted-foreground truncate max-w-[140px]">
-                              {c.companyName}
-                            </div>
-                          )}
-                        </td>
-
-                        {/* Setup */}
-                        <td className="px-4 py-3">
-                          <span
-                            className={cn(
-                              "rounded-md px-2 py-0.5 text-xs font-semibold",
-                              setupBadgeColor(c.setupType)
-                            )}
-                          >
-                            {c.setupType}
-                          </span>
-                          {c.scansMatched && c.scansMatched.length > 1 && (
-                            <span className="ml-1 text-[10px] text-accent font-medium">
-                              ×{c.scansMatched.length}
-                            </span>
-                          )}
-                        </td>
-
-                        {/* Score */}
-                        <td className="px-4 py-3">
-                          <ScoreBar score={c.score} />
-                        </td>
-
-                        {/* Price */}
-                        <td className="px-4 py-3 tabular-nums">
-                          {price != null ? formatCurrency(price) : "–"}
-                        </td>
-
-                        {/* Entry Zone */}
-                        <td className="px-4 py-3 text-xs">
-                          {c.entryZone ?? "–"}
-                        </td>
-
-                        {/* Stop */}
-                        <td className="px-4 py-3 text-xs text-loss">
-                          {c.stopArea ?? "–"}
-                        </td>
-
-                        {/* Target */}
-                        <td className="px-4 py-3 text-xs text-profit">
-                          {c.targetArea ?? "–"}
-                        </td>
-
-                        {/* R:R */}
-                        <td className="px-4 py-3 tabular-nums">
-                          {rr != null ? (
-                            <span
-                              className={cn(
-                                "font-medium",
-                                rr >= 3
-                                  ? "text-profit"
-                                  : rr >= 2
-                                    ? "text-foreground"
-                                    : "text-regime-cautious"
-                              )}
-                            >
-                              {rr.toFixed(1)}:1
-                            </span>
-                          ) : (
-                            "–"
-                          )}
-                        </td>
-
-                        {/* Volume Signal */}
-                        <td className="px-4 py-3">
-                          {volumeIcon(c.volumeSignal)}
-                        </td>
-
-                        {/* RS */}
-                        <td className="px-4 py-3 tabular-nums text-xs">
-                          {c.relativeStrength ?? "–"}
-                        </td>
-
-                        {/* Sector */}
-                        <td className="max-w-[100px] truncate px-4 py-3 text-xs text-muted-foreground">
-                          {c.sector ?? "–"}
-                        </td>
-
-                        {/* Earnings */}
-                        <td className="px-4 py-3 text-xs">
-                          {c.earningsDays != null ? (
-                            <span
-                              className={cn(
-                                c.earningsDays <= 5
-                                  ? "text-loss font-medium"
-                                  : c.earningsDays <= 14
-                                    ? "text-regime-cautious"
-                                    : "text-muted-foreground"
-                              )}
-                            >
-                              {c.earningsDays}d
-                            </span>
-                          ) : (
-                            "–"
-                          )}
-                        </td>
-
-                        {/* Actions */}
-                        <td className="px-4 py-3">
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              onClick={() => handleAnalyze(c.symbol)}
-                              disabled={analyzingSymbol === c.symbol}
-                              className={cn(
-                                "inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-all active:scale-[0.97]",
-                                analyzingSymbol === c.symbol
-                                  ? "bg-muted text-muted-foreground cursor-not-allowed"
-                                  : "bg-accent/10 text-accent hover:bg-accent/20"
-                              )}
-                              title="Run multi-perspective analysis"
-                            >
-                              {analyzingSymbol === c.symbol ? (
-                                <><Loader2 className="h-3 w-3 animate-spin" /> Analyzing...</>
-                              ) : (
-                                <><Microscope className="h-3 w-3" /> Analyze</>
-                              )}
-                            </button>
-                            <Link
-                              href={`/chat?prompt=${encodeURIComponent(`Draft a trade plan for ${c.symbol}`)}`}
-                              className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-1 text-[11px] font-medium text-muted-foreground transition-all hover:bg-muted/80 active:scale-[0.97]"
-                              title="Draft trade plan"
-                            >
-                              <FileText className="h-3 w-3" />
-                              Plan
-                            </Link>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+        {/* Empty state */}
+        {!scan && !showScanPanel && !isScanning && (
+          <Card variant="glass">
+            <EmptyState
+              icon={Radar}
+              title="Discover Your Next Trade"
+              description="The AI agent scans the US equity universe with SEPA trend template pre-filtering, deterministic scoring, and qualitative AI enrichment. Stocks are grouped by action readiness."
+              mood="info"
+            />
+            <div className="mt-4 flex flex-wrap gap-3 text-xs text-muted-foreground px-4 pb-4">
+              <span className="flex items-center gap-1"><Clock className="h-3 w-3" /> Auto-scan: 8:15 AM ET</span>
+              <span className="flex items-center gap-1"><Shield className="h-3 w-3" /> SEPA 8-point template</span>
+              <span className="flex items-center gap-1"><Target className="h-3 w-3" /> Action queue sorting</span>
             </div>
           </Card>
-        </>
-      )}
+        )}
 
-      {/* Candidate Detail Panel */}
-      {selectedCandidate && (
-        <CandidateDetailPanel
-          candidate={selectedCandidate}
-          onClose={() => setSelectedCandidate(null)}
-          onAnalyze={handleAnalyze}
-          isAnalyzing={analyzingSymbol === selectedCandidate.symbol}
-        />
-      )}
+        {/* Results */}
+        {scan && !isScanning && scan.status === "COMPLETED" && hasCandidates && (
+          <>
+            {/* Hero banner */}
+            <ScanHeroBanner
+              candidateCount={candidates.length}
+              actionableCount={actionableCount}
+              topScore={candidates[0]?.score ?? 0}
+              topSymbol={candidates[0]?.symbol ?? "–"}
+              regime={scan.regime}
+              scanTime={formatRelativeTime(scan.completedAt ?? scan.startedAt)}
+              triggeredBy={scan.triggeredBy}
+              scanDurationMs={scan.scanDurationMs}
+            />
+
+            {/* Action queue tabs + view toggle */}
+            <div className="flex items-center justify-between gap-4 flex-wrap">
+              <ActionQueueTabs activeFilter={queueFilter} onFilterChange={setQueueFilter} counts={queueCounts} />
+              <div className="flex items-center gap-1 rounded-lg border border-border p-0.5">
+                <button
+                  onClick={() => setViewMode("table")}
+                  className={cn("rounded-md p-1.5 transition-all", viewMode === "table" ? "bg-accent/10 text-accent" : "text-muted-foreground hover:text-foreground")}
+                  title="Table view"
+                >
+                  <List className="h-4 w-4" />
+                </button>
+                <button
+                  onClick={() => setViewMode("grid")}
+                  className={cn("rounded-md p-1.5 transition-all", viewMode === "grid" ? "bg-accent/10 text-accent" : "text-muted-foreground hover:text-foreground")}
+                  title="Chart grid view"
+                >
+                  <LayoutGrid className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Sector concentration strip */}
+            <SectorStrip candidates={filteredCandidates} />
+
+            {/* Results: table or mini-chart grid */}
+            {viewMode === "table" ? (
+              <ResultsTable
+                candidates={filteredCandidates}
+                onSelect={setSelectedCandidate}
+                selectedId={selectedCandidate?.id ?? null}
+                onAnalyze={handleAnalyze}
+                analyzingSymbol={analyzingSymbol}
+              />
+            ) : (
+              <MiniChartGrid
+                candidates={filteredCandidates}
+                onSelect={setSelectedCandidate}
+                onAnalyze={handleAnalyze}
+                analyzingSymbol={analyzingSymbol}
+              />
+            )}
+
+            {/* Market Health Strip */}
+            <MarketHealthStrip regime={regime} />
+          </>
+        )}
+
+        {/* Candidate Detail Panel */}
+        {selectedCandidate && (
+          <CandidateDetailPanel
+            candidate={selectedCandidate}
+            onClose={() => setSelectedCandidate(null)}
+            onAnalyze={handleAnalyze}
+            isAnalyzing={analyzingSymbol === selectedCandidate.symbol}
+          />
+        )}
+      </main>
     </div>
   );
 }

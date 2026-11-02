@@ -12,9 +12,13 @@ interface ScanRun {
   scanId: string;
   status: "RUNNING" | "COMPLETED" | "FAILED" | "NO_TRADE";
   regime: string | null;
+  regimeData: string | null;
   candidateCount: number | null;
+  qualifiedCount: number | null;
+  universeSize: number | null;
   noTradeReason: string | null;
   triggeredBy: string;
+  scanDurationMs: number | null;
   startedAt: string;
   completedAt: string | null;
 }
@@ -39,6 +43,12 @@ interface ScanCandidateRow {
   scansMatched: string[] | null;
   riskNote: string | null;
   trendStatus: string | null;
+  actionQueue: string | null;
+  baseScore: number | null;
+  sepaPassCount: number | null;
+  pivotPrice: string | null;
+  distanceToPivot: string | null;
+  setupReasoning: string | null;
   dataTimestamp: string | null;
   createdAt: string;
 }
@@ -59,6 +69,7 @@ export type { ScanRun, ScanCandidateRow };
 export function useDiscovery() {
   const swr = useSWR<DiscoveryResponse>("/api/discover", fetcher, {
     refreshInterval: 10_000,
+    keepPreviousData: true, // Don't flash empty during revalidation
   });
 
   const isScanning = swr.data?.scan?.status === "RUNNING";

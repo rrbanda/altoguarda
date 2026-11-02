@@ -357,6 +357,12 @@ export const scanResults = pgTable(
     scansMatched: text("scans_matched").array(),
     riskNote: text("risk_note"),
     trendStatus: text("trend_status"),
+    actionQueue: text("action_queue"), // ACTIONABLE | SETTING_UP | EARLY_STAGE | EXTENDED | DAMAGED
+    baseScore: integer("base_score"), // Deterministic 0-55 score from scoring engine
+    sepaPassCount: integer("sepa_pass_count"), // 0-8 SEPA criteria passed
+    pivotPrice: numeric("pivot_price", { precision: 12, scale: 4 }),
+    distanceToPivot: numeric("distance_to_pivot", { precision: 6, scale: 2 }), // % away
+    setupReasoning: text("setup_reasoning"), // Agent's qualitative assessment
     dataTimestamp: timestamp("data_timestamp", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -365,6 +371,7 @@ export const scanResults = pgTable(
   (t) => [
     index("idx_scan_results_scan_id").on(t.scanId),
     index("idx_scan_results_score").on(t.score),
+    index("idx_scan_results_action_queue").on(t.actionQueue),
   ]
 );
 
@@ -373,9 +380,13 @@ export const scanRuns = pgTable("scan_runs", {
   status: text("status").notNull().default("RUNNING"),
   // RUNNING | COMPLETED | FAILED | NO_TRADE
   regime: text("regime"),
+  regimeData: text("regime_data"), // Full JSON regime assessment
   candidateCount: integer("candidate_count"),
+  qualifiedCount: integer("qualified_count"), // Candidates that passed pre-filter
+  universeSize: integer("universe_size"), // Total universe before filtering
   noTradeReason: text("no_trade_reason"),
   triggeredBy: text("triggered_by").notNull().default("user"),
+  scanDurationMs: integer("scan_duration_ms"),
   startedAt: timestamp("started_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

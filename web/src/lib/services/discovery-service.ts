@@ -1,13 +1,17 @@
 /**
- * Discovery service — scan candidates CRUD
+ * Discovery service — scan runs + candidates CRUD
  *
- * Stores market scan results from the Hermes agent. The agent POSTs
- * candidates after running scan-market; the UI reads the latest scan.
+ * Handles persistence for the orchestrated scan pipeline:
+ *   scan_runs — tracks each scan execution with regime, timing, counts
+ *   scan_results — individual scored candidates with action queues
+ *
+ * Refs: feature-discovery.md §3, scoring-engine.ts, universe-builder.ts
  */
 
 import { db } from "@/lib/db";
 import { scanResults, scanRuns } from "@/db/schema";
 import { desc, eq } from "drizzle-orm";
+import type { ActionQueue } from "./scoring-engine";
 
 /* ── Types ──────────────────────────────────────────────── */
 
@@ -29,21 +33,30 @@ export interface ScanCandidateInput {
   scansMatched?: string[];
   riskNote?: string;
   trendStatus?: string;
+  actionQueue?: ActionQueue;
+  baseScore?: number;
+  sepaPassCount?: number;
+  pivotPrice?: number;
+  distanceToPivot?: number;
+  setupReasoning?: string;
   dataTimestamp?: string;
 }
 
 export interface ScanRunInput {
   status: "RUNNING" | "COMPLETED" | "FAILED" | "NO_TRADE";
   regime?: string;
+  regimeData?: string;
   candidateCount?: number;
+  qualifiedCount?: number;
+  universeSize?: number;
   noTradeReason?: string;
   triggeredBy?: string;
+  scanDurationMs?: number;
   candidates?: ScanCandidateInput[];
 }
 
 /* ── Reads ──────────────────────────────────────────────── */
 
-/** Get the most recent completed scan run */
 export async function getLatestScan() {
   const [run] = await db
     .select()
@@ -53,7 +66,6 @@ export async function getLatestScan() {
   return run ?? null;
 }
 
-/** Get all scan runs (most recent first) */
 export async function listScanRuns(limit = 10) {
   return db
     .select()
@@ -62,7 +74,6 @@ export async function listScanRuns(limit = 10) {
     .limit(limit);
 }
 
-/** Get candidates for a specific scan */
 export async function getScanCandidates(scanId: string) {
   return db
     .select()
@@ -71,7 +82,6 @@ export async function getScanCandidates(scanId: string) {
     .orderBy(scanResults.rank);
 }
 
-/** Get the latest scan with its candidates */
 export async function getLatestScanWithCandidates() {
   const run = await getLatestScan();
   if (!run) return { scan: null, candidates: [] };
@@ -82,24 +92,46 @@ export async function getLatestScanWithCandidates() {
 
 /* ── Writes ─────────────────────────────────────────────── */
 
-/** Create a new scan run (status: RUNNING) */
-export async function createScanRun(triggeredBy = "user") {
+export async function createScanRun(triggeredBy = "user", meta?: {
+  regime?: string;
+  regimeData?: string;
+  universeSize?: number;
+}) {
   const [run] = await db
     .insert(scanRuns)
-    .values({ status: "RUNNING", triggeredBy })
+    .values({
+      status: "RUNNING",
+      triggeredBy,
+      regime: meta?.regime,
+      regimeData: meta?.regimeData,
+      universeSize: meta?.universeSize,
+    })
     .returning();
   return run;
 }
 
-/** Complete a scan run with candidates */
 export async function completeScanRun(input: {
   scanId: string;
   status: "COMPLETED" | "FAILED" | "NO_TRADE";
   regime?: string;
+  regimeData?: string;
   noTradeReason?: string;
+  qualifiedCount?: number;
+  universeSize?: number;
+  scanDurationMs?: number;
   candidates?: ScanCandidateInput[];
 }) {
-  const { scanId, status, regime, noTradeReason, candidates = [] } = input;
+  const {
+    scanId,
+    status,
+    regime,
+    regimeData,
+    noTradeReason,
+    qualifiedCount,
+    universeSize,
+    scanDurationMs,
+    candidates = [],
+  } = input;
 
   // Insert candidates
   if (candidates.length > 0) {
@@ -123,19 +155,28 @@ export async function completeScanRun(input: {
         scansMatched: c.scansMatched,
         riskNote: c.riskNote,
         trendStatus: c.trendStatus,
+        actionQueue: c.actionQueue,
+        baseScore: c.baseScore,
+        sepaPassCount: c.sepaPassCount,
+        pivotPrice: c.pivotPrice?.toString(),
+        distanceToPivot: c.distanceToPivot?.toString(),
+        setupReasoning: c.setupReasoning,
         dataTimestamp: c.dataTimestamp ? new Date(c.dataTimestamp) : undefined,
       }))
     );
   }
 
-  // Update scan run
   const [updated] = await db
     .update(scanRuns)
     .set({
       status,
       regime,
+      regimeData,
       candidateCount: candidates.length,
+      qualifiedCount,
+      universeSize,
       noTradeReason,
+      scanDurationMs,
       completedAt: new Date(),
     })
     .where(eq(scanRuns.scanId, scanId))
@@ -144,11 +185,8 @@ export async function completeScanRun(input: {
   return updated;
 }
 
-/** Submit a full scan — completes the latest RUNNING record, or creates a new one */
+/** Submit full scan results — completes the latest RUNNING record, or creates a new one */
 export async function submitScanResults(input: ScanRunInput) {
-  // Try to find and complete the latest RUNNING scan instead of creating
-  // a duplicate. The trigger route creates RUNNING records; the agent
-  // posts results back here when done.
   const latest = await getLatestScan();
   const scanId =
     latest && latest.status === "RUNNING"
@@ -159,7 +197,10 @@ export async function submitScanResults(input: ScanRunInput) {
     scanId,
     status: input.status === "RUNNING" ? "COMPLETED" : input.status,
     regime: input.regime,
+    regimeData: input.regimeData,
     noTradeReason: input.noTradeReason,
+    qualifiedCount: input.qualifiedCount,
+    scanDurationMs: input.scanDurationMs,
     candidates: input.candidates,
   });
 }
@@ -187,6 +228,12 @@ export async function insertSingleCandidate(scanId: string, c: ScanCandidateInpu
       scansMatched: c.scansMatched,
       riskNote: c.riskNote,
       trendStatus: c.trendStatus,
+      actionQueue: c.actionQueue,
+      baseScore: c.baseScore,
+      sepaPassCount: c.sepaPassCount,
+      pivotPrice: c.pivotPrice?.toString(),
+      distanceToPivot: c.distanceToPivot?.toString(),
+      setupReasoning: c.setupReasoning,
       dataTimestamp: c.dataTimestamp ? new Date(c.dataTimestamp) : undefined,
     })
     .returning();

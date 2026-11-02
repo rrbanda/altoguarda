@@ -20,6 +20,9 @@ export interface StockResult {
   earningsDays?: number;
   riskNote?: string;
   trendStatus?: string;
+  actionQueue?: string;
+  baseScore?: number;
+  sepaPassCount?: number;
 }
 
 export interface ScanCandidate {
@@ -45,6 +48,8 @@ export interface ScanStreamState {
   isConnected: boolean;
   error: string | null;
   elapsedSeconds: number;
+  phase: string | null;
+  phaseMessage: string | null;
 }
 
 /* ── Reducer ────────────────────────────────────────────── */
@@ -63,6 +68,7 @@ type Action =
         changePct?: number;
       }>;
     }
+  | { type: "PHASE"; phase: string; message: string }
   | { type: "ANALYZING"; symbol: string; progress: number; total: number }
   | { type: "TOOL"; tool: string; label: string; symbol: string | null; progress: number; total: number }
   | { type: "WRITING"; text: string; symbol: string | null }
@@ -82,6 +88,8 @@ const initialState: ScanStreamState = {
   isConnected: false,
   error: null,
   elapsedSeconds: 0,
+  phase: null,
+  phaseMessage: null,
 };
 
 function reducer(state: ScanStreamState, action: Action): ScanStreamState {
@@ -94,10 +102,18 @@ function reducer(state: ScanStreamState, action: Action): ScanStreamState {
       return { ...state, isConnected: true };
     case "DISCONNECTED":
       return { ...state, isConnected: false };
+    case "PHASE":
+      return {
+        ...state,
+        phase: action.phase,
+        phaseMessage: action.message,
+      };
     case "STARTED":
       return {
         ...state,
         total: action.candidates.length,
+        phase: "universe",
+        phaseMessage: `Found ${action.candidates.length} candidates`,
         candidates: action.candidates.map((c) => ({
           symbol: c.symbol,
           source: c.source,
@@ -187,6 +203,11 @@ export function useScanStream(scanId: string | null) {
     es.onopen = () => dispatch({ type: "CONNECTED" });
     es.onerror = () => dispatch({ type: "DISCONNECTED" });
 
+    es.addEventListener("scan.phase", (e) => {
+      const d = JSON.parse(e.data);
+      dispatch({ type: "PHASE", phase: d.phase ?? "", message: d.message ?? "" });
+    });
+
     es.addEventListener("scan.started", (e) => {
       const d = JSON.parse(e.data);
       dispatch({ type: "STARTED", candidates: d.candidates ?? [] });
@@ -242,8 +263,16 @@ export function useScanStream(scanId: string | null) {
       es.close();
     });
 
-    // Elapsed timer
-    const timer = setInterval(() => dispatch({ type: "TICK" }), 1000);
+    // Elapsed timer — stops itself when scan completes
+    let stopped = false;
+    const timer = setInterval(() => {
+      if (!stopped) dispatch({ type: "TICK" });
+    }, 1000);
+
+    // Stop the timer when scan ends
+    const stopTimer = () => { stopped = true; clearInterval(timer); };
+    es.addEventListener("scan.complete", stopTimer);
+    es.addEventListener("scan.error", stopTimer);
 
     return () => {
       es.close();

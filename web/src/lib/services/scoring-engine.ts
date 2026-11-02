@@ -1,0 +1,565 @@
+/**
+ * Deterministic scoring engine for swing-trade candidate evaluation.
+ *
+ * All scoring is computed from quantifiable data — same inputs always
+ * produce the same output. The LLM enrichment layer (agent) adds
+ * qualitative assessment separately.
+ *
+ * Scoring breakdown (0-100):
+ *   Base score (deterministic, from bars):    0-55
+ *     - MA alignment:                         0-20
+ *     - Relative strength vs SPY:             0-15
+ *     - Volume pattern:                       0-10
+ *     - Trend quality:                        0-10
+ *   Agent-provided scores:                    0-45
+ *     - TradingView consensus:                0-30
+ *     - Fundamental quality:                  0-15
+ *
+ * Refs: feature-discovery.md §3.3, strategy-spec.md, vcp-detection-algorithm.md
+ */
+
+import type { Bar } from "@/lib/broker/types";
+
+/* ── Types ──────────────────────────────────────────────── */
+
+export interface SepaCheckResult {
+  criteria: SepaCheck[];
+  passCount: number;
+  totalCount: number;
+  passes: boolean;
+}
+
+export interface SepaCheck {
+  id: number;
+  label: string;
+  passes: boolean;
+  actual: string;
+  threshold: string;
+}
+
+export interface BaseScoreResult {
+  maAlignmentScore: number;
+  relativeStrengthScore: number;
+  volumePatternScore: number;
+  trendQualityScore: number;
+  totalBaseScore: number;
+}
+
+export interface DisqualificationResult {
+  disqualified: boolean;
+  reasons: string[];
+}
+
+export type ActionQueue =
+  | "ACTIONABLE"
+  | "SETTING_UP"
+  | "EARLY_STAGE"
+  | "EXTENDED"
+  | "DAMAGED";
+
+export interface PreFilterResult {
+  symbol: string;
+  passes: boolean;
+  sepa: SepaCheckResult;
+  disqualification: DisqualificationResult;
+  baseScore: BaseScoreResult;
+  rsi14: number;
+  price: number;
+  sma50: number;
+  sma150: number;
+  sma200: number;
+  high52w: number;
+  low52w: number;
+  relativeStrength: number;
+  volumeRatio: number;
+}
+
+/* ── Math Helpers ───────────────────────────────────────── */
+
+function mean(values: number[]): number {
+  if (values.length === 0) return 0;
+  return values.reduce((s, v) => s + v, 0) / values.length;
+}
+
+function computeRSI(closes: number[], period = 14): number {
+  if (closes.length < period + 1) return 50;
+
+  let gains = 0;
+  let losses = 0;
+  for (let i = closes.length - period; i < closes.length; i++) {
+    const diff = closes[i] - closes[i - 1];
+    if (diff > 0) gains += diff;
+    else losses -= diff;
+  }
+
+  if (losses === 0) return 100;
+  const rs = gains / losses;
+  return 100 - 100 / (1 + rs);
+}
+
+/** Compute % return of stock vs SPY over N trading days. */
+function computeRelativeStrength(
+  stockCloses: number[],
+  spyCloses: number[],
+  period: number
+): number {
+  if (stockCloses.length < period || spyCloses.length < period) return 50;
+
+  const stockStart = stockCloses[stockCloses.length - period];
+  const stockEnd = stockCloses[stockCloses.length - 1];
+  const spyStart = spyCloses[spyCloses.length - period];
+  const spyEnd = spyCloses[spyCloses.length - 1];
+
+  if (stockStart === 0 || spyStart === 0) return 50;
+
+  const stockReturn = (stockEnd - stockStart) / stockStart;
+  const spyReturn = (spyEnd - spyStart) / spyStart;
+  const relativeReturn = stockReturn - spyReturn;
+
+  // Map relative return to 0-99 scale: -20% diff → 0, 0% → 50, +20% → 99
+  const scaled = Math.round(50 + relativeReturn * 250);
+  return Math.max(0, Math.min(99, scaled));
+}
+
+/* ── SEPA 8-Point Trend Template ───────────────────────── */
+
+export function checkSepaTemplate(bars: Bar[]): SepaCheckResult {
+  if (bars.length < 200) {
+    return {
+      criteria: [],
+      passCount: 0,
+      totalCount: 8,
+      passes: false,
+    };
+  }
+
+  const closes = bars.map((b) => b.c);
+  const highs = bars.map((b) => b.h);
+  const lows = bars.map((b) => b.l);
+
+  const current = closes[closes.length - 1];
+  const sma50 = mean(closes.slice(-50));
+  const sma150 = mean(closes.slice(-150));
+  const sma200 = mean(closes.slice(-200));
+  const sma200_1mo = mean(closes.slice(-220, -200));
+  const high52w = Math.max(...highs.slice(-252));
+  const low52w = Math.min(...lows.slice(-252));
+
+  const criteria: SepaCheck[] = [
+    {
+      id: 1,
+      label: "Price > 150 SMA",
+      passes: current > sma150,
+      actual: `$${current.toFixed(2)}`,
+      threshold: `> $${sma150.toFixed(2)}`,
+    },
+    {
+      id: 2,
+      label: "Price > 200 SMA",
+      passes: current > sma200,
+      actual: `$${current.toFixed(2)}`,
+      threshold: `> $${sma200.toFixed(2)}`,
+    },
+    {
+      id: 3,
+      label: "150 SMA > 200 SMA",
+      passes: sma150 > sma200,
+      actual: `$${sma150.toFixed(2)}`,
+      threshold: `> $${sma200.toFixed(2)}`,
+    },
+    {
+      id: 4,
+      label: "200 SMA trending up ≥ 1 month",
+      passes: sma200 > sma200_1mo,
+      actual: `$${sma200.toFixed(2)}`,
+      threshold: `> $${sma200_1mo.toFixed(2)} (1mo ago)`,
+    },
+    {
+      id: 5,
+      label: "50 SMA > 150 & 200 SMA",
+      passes: sma50 > sma150 && sma50 > sma200,
+      actual: `$${sma50.toFixed(2)}`,
+      threshold: `> $${Math.max(sma150, sma200).toFixed(2)}`,
+    },
+    {
+      id: 6,
+      label: "Price > 50 SMA",
+      passes: current > sma50,
+      actual: `$${current.toFixed(2)}`,
+      threshold: `> $${sma50.toFixed(2)}`,
+    },
+    {
+      id: 7,
+      label: "≥ 25% above 52-week low",
+      passes: current >= low52w * 1.25,
+      actual: `+${(((current - low52w) / low52w) * 100).toFixed(1)}%`,
+      threshold: `≥ 25% above $${low52w.toFixed(2)}`,
+    },
+    {
+      id: 8,
+      label: "Within 25% of 52-week high",
+      passes: current >= high52w * 0.75,
+      actual: `${(((current - high52w) / high52w) * 100).toFixed(1)}%`,
+      threshold: `≥ -25% from $${high52w.toFixed(2)}`,
+    },
+  ];
+
+  const passCount = criteria.filter((c) => c.passes).length;
+
+  return {
+    criteria,
+    passCount,
+    totalCount: 8,
+    passes: passCount >= 5, // Require at least 5/8 to qualify
+  };
+}
+
+/* ── Disqualification Filters ──────────────────────────── */
+
+export function checkDisqualifications(
+  bars: Bar[],
+  rsi: number,
+  earningsDays: number | null
+): DisqualificationResult {
+  const reasons: string[] = [];
+
+  if (bars.length < 200) {
+    reasons.push("Insufficient price history (need 200+ days)");
+    return { disqualified: true, reasons };
+  }
+
+  const closes = bars.map((b) => b.c);
+  const sma200 = mean(closes.slice(-200));
+  const sma200_1mo = mean(closes.slice(-220, -200));
+  const price = closes[closes.length - 1];
+
+  // Below falling 200 SMA — downtrend
+  if (price < sma200 && sma200 < sma200_1mo) {
+    reasons.push(`Below falling 200 SMA ($${price.toFixed(2)} < $${sma200.toFixed(2)})`);
+  }
+
+  // RSI > 80 — severely overbought
+  if (rsi > 80) {
+    reasons.push(`RSI ${rsi.toFixed(1)} > 80 (overbought)`);
+  }
+
+  // Earnings within 3 trading days
+  if (earningsDays !== null && earningsDays <= 3) {
+    reasons.push(`Earnings in ${earningsDays} days (blackout)`);
+  }
+
+  return {
+    disqualified: reasons.length > 0,
+    reasons,
+  };
+}
+
+/* ── Base Score (0-55 deterministic) ───────────────────── */
+
+export function computeBaseScore(
+  bars: Bar[],
+  spyBars: Bar[]
+): BaseScoreResult {
+  if (bars.length < 50) {
+    return {
+      maAlignmentScore: 0,
+      relativeStrengthScore: 0,
+      volumePatternScore: 0,
+      trendQualityScore: 0,
+      totalBaseScore: 0,
+    };
+  }
+
+  const closes = bars.map((b) => b.c);
+  const volumes = bars.map((b) => b.v);
+  const price = closes[closes.length - 1];
+
+  // 1. MA Alignment (0-20)
+  const sma50 = bars.length >= 50 ? mean(closes.slice(-50)) : 0;
+  const sma200 = bars.length >= 200 ? mean(closes.slice(-200)) : 0;
+  let maScore = 0;
+  if (sma200 > 0 && price > sma50 && price > sma200) {
+    maScore = 20; // Above both
+  } else if (sma200 > 0 && price > sma200) {
+    maScore = 10; // Above 200 only
+  } else if (sma50 > 0 && price > sma50) {
+    maScore = 5; // Above 50 only
+  }
+
+  // 2. Relative Strength vs SPY (0-15)
+  const spyCloses = spyBars.map((b) => b.c);
+  const rs63 = computeRelativeStrength(closes, spyCloses, 63);
+  let rsScore = 0;
+  if (rs63 >= 70) rsScore = 15;
+  else if (rs63 >= 50) rsScore = 10;
+  else if (rs63 >= 30) rsScore = 5;
+
+  // 3. Volume Pattern (0-10)
+  const recentVols = volumes.slice(-10);
+  const avgVol50 = mean(volumes.slice(-50));
+  let volScore = 0;
+  if (avgVol50 > 0) {
+    // Check for accumulation: above-avg volume on up days
+    const upDayVols: number[] = [];
+    const downDayVols: number[] = [];
+    for (let i = bars.length - 10; i < bars.length; i++) {
+      if (bars[i].c >= bars[i].o) upDayVols.push(bars[i].v);
+      else downDayVols.push(bars[i].v);
+    }
+    const avgUpVol = upDayVols.length > 0 ? mean(upDayVols) : 0;
+    const avgDownVol = downDayVols.length > 0 ? mean(downDayVols) : 0;
+
+    if (avgUpVol > avgVol50 && avgUpVol > avgDownVol * 1.2) {
+      volScore = 10; // Accumulation
+    } else if (avgUpVol > avgDownVol) {
+      volScore = 5; // Mild accumulation
+    }
+  }
+
+  // 4. Trend Quality (0-10)
+  let trendScore = 0;
+  if (closes.length >= 50) {
+    // Check for higher highs and higher lows over last 50 days
+    const recentHighs: number[] = [];
+    const recentLows: number[] = [];
+
+    // Sample 5 swing points over 50 days
+    for (let i = 0; i < 5; i++) {
+      const segment = bars.slice(-(50 - i * 10), -(40 - i * 10) || undefined);
+      if (segment.length > 0) {
+        recentHighs.push(Math.max(...segment.map((b) => b.h)));
+        recentLows.push(Math.min(...segment.map((b) => b.l)));
+      }
+    }
+
+    // Count ascending highs and lows
+    let ascendingHighs = 0;
+    let ascendingLows = 0;
+    for (let i = 1; i < recentHighs.length; i++) {
+      if (recentHighs[i] >= recentHighs[i - 1]) ascendingHighs++;
+      if (recentLows[i] >= recentLows[i - 1]) ascendingLows++;
+    }
+
+    if (ascendingHighs >= 3 && ascendingLows >= 3) {
+      trendScore = 10; // Clean uptrend
+    } else if (ascendingHighs >= 2 && ascendingLows >= 2) {
+      trendScore = 5; // Mixed but mostly up
+    }
+  }
+
+  return {
+    maAlignmentScore: maScore,
+    relativeStrengthScore: rsScore,
+    volumePatternScore: volScore,
+    trendQualityScore: trendScore,
+    totalBaseScore: maScore + rsScore + volScore + trendScore,
+  };
+}
+
+/* ── TradingView Consensus → Points (0-30) ─────────────── */
+
+export function tvConsensusPoints(
+  consensus: string | undefined
+): number {
+  switch (consensus?.toUpperCase()) {
+    case "STRONG_BUY":
+      return 30;
+    case "BUY":
+      return 22;
+    case "NEUTRAL":
+      return 10;
+    case "SELL":
+      return 3;
+    case "STRONG_SELL":
+      return 0;
+    default:
+      return 10; // Default to NEUTRAL if unknown
+  }
+}
+
+/* ── Fundamental Quality → Points (0-15) ───────────────── */
+
+export function fundamentalPoints(data: {
+  epsGrowth?: number;
+  revenueGrowth?: number;
+} | undefined): number {
+  if (!data) return 7; // Default mid-range if no data
+  let pts = 0;
+  if (data.epsGrowth !== undefined) {
+    if (data.epsGrowth > 20) pts += 10;
+    else if (data.epsGrowth > 0) pts += 7;
+    else pts += 2;
+  } else {
+    pts += 5;
+  }
+  if (data.revenueGrowth !== undefined) {
+    if (data.revenueGrowth > 10) pts += 5;
+    else if (data.revenueGrowth > 0) pts += 3;
+  } else {
+    pts += 2;
+  }
+  return Math.min(15, pts);
+}
+
+/* ── Composite Score ───────────────────────────────────── */
+
+export function computeCompositeScore(
+  baseScore: number,
+  tvPoints: number,
+  fundPoints: number,
+  multiScanBonus: boolean
+): number {
+  let score = baseScore + tvPoints + fundPoints;
+  if (multiScanBonus) {
+    score = Math.round(score * 1.1); // +10% for appearing in multiple sources
+  }
+  return Math.min(100, Math.max(0, score));
+}
+
+/* ── Action Queue Classification ───────────────────────── */
+
+export function classifyActionQueue(params: {
+  score: number;
+  distanceToPivotPct: number | null;
+  volumeRatio: number;
+  rsi: number;
+  earningsDays: number | null;
+  priceBelowSma50: boolean;
+  failedBreakout: boolean;
+}): ActionQueue {
+  const {
+    score,
+    distanceToPivotPct,
+    volumeRatio,
+    rsi,
+    earningsDays,
+    priceBelowSma50,
+    failedBreakout,
+  } = params;
+
+  // DAMAGED: structural failure
+  if (failedBreakout || priceBelowSma50) {
+    return "DAMAGED";
+  }
+
+  // EXTENDED: already moved, too late
+  if (rsi > 70 || (distanceToPivotPct !== null && distanceToPivotPct < -10)) {
+    return "EXTENDED";
+  }
+
+  // ACTIONABLE: at or near pivot, good score, volume present
+  if (
+    score >= 75 &&
+    distanceToPivotPct !== null &&
+    Math.abs(distanceToPivotPct) <= 5 &&
+    volumeRatio >= 0.8 &&
+    (earningsDays === null || earningsDays > 5)
+  ) {
+    return "ACTIONABLE";
+  }
+
+  // SETTING_UP: forming base, watch daily
+  if (
+    score >= 60 &&
+    distanceToPivotPct !== null &&
+    distanceToPivotPct > -15 &&
+    distanceToPivotPct <= -3
+  ) {
+    return "SETTING_UP";
+  }
+
+  // EARLY_STAGE: uptrend intact, base just started
+  if (score >= 50) {
+    return "EARLY_STAGE";
+  }
+
+  // Below threshold
+  return "DAMAGED";
+}
+
+/* ── Volume Signal Classification ──────────────────────── */
+
+export function classifyVolumeSignal(
+  bars: Bar[]
+): "ACCUMULATION" | "DISTRIBUTION" | "NEUTRAL" {
+  if (bars.length < 50) return "NEUTRAL";
+
+  const volumes = bars.map((b) => b.v);
+  const avgVol50 = mean(volumes.slice(-50));
+  const recent = bars.slice(-10);
+
+  let upVolTotal = 0;
+  let downVolTotal = 0;
+  let upDays = 0;
+  let downDays = 0;
+
+  for (const bar of recent) {
+    if (bar.c >= bar.o) {
+      upVolTotal += bar.v;
+      upDays++;
+    } else {
+      downVolTotal += bar.v;
+      downDays++;
+    }
+  }
+
+  const avgUpVol = upDays > 0 ? upVolTotal / upDays : 0;
+  const avgDownVol = downDays > 0 ? downVolTotal / downDays : 0;
+
+  if (avgUpVol > avgVol50 * 1.1 && avgUpVol > avgDownVol * 1.3) {
+    return "ACCUMULATION";
+  }
+  if (avgDownVol > avgVol50 * 1.1 && avgDownVol > avgUpVol * 1.3) {
+    return "DISTRIBUTION";
+  }
+  return "NEUTRAL";
+}
+
+/* ── Full Pre-Filter Pipeline ──────────────────────────── */
+
+export function runPreFilter(
+  symbol: string,
+  bars: Bar[],
+  spyBars: Bar[],
+  earningsDays: number | null
+): PreFilterResult {
+  const closes = bars.map((b) => b.c);
+  const price = closes.length > 0 ? closes[closes.length - 1] : 0;
+  const rsi = computeRSI(closes);
+
+  const sepa = checkSepaTemplate(bars);
+  const disqualification = checkDisqualifications(bars, rsi, earningsDays);
+  const baseScore = computeBaseScore(bars, spyBars);
+
+  const sma50 = bars.length >= 50 ? mean(closes.slice(-50)) : 0;
+  const sma150 = bars.length >= 150 ? mean(closes.slice(-150)) : 0;
+  const sma200 = bars.length >= 200 ? mean(closes.slice(-200)) : 0;
+  const high52w = bars.length >= 252 ? Math.max(...bars.slice(-252).map((b) => b.h)) : Math.max(...bars.map((b) => b.h));
+  const low52w = bars.length >= 252 ? Math.min(...bars.slice(-252).map((b) => b.l)) : Math.min(...bars.map((b) => b.l));
+
+  const spyCloses = spyBars.map((b) => b.c);
+  const rs = computeRelativeStrength(closes, spyCloses, 63);
+  const volumes = bars.map((b) => b.v);
+  const volRatio = volumes.length >= 50
+    ? mean(volumes.slice(-5)) / mean(volumes.slice(-50))
+    : 1;
+
+  const passes = sepa.passes && !disqualification.disqualified;
+
+  return {
+    symbol,
+    passes,
+    sepa,
+    disqualification,
+    baseScore,
+    rsi14: rsi,
+    price,
+    sma50,
+    sma150,
+    sma200,
+    high52w,
+    low52w,
+    relativeStrength: rs,
+    volumeRatio: volRatio,
+  };
+}
