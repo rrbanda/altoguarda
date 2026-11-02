@@ -18,8 +18,13 @@ interface BarsResponse {
 }
 
 export function useChartData(symbol: string | null, days = 90) {
+  // Alpaca requires a start date — compute from days param
+  const startDate = new Date();
+  startDate.setDate(startDate.getDate() - Math.ceil(days * 1.5)); // 1.5x for weekends/holidays
+  const start = startDate.toISOString().split("T")[0];
+
   const swr = useSWR<BarsResponse>(
-    symbol ? `/api/market/bars/${symbol}?timeframe=1D&limit=${days}` : null,
+    symbol ? `/api/market/bars/${symbol}?timeframe=1D&limit=${days}&start=${start}` : null,
     fetcher,
     { revalidateOnFocus: false }
   );

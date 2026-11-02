@@ -257,13 +257,21 @@ async function runScanPipeline(
     data: { phase: "prefilter", message: `Fetching price history for ${universe.stocks.length} stocks...` },
   });
 
+  // Alpaca requires a `start` date for historical bars — compute 18 months back
+  // to ensure we get 252+ trading days of data
+  const barsStart = new Date();
+  barsStart.setMonth(barsStart.getMonth() - 18);
+  const barsStartStr = barsStart.toISOString().split("T")[0]; // "YYYY-MM-DD"
+
   let spyBars: Bar[] = [];
   try {
     if (broker.getHistoricalBars) {
       spyBars = await broker.getHistoricalBars(SPY_SYMBOL, {
         timeframe: "1D",
         limit: 252,
+        start: barsStartStr,
       });
+      console.log(`[scan/${scanId}] SPY bars: ${spyBars.length}`);
     }
   } catch (err) {
     console.warn(`[scan/${scanId}] Failed to fetch SPY bars:`, err);
@@ -283,6 +291,7 @@ async function runScanPipeline(
           const bars = await broker.getHistoricalBars(s.symbol, {
             timeframe: "1D",
             limit: 252,
+            start: barsStartStr,
           });
           return { symbol: s.symbol, bars };
         } catch {
