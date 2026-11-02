@@ -22,6 +22,11 @@ import {
 } from "@/lib/services/discovery-service";
 import { getBroker } from "@/lib/broker";
 import type { MarketMover, MostActiveStock } from "@/lib/broker/types";
+import {
+  createScanStream,
+  pushScanEvent,
+  inferSymbolFromText,
+} from "@/lib/scan-events";
 
 function hermesApiUrl() {
   return process.env.HERMES_API_URL ?? "";
@@ -34,7 +39,7 @@ function hermesModel() {
 }
 
 const SCAN_COOLDOWN_MS = 5 * 60 * 1000;
-const AGENT_TIMEOUT_MS = 300_000;
+const AGENT_TIMEOUT_MS = 600_000; // 10 minutes — full universe scan with MCP tool calls
 
 /* ── Build a candidate universe from the broker API ─────── */
 
@@ -255,13 +260,33 @@ export async function POST(_req: NextRequest) {
     );
   }
 
-  // Create a scan run
+  // Create a scan run + event stream
   const run = await createScanRun("user");
   const prompt = buildScanPrompt(universe);
+  const symbols = universe.map((u) => u.symbol);
+  createScanStream(run.scanId);
 
-  // Fire-and-forget: agent analyzes the universe and posts results
-  triggerAgentScan(prompt).catch(async (err) => {
+  pushScanEvent(run.scanId, {
+    event: "scan.started",
+    data: {
+      scanId: run.scanId,
+      candidateCount: universe.length,
+      candidates: universe.map((u) => ({
+        symbol: u.symbol,
+        source: u.source,
+        price: u.price,
+        changePct: u.changePct,
+      })),
+    },
+  });
+
+  // Fire-and-forget: agent analyzes the universe, we parse streaming events
+  triggerAgentScan(run.scanId, symbols, prompt).catch(async (err) => {
     console.error("[discover/scan] Agent trigger failed:", err);
+    pushScanEvent(run.scanId, {
+      event: "scan.error",
+      data: { message: err instanceof Error ? err.message : "Agent scan failed" },
+    });
     try {
       await failScanRun(
         run.scanId,
@@ -283,7 +308,7 @@ export async function POST(_req: NextRequest) {
   );
 }
 
-async function triggerAgentScan(prompt: string) {
+async function triggerAgentScan(scanId: string, symbols: string[], prompt: string) {
   const resp = await fetch(`${hermesApiUrl()}/chat/completions`, {
     method: "POST",
     headers: {
@@ -300,13 +325,128 @@ async function triggerAgentScan(prompt: string) {
         },
         { role: "user", content: prompt },
       ],
-      stream: false,
+      stream: true,
     }),
     signal: AbortSignal.timeout(AGENT_TIMEOUT_MS),
   });
 
-  if (!resp.ok) {
+  if (!resp.ok || !resp.body) {
     const body = await resp.text().catch(() => "");
     throw new Error(`Agent responded ${resp.status}: ${body.slice(0, 200)}`);
+  }
+
+  // Parse the streaming response to extract tool calls and text content,
+  // pushing progress events so the UI can show live updates.
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  let currentSymbol: string | null = null;
+  const analyzedSymbols = new Set<string>();
+  let textBuffer = "";
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      buf += decoder.decode(value, { stream: true });
+      const lines = buf.split("\n");
+      buf = lines.pop() || "";
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith("data:")) continue;
+        const payload = trimmed.slice(5).trim();
+        if (payload === "[DONE]") continue;
+
+        try {
+          const chunk = JSON.parse(payload);
+
+          // Tool events: { tool, label?, status }
+          if (chunk.tool && chunk.status && !chunk.choices) {
+            const toolName = (chunk.tool || "") as string;
+            const label = (chunk.label || chunk.preview || "") as string;
+
+            // Detect which symbol the agent is analyzing from tool args or label
+            const sym = inferSymbolFromText(
+              `${toolName} ${label}`,
+              symbols
+            );
+            if (sym && sym !== currentSymbol) {
+              currentSymbol = sym;
+              analyzedSymbols.add(sym);
+              pushScanEvent(scanId, {
+                event: "scan.analyzing",
+                data: {
+                  symbol: sym,
+                  progress: analyzedSymbols.size,
+                  total: symbols.length,
+                },
+              });
+            }
+
+            pushScanEvent(scanId, {
+              event: "scan.tool",
+              data: {
+                tool: toolName,
+                label,
+                symbol: currentSymbol,
+                progress: analyzedSymbols.size,
+                total: symbols.length,
+              },
+            });
+            continue;
+          }
+
+          // Text content
+          const delta = chunk.choices?.[0]?.delta?.content;
+          if (delta) {
+            textBuffer += delta;
+
+            // Check for symbol mentions in text
+            const sym = inferSymbolFromText(delta, symbols);
+            if (sym && sym !== currentSymbol) {
+              currentSymbol = sym;
+              analyzedSymbols.add(sym);
+              pushScanEvent(scanId, {
+                event: "scan.analyzing",
+                data: {
+                  symbol: sym,
+                  progress: analyzedSymbols.size,
+                  total: symbols.length,
+                },
+              });
+            }
+
+            pushScanEvent(scanId, {
+              event: "scan.writing",
+              data: { text: delta, symbol: currentSymbol },
+            });
+
+            if (textBuffer.length > 500) textBuffer = textBuffer.slice(-200);
+          }
+
+          // Finish
+          if (chunk.choices?.[0]?.finish_reason) {
+            pushScanEvent(scanId, {
+              event: "scan.complete",
+              data: {
+                analyzed: analyzedSymbols.size,
+                total: symbols.length,
+                symbols: Array.from(analyzedSymbols),
+              },
+            });
+          }
+        } catch {
+          // Skip unparseable lines
+        }
+      }
+    }
+
+    console.log(
+      `[discover/scan] Stream ended. Analyzed ${analyzedSymbols.size}/${symbols.length} symbols`
+    );
+  } finally {
+    reader.releaseLock();
   }
 }

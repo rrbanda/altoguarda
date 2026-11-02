@@ -163,12 +163,12 @@ Each candidate scored 0-100 based on quantifiable signals:
 | State | Condition | What User Sees |
 |-------|-----------|----------------|
 | **Empty** | No scan ever run | Welcome card: "Ready to discover opportunities" + [Run First Scan] |
-| **Scanning** | scan_run.status = RUNNING, age < 10 min | Spinner: "Agent is scanning X candidates…" with elapsed timer |
+| **Scanning (live)** | scan_run.status = RUNNING, SSE stream active | **Live progress panel** — see §4.5 below |
 | **Results** | scan_run.status = COMPLETED, candidates > 0 | Full table + regime sidebar + summary cards |
 | **No Trade** | scan_run.status = NO_TRADE | Yellow banner: reason + regime context |
 | **Failed** | scan_run.status = FAILED | Red banner: error message + [Retry] |
 | **Stale** | scan_run age > 10 min AND status = RUNNING | Auto-expired to FAILED: "Scan timed out" |
-| **Market Closed** | Scan trigger returns 422 | Warning banner: "Market closed — next open: Mon 9:30 AM" (still shows last results) |
+| **Market Closed** | Broker API returns no movers | Warning banner: "Market closed" (still shows last results) |
 
 ### 4.3 Regime Context Sidebar
 
@@ -190,6 +190,49 @@ or cached from morning briefing).
 | **Watch** | Adds to watchlist with entry zone from scan | `/watchlist` |
 | **Plan** | Opens chat with pre-filled "Draft trade plan for X" | `/chat?prompt=...` |
 
+### 4.5 Live Scan Progress Panel
+
+When a scan is running, the generic "Agent is scanning…" spinner is replaced
+by a **real-time progress panel** powered by SSE streaming from the Hermes agent.
+
+**Architecture:** `POST /api/discover/scan` → Hermes stream (parsed server-side)
+→ shared event bus (`scan-events.ts`) → `GET /api/discover/scan/stream?scanId=X`
+(SSE) → `useScanStream` hook → `LiveScanProgress` component.
+
+**What the user sees:**
+
+```
+┌──────────────────────────────────────────────────────────────────┐
+│ ◌  Scanning 23 candidates · NVDA                  62%          │
+│    14/23 analyzed · 2:18 elapsed                                │
+│ ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░░░░░░░░░░░░░░░                │
+│                                                                  │
+│ 🔧 tv analysis · TradingView daily consensus for NVDA           │
+│    Analyzing NVDA technicals — RSI 58, above 50 & 200 SMA...    │
+│                                                                  │
+│ ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐      │
+│ │AAPL │ │MSFT │ │NVDA │ │GOOGL│ │AMZN │ │META │ │TSLA │ ...  │
+│ │  ✓  │ │  ✓  │ │  ◌  │ │     │ │     │ │     │ │     │      │
+│ │+1.2%│ │+0.8%│ │ ██  │ │-0.3%│ │+0.5%│ │+2.1%│ │-1.4%│      │
+│ └─────┘ └─────┘ └─────┘ └─────┘ └─────┘ └─────┘ └─────┘      │
+└──────────────────────────────────────────────────────────────────┘
+```
+
+**Per-stock chip states:**
+- **Pending** (dimmed): Not yet analyzed, shows change % if available
+- **Analyzing** (accent ring, spinner): Currently being processed by the agent
+- **Done** (green ✓): Analysis complete
+
+**Event types:**
+| SSE Event | Data | UI Update |
+|-----------|------|-----------|
+| `scan.started` | `{candidateCount, candidates[]}` | Renders the stock chip grid with all symbols |
+| `scan.analyzing` | `{symbol, progress, total}` | Highlights the current stock, updates progress bar |
+| `scan.tool` | `{tool, label, symbol}` | Shows current tool call (e.g. "tv analysis · TradingView daily") |
+| `scan.writing` | `{text, symbol}` | Shows agent's reasoning snippet |
+| `scan.complete` | `{analyzed, total}` | Marks all done, triggers SWR refresh to load final results |
+| `scan.error` | `{message}` | Shows error banner |
+
 ---
 
 ## 5. Implementation Audit
@@ -198,17 +241,20 @@ or cached from morning briefing).
 
 | Component | File | Status | Issues |
 |-----------|------|--------|--------|
-| **Discover page UI** | `web/src/app/(dashboard)/discover/page.tsx` | ✅ Built (800 lines) | Desktop table + mobile cards, score bars, setup badges, action buttons all present |
+| **Discover page UI** | `web/src/app/(dashboard)/discover/page.tsx` | ✅ Built | Desktop table + mobile cards, score bars, setup badges, action buttons, **live scan progress panel** |
 | **Discovery hook** | `web/src/lib/hooks/use-discovery.ts` | ✅ Built | SWR with 10s polling, scan trigger mutation |
-| **GET /api/discover** | `web/src/app/api/discover/route.ts` | ⚠️ Partial | Returns data but no stale-scan cleanup (FIXED in this session) |
-| **POST /api/discover** | `web/src/app/api/discover/route.ts` | ✅ Built | Validates payload, inserts candidates |
-| **POST /api/discover/scan** | `web/src/app/api/discover/scan/route.ts` | ❌ Broken | Was sending vague prompt relying on non-existent MCP tools (REWRITTEN in this session) |
-| **Discovery service** | `web/src/lib/services/discovery-service.ts` | ⚠️ Partial | CRUD works but had stale-RUNNING bug (FIXED in this session) |
+| **Scan stream hook** | `web/src/lib/hooks/use-scan-stream.ts` | ✅ Built | EventSource + useReducer for real-time scan progress |
+| **GET /api/discover** | `web/src/app/api/discover/route.ts` | ✅ Fixed | Auto-expires stale RUNNING scans (10 min timeout) |
+| **POST /api/discover** | `web/src/app/api/discover/route.ts` | ✅ Built | Validates payload, inserts candidates, completes RUNNING record |
+| **POST /api/discover/scan** | `web/src/app/api/discover/scan/route.ts` | ✅ Rewritten | Pre-fetches universe from broker API, streams from Hermes, pushes scan events |
+| **GET /api/discover/scan/stream** | `web/src/app/api/discover/scan/stream/route.ts` | ✅ Built | SSE endpoint for live scan progress |
+| **Scan event bus** | `web/src/lib/scan-events.ts` | ✅ Built | Shared globalThis bus for scan streaming (mirrors analysis-events.ts) |
+| **Discovery service** | `web/src/lib/services/discovery-service.ts` | ✅ Fixed | CRUD + `failScanRun()` + `submitScanResults` reuses RUNNING record |
 | **DB schema** | `web/src/db/schema.ts` | ✅ Built | `scan_runs` + `scan_results` tables with all needed columns |
-| **scan-market skill** | `product-skills/common/scan-market/SKILL.md` | ⚠️ Spec only | References tools that may not exist (`scan_screen`, `screen_vcp`, etc.) |
-| **dashboard-discovery skill** | `product-skills/dashboard/dashboard-discovery/SKILL.md` | ⚠️ Spec only | Describes ideal UI but not implemented (no regime sidebar, no candidate detail card) |
+| **scan-market skill** | `product-skills/common/scan-market/SKILL.md` | ⚠️ Spec only | References tools that may not exist; scan trigger now bypasses this by pre-fetching universe |
+| **dashboard-discovery skill** | `product-skills/dashboard/dashboard-discovery/SKILL.md` | ⚠️ Spec only | Describes ideal UI — regime sidebar and candidate detail card still missing |
 | **Regime assessment** | None on dashboard | ❌ Missing | No regime sidebar, no `/api/market/regime` endpoint |
-| **Cron: pre-market-scan** | `agent/hermes-config.yaml` | ⚠️ Config exists | Cron is defined but may not be registered (`hermes cron list` → "No scheduled jobs" per gap analysis) |
+| **Cron: pre-market-scan** | `agent/hermes-config.yaml` | ⚠️ Config exists | Cron is defined but may not be registered |
 
 ### 5.2 Root Cause Analysis — Why Discovery Doesn't Work
 
@@ -219,7 +265,7 @@ or cached from morning briefing).
 | **D3** | No candidate universe | Without bulk screening tools, the agent has nothing to analyze — it can't generate a stock list from scratch | 🔴 Critical |
 | **D4** | No regime context | Dashboard doesn't show market regime — user has no context for whether candidates are actionable | 🟡 Important |
 | **D5** | No candidate detail view | Clicking a candidate shows nothing — no chart, no SEPA checklist, no catalyst info | 🟡 Important |
-| **D6** | No streaming progress | Unlike Analysis, scan shows no progress — user waits blindly for 1-5 minutes | 🟡 Important |
+| **D6** | ~~No streaming progress~~ | ~~Unlike Analysis, scan shows no progress — user waits blindly~~ **FIXED**: Live progress panel with per-stock chips, tool calls, progress bar | ✅ Fixed |
 | **D7** | Market-hours handling | Scanning on weekends with stale data produces misleading NO_TRADE results | 🟡 Important |
 | **D8** | Cron not registered | Pre-market scan cron exists in config but isn't active — no automated daily scans | 🟡 Important |
 | **D9** | No scan history | User can't see previous scan results — only the latest scan | 🟢 Minor |
@@ -233,7 +279,9 @@ or cached from morning briefing).
 | Market-hours check + stale RUNNING cleanup | D2, D7 | `9b63303` |
 | Pre-fetch universe from broker API | D1, D3 | `b32c34a` |
 | Fallback universe (24 blue-chip stocks) | D3 (weekend fallback) | `b32c34a` |
-| Auto-expire stale RUNNING scans in GET | D2 | In-progress (this session) |
+| Auto-expire stale RUNNING scans in GET | D2 | Done (this session) |
+| SSE scan event bus + stream endpoint | D6 | Done (this session) |
+| `useScanStream` hook + `LiveScanProgress` panel | D6 | Done (this session) |
 
 ---
 
@@ -250,8 +298,8 @@ or cached from morning briefing).
 | 1.3 | ✅ Fix `submitScanResults` to complete existing RUNNING record | Done | — |
 | 1.4 | ✅ Fire-and-forget error handling marks scan FAILED | Done | — |
 | 1.5 | Verify agent actually calls `get_tv_analysis` + `get_fundamentals` for each candidate and POSTs results back | 1 hr | 1.1 |
-| 1.6 | Add scan progress streaming (SSE like analysis) so user sees "Analyzing NVDA… AAPL… META…" | 2 hr | 1.1 |
-| 1.7 | End-to-end test: trigger scan during market hours, verify candidates appear | 30 min | 1.5 |
+| 1.6 | ✅ Add scan progress streaming (SSE event bus + stream endpoint + `useScanStream` hook + `LiveScanProgress` panel) | Done | 1.1 |
+| 1.7 | End-to-end test: trigger scan during market hours, verify candidates appear with live progress | 30 min | 1.5, 1.6 |
 
 ### Phase 2: Regime Context (Make it smart) — Priority 🟡
 

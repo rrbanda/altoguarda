@@ -30,6 +30,7 @@ import {
   type ScanCandidateRow,
 } from "@/lib/hooks/use-discovery";
 import { useTriggerAnalysis } from "@/lib/hooks/use-analysis";
+import { useScanStream, type ScanCandidate } from "@/lib/hooks/use-scan-stream";
 import type { SetupType } from "@/types/trading";
 
 /* ── Helpers ──────────────────────────────────────────────── */
@@ -242,6 +243,138 @@ function CandidateCard({ c, onAnalyze, isAnalyzing }: { c: ScanCandidateRow; onA
   );
 }
 
+/* ── Live Scan Progress ──────────────────────────────────── */
+
+function formatToolName(tool: string): string {
+  return tool
+    .replace(/^mcp__momentum_mcp__/, "")
+    .replace(/_/g, " ")
+    .replace(/^(get|analyze|detect|fetch) /, "");
+}
+
+function LiveScanProgress({
+  stream,
+  isConnected,
+}: {
+  stream: ReturnType<typeof import("@/lib/hooks/use-scan-stream").useScanStream>;
+  isConnected: boolean;
+}) {
+  const { candidates, currentSymbol, progress, total, lastTool, lastToolLabel, agentText, elapsedSeconds } = stream;
+  const pct = total > 0 ? Math.round((progress / total) * 100) : 0;
+  const mins = Math.floor(elapsedSeconds / 60);
+  const secs = elapsedSeconds % 60;
+
+  return (
+    <Card className="border-accent/30 bg-accent/[0.04] overflow-hidden">
+      {/* Header */}
+      <div className="flex items-center justify-between px-4 pt-4 pb-2">
+        <div className="flex items-center gap-3">
+          <div className="relative">
+            <Loader2 className="h-5 w-5 text-accent animate-spin" />
+            <span className="absolute -top-1 -right-1 h-2 w-2 rounded-full bg-profit animate-pulse" />
+          </div>
+          <div>
+            <p className="text-sm font-semibold">
+              Scanning {total} candidates
+              {currentSymbol && (
+                <span className="text-accent ml-1.5">· {currentSymbol}</span>
+              )}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {progress}/{total} analyzed · {mins}:{secs.toString().padStart(2, "0")} elapsed
+              {!isConnected && " · reconnecting…"}
+            </p>
+          </div>
+        </div>
+        <span className="text-xs font-bold tabular-nums text-accent">{pct}%</span>
+      </div>
+
+      {/* Progress bar */}
+      <div className="mx-4 mb-3 h-1.5 rounded-full bg-muted">
+        <div
+          className="h-full rounded-full bg-accent transition-all duration-500"
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+
+      {/* Current tool call */}
+      {(lastTool || agentText) && (
+        <div className="mx-4 mb-3 rounded-lg bg-muted/50 px-3 py-2">
+          {lastTool && (
+            <p className="text-xs font-medium text-accent truncate">
+              🔧 {formatToolName(lastTool)}
+              {lastToolLabel && (
+                <span className="text-muted-foreground ml-1">· {lastToolLabel}</span>
+              )}
+            </p>
+          )}
+          {agentText && (
+            <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-2">
+              {agentText}
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Per-stock grid */}
+      {candidates.length > 0 && (
+        <div className="px-4 pb-4">
+          <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-1.5">
+            {candidates.map((c) => (
+              <ScanStockChip key={c.symbol} candidate={c} isCurrent={c.symbol === currentSymbol} />
+            ))}
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function ScanStockChip({
+  candidate: c,
+  isCurrent,
+}: {
+  candidate: ScanCandidate;
+  isCurrent: boolean;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex flex-col items-center rounded-md px-1.5 py-1 text-center transition-all",
+        isCurrent && "bg-accent/15 ring-1 ring-accent/40 scale-105",
+        c.status === "done" && "bg-profit/10",
+        c.status === "pending" && "bg-muted/50 opacity-60",
+        c.status === "analyzing" && !isCurrent && "bg-accent/10"
+      )}
+    >
+      <span
+        className={cn(
+          "text-[10px] font-bold leading-tight",
+          isCurrent && "text-accent",
+          c.status === "done" && "text-profit",
+          c.status === "pending" && "text-muted-foreground"
+        )}
+      >
+        {c.symbol}
+      </span>
+      {c.status === "analyzing" && (
+        <Loader2 className="h-2.5 w-2.5 text-accent animate-spin mt-0.5" />
+      )}
+      {c.status === "done" && (
+        <span className="text-[8px] text-profit mt-0.5">✓</span>
+      )}
+      {c.status === "pending" && c.changePct != null && (
+        <span className={cn(
+          "text-[8px] mt-0.5",
+          c.changePct > 0 ? "text-profit" : c.changePct < 0 ? "text-loss" : "text-muted-foreground"
+        )}>
+          {c.changePct > 0 ? "+" : ""}{c.changePct.toFixed(1)}%
+        </span>
+      )}
+    </div>
+  );
+}
+
 /* ── Scan Status Banner ──────────────────────────────────── */
 
 function ScanStatusBanner({
@@ -291,7 +424,17 @@ export default function DiscoverPage() {
   const { trigger: triggerAnalysis } = useTriggerAnalysis();
   const [analyzingSymbol, setAnalyzingSymbol] = useState<string | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
+  const [activeScanId, setActiveScanId] = useState<string | null>(null);
+  const scanStream = useScanStream(activeScanId);
   const isTriggering = isTriggeringRaw || isScanning;
+  const isStreamingActive = activeScanId !== null && !scanStream.isComplete && !scanStream.error;
+
+  // When scan stream completes, refresh the data and clear the stream
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  if (scanStream.isComplete && activeScanId) {
+    mutate();
+    setActiveScanId(null);
+  }
 
   async function handleAnalyze(symbol: string) {
     try {
@@ -306,8 +449,12 @@ export default function DiscoverPage() {
 
   async function handleRunScan() {
     setScanError(null);
+    setActiveScanId(null);
     try {
-      await triggerScan();
+      const result = await triggerScan();
+      if (result?.scanId) {
+        setActiveScanId(result.scanId);
+      }
       mutate();
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Scan trigger failed";
@@ -455,18 +602,12 @@ export default function DiscoverPage() {
         </div>
       </div>
 
-      {/* Scanning indicator */}
-      {isScanning && (
-        <Card className="flex items-center gap-3 border-accent/30 bg-accent/[0.06] px-4 py-3">
-          <Loader2 className="h-5 w-5 text-accent animate-spin shrink-0" />
-          <div>
-            <p className="text-sm font-medium">Agent is scanning the market…</p>
-            <p className="text-xs text-muted-foreground">
-              Running VCP, pullback, breakout, and momentum scans across the tradeable universe.
-              Results will appear here automatically.
-            </p>
-          </div>
-        </Card>
+      {/* Live scan progress */}
+      {(isScanning || isStreamingActive) && (
+        <LiveScanProgress
+          stream={scanStream}
+          isConnected={isStreamingActive}
+        />
       )}
 
       {/* Scan error (e.g. market closed, agent unavailable) */}
