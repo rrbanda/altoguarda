@@ -44,6 +44,18 @@ export type { TriggerAnalysisRequest, TriggerAnalysisResponse, AnalysisRun };
 
 /* ── Trigger mutation ───────────────────────────────────── */
 
+class TriggerError extends Error {
+  info: { error: string; halted?: boolean };
+  status: number;
+
+  constructor(message: string, status: number, info: { error: string; halted?: boolean }) {
+    super(message);
+    this.name = "TriggerError";
+    this.status = status;
+    this.info = info;
+  }
+}
+
 async function triggerAnalysis(
   url: string,
   { arg }: { arg: TriggerAnalysisRequest }
@@ -56,8 +68,10 @@ async function triggerAnalysis(
 
   if (!resp.ok) {
     const body = await resp.json().catch(() => ({ error: "Trigger failed" }));
-    throw new Error(
-      body.error ?? `Analysis trigger failed (${resp.status})`
+    throw new TriggerError(
+      body.error ?? `Analysis trigger failed (${resp.status})`,
+      resp.status,
+      body
     );
   }
 

@@ -480,6 +480,60 @@ body {
 }
 
 /* ──────────────────────────────────────────────────────────────────
+   Analyst Persona Animations
+   ────────────────────────────────────────────────────────────────── */
+
+@keyframes persona-working {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
+}
+
+.animate-persona-working {
+  animation: persona-working 1.2s ease-in-out infinite;
+}
+
+@keyframes chart-draw {
+  0% { stroke-dashoffset: 100; opacity: 0.3; }
+  50% { stroke-dashoffset: 0; opacity: 1; }
+  100% { stroke-dashoffset: -100; opacity: 0.3; }
+}
+
+.animate-chart-draw {
+  stroke-dasharray: 100;
+  animation: chart-draw 2.5s ease-in-out infinite;
+}
+
+@keyframes pulse-wave {
+  0% { stroke-dashoffset: 80; }
+  100% { stroke-dashoffset: 0; }
+}
+
+.animate-pulse-wave {
+  stroke-dasharray: 80;
+  animation: pulse-wave 1.5s linear infinite;
+}
+
+@keyframes ticker-scroll {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(24px); }
+}
+
+.animate-ticker-scroll {
+  animation: ticker-scroll 1.5s linear infinite;
+}
+
+@keyframes gavel {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-12deg); }
+  50% { transform: rotate(8deg); }
+}
+
+.animate-gavel {
+  transform-origin: right center;
+  animation: gavel 0.8s ease-in-out infinite;
+}
+
+/* ──────────────────────────────────────────────────────────────────
    Table enhancements
    ────────────────────────────────────────────────────────────────── */
 

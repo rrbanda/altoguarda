@@ -44,6 +44,7 @@ import {
   useAnalysisRuns,
   type AnalysisRun,
 } from "@/lib/hooks/use-analysis";
+import { useAnalysisStream } from "@/lib/hooks/use-analysis-stream";
 
 /* ================================================================
    Types
@@ -341,14 +342,16 @@ function AnalysisCommandBar({
   const [showSuggestions, setShowSuggestions] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Recent analyses from localStorage
-  const [recentSymbols, setRecentSymbols] = useState<string[]>([]);
-  useEffect(() => {
+  // Recent analyses from localStorage — read once via lazy init
+  const [recentSymbols, setRecentSymbols] = useState<string[]>(() => {
+    if (typeof window === "undefined") return [];
     try {
       const stored = localStorage.getItem("analysis_recent");
-      if (stored) setRecentSymbols(JSON.parse(stored));
-    } catch { /* ignore */ }
-  }, []);
+      return stored ? JSON.parse(stored) : [];
+    } catch {
+      return [];
+    }
+  });
 
   // Build autocomplete suggestions from proposals data
   const suggestions = useMemo(() => {
@@ -1137,44 +1140,162 @@ function PhaseDetail({
  * The 6 pipeline phases shown during live analysis.
  * "Past Lessons" is NOT a live phase — lessons are fetched before
  * the analysis starts and injected into the prompt automatically.
- * So we show only the 6 real agent phases here.
  */
 const LIVE_PHASES = PHASES.filter((p) => p.key !== "lessons");
 
+/* ── Analyst Persona SVG Avatars ─────────────────────────── */
+
+function PersonaAvatar({
+  phaseKey,
+  status,
+  size = 40,
+}: {
+  phaseKey: string;
+  status: "pending" | "active" | "complete";
+  size?: number;
+}) {
+  const isActive = status === "active";
+  const isComplete = status === "complete";
+  const isPending = status === "pending";
+
+  const animClass = isActive ? "animate-persona-working" : "";
+  const opacity = isPending ? 0.25 : 1;
+
+  // Each persona has a unique SVG silhouette
+  switch (phaseKey) {
+    case "technical":
+      return (
+        <svg width={size} height={size} viewBox="0 0 40 40" className={animClass} style={{ opacity }}>
+          {/* Analyst with chart */}
+          <circle cx="20" cy="12" r="6" fill="currentColor" className="text-blue-500" />
+          <rect x="12" y="20" width="16" height="12" rx="3" fill="currentColor" className="text-blue-500" />
+          {/* Glasses */}
+          <circle cx="17" cy="11" r="2.5" fill="none" stroke="currentColor" strokeWidth="0.8" className="text-blue-300" />
+          <circle cx="23" cy="11" r="2.5" fill="none" stroke="currentColor" strokeWidth="0.8" className="text-blue-300" />
+          <line x1="19.5" y1="11" x2="20.5" y2="11" stroke="currentColor" strokeWidth="0.6" className="text-blue-300" />
+          {/* Mini chart */}
+          <polyline
+            points="3,36 8,30 13,33 18,28 23,32 28,26 33,29 38,24"
+            fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"
+            className={cn("text-blue-400", isActive && "animate-chart-draw")}
+          />
+          {isComplete && <circle cx="34" cy="6" r="4" fill="currentColor" className="text-emerald-500" />}
+          {isComplete && <polyline points="32,6 33.5,7.5 36,4.5" fill="none" stroke="white" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />}
+        </svg>
+      );
+
+    case "fundamental":
+      return (
+        <svg width={size} height={size} viewBox="0 0 40 40" className={animClass} style={{ opacity }}>
+          {/* Suited analyst */}
+          <circle cx="20" cy="11" r="6" fill="currentColor" className="text-emerald-500" />
+          <path d="M12 20 C12 20 14 18 20 18 C26 18 28 20 28 20 L28 32 L12 32 Z" fill="currentColor" className="text-emerald-500" />
+          {/* Tie */}
+          <polygon points="19,18 21,18 20.5,24 19.5,24" fill="currentColor" className="text-emerald-300" />
+          {/* Dollar sign */}
+          <text x="6" y="38" fontSize="10" fontWeight="bold" fill="currentColor" className={cn("text-emerald-400", isActive && "animate-pulse")}>$</text>
+          {/* Spreadsheet lines */}
+          <line x1="30" y1="24" x2="38" y2="24" stroke="currentColor" strokeWidth="1" className="text-emerald-300/60" />
+          <line x1="30" y1="28" x2="36" y2="28" stroke="currentColor" strokeWidth="1" className="text-emerald-300/60" />
+          <line x1="30" y1="32" x2="37" y2="32" stroke="currentColor" strokeWidth="1" className="text-emerald-300/60" />
+          {isComplete && <circle cx="34" cy="6" r="4" fill="currentColor" className="text-emerald-500" />}
+          {isComplete && <polyline points="32,6 33.5,7.5 36,4.5" fill="none" stroke="white" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />}
+        </svg>
+      );
+
+    case "sentiment":
+      return (
+        <svg width={size} height={size} viewBox="0 0 40 40" className={animClass} style={{ opacity }}>
+          {/* Analyst with pulse */}
+          <circle cx="20" cy="12" r="6" fill="currentColor" className="text-violet-500" />
+          <rect x="12" y="20" width="16" height="12" rx="3" fill="currentColor" className="text-violet-500" />
+          {/* Headphones */}
+          <path d="M12 12 C12 6 28 6 28 12" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-violet-300" />
+          <rect x="10" y="10" width="3" height="5" rx="1" fill="currentColor" className="text-violet-300" />
+          <rect x="27" y="10" width="3" height="5" rx="1" fill="currentColor" className="text-violet-300" />
+          {/* Pulse wave */}
+          <polyline
+            points="2,36 7,36 9,30 11,38 13,36 18,36 20,32 22,38 24,36 29,36 31,33 33,37 35,36 38,36"
+            fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round"
+            className={cn("text-violet-400", isActive && "animate-pulse-wave")}
+          />
+          {isComplete && <circle cx="34" cy="6" r="4" fill="currentColor" className="text-emerald-500" />}
+          {isComplete && <polyline points="32,6 33.5,7.5 36,4.5" fill="none" stroke="white" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />}
+        </svg>
+      );
+
+    case "news":
+      return (
+        <svg width={size} height={size} viewBox="0 0 40 40" className={animClass} style={{ opacity }}>
+          {/* Reporter with mic */}
+          <circle cx="20" cy="11" r="6" fill="currentColor" className="text-amber-500" />
+          <rect x="12" y="19" width="16" height="12" rx="3" fill="currentColor" className="text-amber-500" />
+          {/* Microphone */}
+          <rect x="28" y="16" width="3" height="8" rx="1.5" fill="currentColor" className="text-amber-300" />
+          <line x1="29.5" y1="24" x2="29.5" y2="28" stroke="currentColor" strokeWidth="1" className="text-amber-300" />
+          {/* Headline ticker */}
+          <rect x="2" y="34" width="36" height="4" rx="1" fill="currentColor" className="text-amber-500/20" />
+          <rect
+            x="4" y="35" width="12" height="2" rx="0.5"
+            fill="currentColor"
+            className={cn("text-amber-400", isActive && "animate-ticker-scroll")}
+          />
+          {isComplete && <circle cx="34" cy="6" r="4" fill="currentColor" className="text-emerald-500" />}
+          {isComplete && <polyline points="32,6 33.5,7.5 36,4.5" fill="none" stroke="white" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />}
+        </svg>
+      );
+
+    case "debate":
+      return (
+        <svg width={size} height={size} viewBox="0 0 40 40" className={animClass} style={{ opacity }}>
+          {/* Two figures debating */}
+          <circle cx="12" cy="10" r="5" fill="currentColor" className="text-emerald-500" />
+          <rect x="7" y="17" width="10" height="10" rx="2" fill="currentColor" className="text-emerald-500" />
+          <circle cx="28" cy="10" r="5" fill="currentColor" className="text-red-500" />
+          <rect x="23" y="17" width="10" height="10" rx="2" fill="currentColor" className="text-red-500" />
+          {/* Speech bubbles */}
+          <path d="M18 8 L22 6 L22 12 Z" fill="currentColor" className={cn("text-emerald-400", isActive && "animate-pulse")} />
+          <path d="M22 14 L18 12 L18 18 Z" fill="currentColor" className={cn("text-red-400", isActive && "animate-pulse")} />
+          {/* Scale */}
+          <line x1="15" y1="34" x2="25" y2="34" stroke="currentColor" strokeWidth="1.5" className="text-rose-400" />
+          <polygon points="20,30 17,34 23,34" fill="currentColor" className="text-rose-400" />
+          {isComplete && <circle cx="34" cy="6" r="4" fill="currentColor" className="text-emerald-500" />}
+          {isComplete && <polyline points="32,6 33.5,7.5 36,4.5" fill="none" stroke="white" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />}
+        </svg>
+      );
+
+    case "risk":
+      return (
+        <svg width={size} height={size} viewBox="0 0 40 40" className={animClass} style={{ opacity }}>
+          {/* Three judges */}
+          <circle cx="10" cy="10" r="4" fill="currentColor" className="text-orange-500" />
+          <rect x="6" y="16" width="8" height="8" rx="2" fill="currentColor" className="text-orange-500" />
+          <circle cx="20" cy="8" r="4.5" fill="currentColor" className="text-orange-500" />
+          <rect x="15" y="14" width="10" height="9" rx="2" fill="currentColor" className="text-orange-500" />
+          <circle cx="30" cy="10" r="4" fill="currentColor" className="text-orange-500" />
+          <rect x="26" y="16" width="8" height="8" rx="2" fill="currentColor" className="text-orange-500" />
+          {/* Bench */}
+          <rect x="4" y="26" width="32" height="3" rx="1" fill="currentColor" className="text-orange-400/40" />
+          {/* Gavel */}
+          <rect x="16" y="32" width="8" height="3" rx="1" fill="currentColor" className={cn("text-orange-400", isActive && "animate-gavel")} />
+          <rect x="19" y="35" width="2" height="4" fill="currentColor" className="text-orange-400" />
+          {isComplete && <circle cx="34" cy="4" r="4" fill="currentColor" className="text-emerald-500" />}
+          {isComplete && <polyline points="32,4 33.5,5.5 36,2.5" fill="none" stroke="white" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />}
+        </svg>
+      );
+
+    default:
+      return null;
+  }
+}
+
+/* ── Live Analysis Panel (Real Agent Events) ─────────────── */
+
 function LiveAnalysisPanel({ symbol }: { symbol: string }) {
-  const [simulatedPhase, setSimulatedPhase] = useState(0);
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
-
-  // Simulate phase progression while waiting for the agent
-  // 6 phases: ~15s each for the 4 analysts, ~20s for debate, ~20s for risk
-  useEffect(() => {
-    setSimulatedPhase(0);
-    setElapsedSeconds(0);
-
-    // Phase completion timings (cumulative ms)
-    const timings = [0, 12000, 24000, 36000, 48000, 70000, 95000];
-    const timers: NodeJS.Timeout[] = [];
-
-    timings.forEach((ms, i) => {
-      if (i > 0) {
-        timers.push(setTimeout(() => setSimulatedPhase(i), ms));
-      }
-    });
-
-    // Elapsed timer
-    const ticker = setInterval(() => {
-      setElapsedSeconds((s) => s + 1);
-    }, 1000);
-
-    return () => {
-      timers.forEach(clearTimeout);
-      clearInterval(ticker);
-    };
-  }, [symbol]);
+  const stream = useAnalysisStream(symbol);
 
   const totalPhases = LIVE_PHASES.length;
-  const completedCount = Math.min(simulatedPhase, totalPhases);
-  const allSimulatedDone = completedCount >= totalPhases;
+  const completedCount = stream.phases.filter((p) => p.status === "complete").length;
   const progressPct = (completedCount / totalPhases) * 100;
 
   const formatElapsed = (s: number) => {
@@ -1183,113 +1304,199 @@ function LiveAnalysisPanel({ symbol }: { symbol: string }) {
     return m > 0 ? `${m}m ${sec}s` : `${sec}s`;
   };
 
-  return (
-    <div className="space-y-6 animate-fade-up">
-      {/* Running hero */}
-      <div className="rounded-2xl border border-accent/20 bg-gradient-to-br from-accent/5 to-transparent p-6 text-center space-y-3">
-        <div className="inline-flex rounded-full bg-accent/10 p-4">
-          {allSimulatedDone ? (
-            <CheckCircle2 className="h-8 w-8 text-accent" />
-          ) : (
-            <Loader2 className="h-8 w-8 text-accent animate-spin" />
-          )}
-        </div>
-        <h2 className="text-xl font-bold text-foreground">
-          {allSimulatedDone ? `Finalizing ${symbol}` : `Analyzing ${symbol}`}
-        </h2>
-        <p className="text-sm text-muted-foreground max-w-md mx-auto">
-          {allSimulatedDone
-            ? "All phases complete. The agent is composing the final proposal with conviction rating..."
-            : "Your AI investment committee is running the full 6-phase analysis pipeline."}
-        </p>
+  // Find the active phase's config for the detail card
+  const activePhaseConfig = stream.currentPhase
+    ? LIVE_PHASES.find((p) => p.key === stream.currentPhase)
+    : null;
+  const activePhaseState = stream.currentPhase
+    ? stream.phases.find((p) => p.key === stream.currentPhase)
+    : null;
 
-        {/* Progress bar + elapsed */}
-        <div className="mx-auto max-w-xs space-y-1.5 pt-1">
-          <div className="flex h-1.5 overflow-hidden rounded-full bg-muted">
+  return (
+    <div className="space-y-5 animate-fade-up">
+      {/* Hero banner */}
+      <div className="rounded-2xl border border-accent/20 bg-gradient-to-br from-accent/5 to-transparent p-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            {stream.isComplete ? (
+              <div className="rounded-full bg-emerald-500/10 p-3">
+                <CheckCircle2 className="h-6 w-6 text-emerald-500" />
+              </div>
+            ) : (
+              <div className="rounded-full bg-accent/10 p-3">
+                <Loader2 className="h-6 w-6 text-accent animate-spin" />
+              </div>
+            )}
+            <div>
+              <h2 className="text-xl font-bold text-foreground">
+                {stream.isComplete ? `${symbol} Complete` : `Analyzing ${symbol}`}
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                {stream.isComplete
+                  ? "Writing final proposal..."
+                  : stream.isConnected
+                    ? "Streaming live from your AI investment committee"
+                    : "Connecting to agent..."}
+              </p>
+            </div>
+          </div>
+          <div className="text-right">
+            <span className="text-lg font-bold tabular-nums text-muted-foreground">
+              {formatElapsed(stream.elapsedSeconds)}
+            </span>
+            {stream.isConnected && (
+              <div className="flex items-center justify-end gap-1 mt-0.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                <span className="text-[10px] text-emerald-500 font-medium">LIVE</span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Progress bar */}
+        <div className="space-y-1.5">
+          <div className="flex h-2 overflow-hidden rounded-full bg-muted">
             <div
-              className="h-full rounded-full bg-accent transition-all duration-700 ease-out"
-              style={{ width: `${progressPct}%` }}
+              className="h-full rounded-full bg-accent transition-all duration-500 ease-out"
+              style={{ width: `${stream.isComplete ? 100 : progressPct}%` }}
             />
           </div>
           <div className="flex justify-between text-[10px] text-muted-foreground tabular-nums">
             <span>{completedCount}/{totalPhases} phases</span>
-            <span>{formatElapsed(elapsedSeconds)}</span>
+            <span>{stream.lastToolPreview ?? "Starting..."}</span>
           </div>
         </div>
       </div>
 
-      {/* Pipeline steps */}
-      <div className="space-y-2">
-        {LIVE_PHASES.map((phase, i) => {
-          const Icon = phase.icon;
-          const isComplete = i < simulatedPhase;
-          const isCurrent = i === simulatedPhase && !allSimulatedDone;
+      {/* Persona Pipeline */}
+      <div className="grid grid-cols-3 gap-3 sm:grid-cols-6">
+        {LIVE_PHASES.map((phase) => {
+          const phaseState = stream.phases.find((p) => p.key === phase.key);
+          const status = phaseState?.status ?? "pending";
+          const isCurrent = stream.currentPhase === phase.key;
 
           return (
             <div
               key={phase.key}
               className={cn(
-                "flex items-center gap-3 rounded-xl border px-4 py-3 transition-all duration-500",
-                isComplete
+                "flex flex-col items-center gap-1.5 rounded-xl border p-2.5 transition-all duration-500",
+                status === "complete"
                   ? cn("border-transparent", phase.bgColor + "/5")
                   : isCurrent
-                    ? "border-accent/30 bg-accent/5"
-                    : "border-transparent opacity-30"
+                    ? "border-accent/30 bg-accent/5 shadow-sm"
+                    : "border-border/20 opacity-40"
               )}
             >
-              <div
+              <PersonaAvatar phaseKey={phase.key} status={status} size={36} />
+              <span
                 className={cn(
-                  "flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-all",
-                  isComplete
-                    ? cn(phase.bgColor + "/15")
-                    : isCurrent
-                      ? "bg-accent/10"
-                      : "bg-muted/30"
+                  "text-[10px] font-semibold text-center leading-tight",
+                  status === "complete" ? phase.color : isCurrent ? "text-foreground" : "text-muted-foreground/40"
                 )}
               >
-                {isComplete ? (
-                  <CheckCircle2 className={cn("h-4 w-4", phase.color)} />
-                ) : isCurrent ? (
-                  <Loader2 className="h-4 w-4 text-accent animate-spin" />
-                ) : (
-                  <Icon className="h-4 w-4 text-muted-foreground/30" />
-                )}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div
-                  className={cn(
-                    "text-sm font-medium transition-colors",
-                    isComplete
-                      ? phase.color
-                      : isCurrent
-                        ? "text-foreground"
-                        : "text-muted-foreground/40"
-                  )}
-                >
-                  {phase.label}
-                </div>
-                <div className="text-[11px] text-muted-foreground">
-                  {isComplete ? (
-                    <span className="flex items-center gap-1">
-                      <CheckCircle2 className="h-3 w-3 text-emerald-500" />
-                      Complete
-                    </span>
-                  ) : isCurrent ? (
-                    <span className="text-accent">Analyzing...</span>
-                  ) : (
-                    phase.description
-                  )}
-                </div>
-              </div>
+                {phase.shortLabel}
+              </span>
+              {status === "complete" && phaseState?.completedAt && phaseState.startedAt && (
+                <span className="text-[9px] text-muted-foreground tabular-nums">
+                  {((phaseState.completedAt - phaseState.startedAt) / 1000).toFixed(0)}s
+                </span>
+              )}
+              {isCurrent && (
+                <span className="h-1 w-1 rounded-full bg-accent animate-pulse" />
+              )}
             </div>
           );
         })}
       </div>
 
-      {/* All done, waiting for proposal creation */}
-      {allSimulatedDone && (
-        <div className="flex items-center justify-center gap-3 rounded-xl border border-accent/20 bg-accent/5 px-4 py-3 text-sm">
-          <Loader2 className="h-4 w-4 text-accent animate-spin" />
+      {/* Active Phase Detail Card */}
+      {activePhaseConfig && activePhaseState && activePhaseState.status === "active" && (
+        <Card className="overflow-hidden p-0 animate-fade-up">
+          <div className={cn("h-1", activePhaseConfig.bgColor)} />
+          <div className="p-4 space-y-3">
+            {/* Phase header */}
+            <div className="flex items-center gap-3">
+              <PersonaAvatar phaseKey={activePhaseConfig.key} status="active" size={48} />
+              <div className="flex-1 min-w-0">
+                <h3 className={cn("text-sm font-bold", activePhaseConfig.color)}>
+                  {activePhaseConfig.label}
+                </h3>
+                <p className="text-[11px] text-muted-foreground">
+                  {activePhaseState.currentActivity ?? activePhaseConfig.description}
+                </p>
+              </div>
+              <Loader2 className={cn("h-4 w-4 animate-spin", activePhaseConfig.color)} />
+            </div>
+
+            {/* Tool calls list */}
+            {activePhaseState.tools.length > 0 && (
+              <div className="space-y-1">
+                {activePhaseState.tools.slice(-5).map((tool, i) => (
+                  <div key={i} className="flex items-center gap-2 text-xs">
+                    {tool.status === "complete" ? (
+                      <CheckCircle2 className="h-3 w-3 text-emerald-500 shrink-0" />
+                    ) : (
+                      <Loader2 className="h-3 w-3 text-accent animate-spin shrink-0" />
+                    )}
+                    <span className="font-mono text-[10px] text-muted-foreground truncate">
+                      {tool.name}
+                    </span>
+                    {tool.preview && tool.preview !== tool.name && (
+                      <span className="text-[10px] text-foreground/60 truncate flex-1">
+                        — {tool.preview}
+                      </span>
+                    )}
+                    {tool.duration != null && (
+                      <span className="text-[10px] text-muted-foreground tabular-nums shrink-0">
+                        {tool.duration.toFixed(1)}s
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </Card>
+      )}
+
+      {/* Agent thinking bubble */}
+      {stream.agentThinking && (
+        <div className="rounded-xl border border-violet-500/20 bg-violet-500/5 px-4 py-3 animate-fade-up">
+          <div className="flex items-start gap-2">
+            <Brain className="h-3.5 w-3.5 text-violet-500 shrink-0 mt-0.5" />
+            <p className="text-xs italic text-foreground/60 leading-relaxed">
+              {stream.agentThinking}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Agent writing bubble */}
+      {stream.agentWriting && !stream.agentThinking && (
+        <div className="rounded-xl border border-border/50 bg-muted/20 px-4 py-3">
+          <div className="flex items-start gap-2">
+            <Sparkles className="h-3.5 w-3.5 text-accent shrink-0 mt-0.5" />
+            <p className="text-xs text-foreground/60 leading-relaxed truncate">
+              {stream.agentWriting}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Error state */}
+      {stream.error && (
+        <div className="rounded-xl border border-red-500/20 bg-red-500/5 px-4 py-3">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 text-red-500 shrink-0" />
+            <p className="text-xs text-red-500">{stream.error}</p>
+          </div>
+        </div>
+      )}
+
+      {/* All done — waiting for proposal */}
+      {stream.isComplete && (
+        <div className="flex items-center justify-center gap-3 rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-4 py-3 text-sm">
+          <Loader2 className="h-4 w-4 text-emerald-500 animate-spin" />
           <span className="text-muted-foreground">
             Writing proposal with conviction rating and trade parameters...
           </span>
@@ -1411,6 +1618,7 @@ function AnalysisPageInner() {
     const urlSymbol = searchParams.get("symbol");
     if (urlSymbol && analyses.length > 0) {
       const match = analyses.find((a) => a.symbol === urlSymbol.toUpperCase());
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing from URL
       if (match) setSelectedId(match.proposalId);
     } else if (!selectedId && analyses.length > 0) {
       const firstWithAnalysis = analyses.find(hasAnyAnalysis);
@@ -1422,9 +1630,9 @@ function AnalysisPageInner() {
   useEffect(() => {
     const activeRun = runsData?.runs?.find((r: AnalysisRun) => r.status === "RUNNING");
     if (activeRun) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing from poll
       setRunningSymbol(activeRun.symbol);
     } else if (runningSymbol && !isTriggering) {
-      // Analysis just completed — refresh proposals
       setRunningSymbol(null);
       mutate();
     }
@@ -1432,16 +1640,33 @@ function AnalysisPageInner() {
 
   const selected = analyses.find((a) => a.proposalId === selectedId) ?? null;
 
-  // Trigger handler
+  // Trigger handler — validates ticker and shows proper error messages
   const handleTriggerAnalysis = useCallback(
     async (symbol: string) => {
       try {
         setRunningSymbol(symbol);
         await triggerAnalysis({ symbol });
-        // Start polling for completion — the SWR hook handles this
-      } catch (err) {
-        console.error("Analysis trigger failed:", err);
+      } catch (err: unknown) {
         setRunningSymbol(null);
+        const message = err instanceof Error ? err.message : "Analysis trigger failed";
+
+        if (message.includes("not found")) {
+          toast.error("Invalid ticker", {
+            description: message,
+            duration: 5000,
+          });
+        } else if (message.includes("halted")) {
+          toast.warning("Stock halted", {
+            description: message,
+            duration: 5000,
+          });
+        } else if (message.includes("already in progress")) {
+          toast.info("Analysis running", {
+            description: `Analysis for ${symbol} is already in progress.`,
+          });
+        } else {
+          toast.error("Analysis failed", { description: message });
+        }
       }
     },
     [triggerAnalysis]

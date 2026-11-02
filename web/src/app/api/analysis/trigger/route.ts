@@ -11,6 +11,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/api/auth-guard";
+import { getBroker } from "@/lib/broker";
 import {
   getPastContext,
   formatPastContextForPrompt,
@@ -125,11 +126,33 @@ export async function POST(req: NextRequest) {
   }
 
   const symbol = body.symbol?.trim().toUpperCase();
-  if (!symbol || symbol.length > 10) {
+  if (!symbol || symbol.length > 10 || !/^[A-Z.]{1,10}$/.test(symbol)) {
     return NextResponse.json(
-      { error: "Valid symbol is required" },
+      { error: "Valid ticker symbol is required (1-10 letters, e.g. AAPL, MSFT)" },
       { status: 400 }
     );
+  }
+
+  // Validate ticker against broker — reject invalid symbols before expensive analysis
+  try {
+    const broker = getBroker();
+    const instrument = await broker.getInstrument(symbol);
+    if (instrument.isHalted) {
+      return NextResponse.json(
+        { error: `${symbol} is currently halted. Analysis may be unreliable.`, halted: true },
+        { status: 422 }
+      );
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "";
+    if (message.includes("404") || message.includes("not found") || message.includes("Not Found")) {
+      return NextResponse.json(
+        { error: `Ticker "${symbol}" not found. Check the symbol and try again.` },
+        { status: 404 }
+      );
+    }
+    // Broker unreachable — log warning but don't block analysis
+    console.warn(`[analysis/trigger] Ticker validation skipped for ${symbol}: ${message}`);
   }
 
   // Cooldown check — prevent spamming the same symbol
