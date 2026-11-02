@@ -8,6 +8,13 @@
       "when": 1793518090266,
       "tag": "0000_brown_silvermane",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1793578677366,
+      "tag": "0001_chilly_onslaught",
+      "breakpoints": true
     }
   ]
 }
