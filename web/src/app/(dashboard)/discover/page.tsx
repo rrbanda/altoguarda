@@ -454,8 +454,10 @@ function CandidateDetailPanel({ candidate: c, onClose, onAnalyze, isAnalyzing }:
 
   return (
     <>
-      <div className="fixed inset-0 z-40 bg-background/60 backdrop-blur-sm" onClick={onClose} />
-      <div className="fixed inset-y-0 right-0 z-50 w-full max-w-lg overflow-y-auto border-l border-border bg-card shadow-lg animate-fade-up" style={{ animationDuration: "200ms" }}>
+      {/* Light backdrop — doesn't blank the content, just dims slightly */}
+      <div className="fixed inset-0 z-40 bg-background/30" onClick={onClose} />
+      {/* Wide panel with glass effect */}
+      <div className="fixed inset-y-0 right-0 z-50 w-full max-w-2xl overflow-y-auto border-l border-border bg-card/98 shadow-[-8px_0_30px_rgba(0,0,0,0.15)] backdrop-blur-md animate-fade-up" style={{ animationDuration: "200ms" }}>
 
         {/* ── Header: Symbol + Score side by side ────── */}
         <div className="sticky top-0 z-10 bg-card/95 backdrop-blur-sm">
