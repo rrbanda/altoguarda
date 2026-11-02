@@ -3,7 +3,7 @@
 import { Card, CardTitle } from "@/components/ui/Card";
 import { useTradeUpdates } from "@/lib/hooks/use-trade-updates";
 import { cn } from "@/lib/utils";
-import { Radio, CheckCircle, XCircle, Clock, AlertTriangle } from "lucide-react";
+import { Radio, CheckCircle, XCircle, Clock, AlertTriangle, WifiOff } from "lucide-react";
 
 const EVENT_CONFIG: Record<string, { icon: typeof CheckCircle; color: string; label: string }> = {
   fill: { icon: CheckCircle, color: "text-gain", label: "Filled" },
@@ -16,34 +16,51 @@ const EVENT_CONFIG: Record<string, { icon: typeof CheckCircle; color: string; la
   done_for_day: { icon: Clock, color: "text-muted-foreground", label: "Done for Day" },
 };
 
+const STATUS_DISPLAY: Record<string, { color: string; dotColor: string; label: string }> = {
+  connected: { color: "text-gain", dotColor: "bg-gain animate-pulse", label: "Connected" },
+  connecting: { color: "text-amber-500", dotColor: "bg-amber-500 animate-pulse", label: "Connecting..." },
+  disconnected: { color: "text-muted-foreground", dotColor: "bg-muted-foreground", label: "Disconnected" },
+  unavailable: { color: "text-muted-foreground", dotColor: "bg-amber-500/60", label: "Market Closed" },
+};
+
 export function TradeUpdatesPanel() {
-  const { updates, isConnected } = useTradeUpdates(30);
+  const { updates, status } = useTradeUpdates(30);
+  const display = STATUS_DISPLAY[status] ?? STATUS_DISPLAY.disconnected;
 
   return (
     <Card variant="glass" className="p-6 h-full flex flex-col">
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
-          <Radio className={cn("h-4 w-4", isConnected ? "text-gain" : "text-muted-foreground")} />
+          <Radio className={cn("h-4 w-4", display.color)} />
           <CardTitle className="text-xs">Live Trade Updates</CardTitle>
         </div>
         <div className="flex items-center gap-1.5">
-          <span
-            className={cn(
-              "h-1.5 w-1.5 rounded-full",
-              isConnected ? "bg-gain animate-pulse" : "bg-muted-foreground"
-            )}
-          />
-          <span className="text-[10px] text-muted-foreground">
-            {isConnected ? "Connected" : "Disconnected"}
-          </span>
+          <span className={cn("h-1.5 w-1.5 rounded-full", display.dotColor)} />
+          <span className="text-[10px] text-muted-foreground">{display.label}</span>
         </div>
       </div>
 
       {updates.length === 0 ? (
-        <div className="text-sm text-muted-foreground py-4 text-center">
-          {isConnected
-            ? "Waiting for trade events..."
-            : "Connecting to trade stream..."}
+        <div className="flex flex-col items-center justify-center py-6 gap-2">
+          {status === "unavailable" ? (
+            <>
+              <WifiOff className="h-8 w-8 text-muted-foreground/40" />
+              <p className="text-sm text-muted-foreground text-center">
+                Trade stream activates during market hours
+              </p>
+              <p className="text-[10px] text-muted-foreground/60 text-center">
+                Orders, fills, and cancellations will appear here in real time
+              </p>
+            </>
+          ) : status === "connected" ? (
+            <p className="text-sm text-muted-foreground">
+              Waiting for trade events...
+            </p>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              Connecting to trade stream...
+            </p>
+          )}
         </div>
       ) : (
         <div className="space-y-1 flex-1 overflow-y-auto">
