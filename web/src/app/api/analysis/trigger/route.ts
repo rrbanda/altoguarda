@@ -11,6 +11,10 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/api/auth-guard";
+import {
+  getPastContext,
+  formatPastContextForPrompt,
+} from "@/lib/services/settlement-service";
 
 /* Read at request time — not module scope — so runtime env is used */
 function hermesApiUrl() {
@@ -46,7 +50,8 @@ function buildAnalysisPrompt(
   setupType?: string,
   entryPrice?: number,
   stopPrice?: number,
-  targetPrice?: number
+  targetPrice?: number,
+  pastLessons?: string
 ): string {
   const context = [
     `Run multi-perspective analysis on ${symbol}.`,
@@ -66,13 +71,21 @@ function buildAnalysisPrompt(
     "- riskAssessment (aggressive, conservative, neutral perspectives + consensus)",
     "- convictionRating, confidence, timeHorizon",
     "- instrumentIdentity (companyName, sector, industry, exchange)",
-    "- pastLessonsUsed (if any recalled)",
+    "- pastLessonsUsed (if any recalled from below)",
   ];
 
   if (setupType) context.push(`\nSetup type context: ${setupType}`);
   if (entryPrice) context.push(`Suggested entry: $${entryPrice}`);
   if (stopPrice) context.push(`Suggested stop: $${stopPrice}`);
   if (targetPrice) context.push(`Suggested target: $${targetPrice}`);
+
+  // Inject past lessons from the learning loop
+  if (pastLessons && pastLessons !== "No past reflections available yet.") {
+    context.push("");
+    context.push("# PAST TRADE LESSONS (from the learning loop)");
+    context.push("Incorporate these lessons into your analysis. Reference them in pastLessonsUsed.");
+    context.push(pastLessons);
+  }
 
   return context.join("\n");
 }
@@ -204,12 +217,22 @@ async function triggerAgentAnalysis(
   stopPrice?: number,
   targetPrice?: number
 ) {
+  // Fetch past lessons from the learning loop
+  let pastLessons: string | undefined;
+  try {
+    const context = await getPastContext(symbol);
+    pastLessons = formatPastContextForPrompt(context);
+  } catch (err) {
+    console.warn(`[analysis/trigger] Failed to fetch past context for ${symbol}:`, err);
+  }
+
   const prompt = buildAnalysisPrompt(
     symbol,
     setupType,
     entryPrice,
     stopPrice,
-    targetPrice
+    targetPrice,
+    pastLessons
   );
 
   const resp = await fetch(`${hermesApiUrl()}/chat/completions`, {

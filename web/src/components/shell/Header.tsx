@@ -3,7 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { Bell, User, Moon, Sun, Search, LogOut, Settings, BookOpen } from "lucide-react";
+import { Bell, User, Moon, Sun, Search, LogOut, Settings, Brain } from "lucide-react";
 import type { ServiceHealth } from "@/types/trading";
 import { ModeBadge } from "./ModeBadge";
 import { HealthDot } from "./HealthDot";
@@ -135,9 +135,9 @@ export function Header({ systemHealth, unreadAlerts }: HeaderProps) {
               <Settings className="h-4 w-4 text-muted-foreground" />
               Settings
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => router.push("/journal")}>
-              <BookOpen className="h-4 w-4 text-muted-foreground" />
-              Journal
+            <DropdownMenuItem onSelect={() => router.push("/reflections")}>
+              <Brain className="h-4 w-4 text-muted-foreground" />
+              Reflections
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => logout()}>

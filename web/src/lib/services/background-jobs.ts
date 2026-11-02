@@ -12,6 +12,7 @@ import { runPeriodicReconciliation } from "./reconciliation";
 import { evaluateWatchlistAlerts } from "./watchlist-service";
 import { expireStaleProposals } from "./proposal-service";
 import { recordCronRun, recordFreshness } from "./health-service";
+import { runSettlementScan } from "./settlement-service";
 
 let initialized = false;
 const intervals: NodeJS.Timeout[] = [];
@@ -31,9 +32,10 @@ export function initBackgroundJobs(): void {
   const reconIntervalMs = envMs("BG_RECONCILIATION_INTERVAL_S", 60);
   const watchlistIntervalMs = envMs("BG_WATCHLIST_INTERVAL_S", 30);
   const expiryIntervalMs = envMs("BG_PROPOSAL_EXPIRY_INTERVAL_S", 60);
+  const settlementIntervalMs = envMs("BG_SETTLEMENT_INTERVAL_S", 120);
 
   console.log(
-    `[background] Starting jobs (recon=${reconIntervalMs / 1000}s, watchlist=${watchlistIntervalMs / 1000}s, expiry=${expiryIntervalMs / 1000}s)`
+    `[background] Starting jobs (recon=${reconIntervalMs / 1000}s, watchlist=${watchlistIntervalMs / 1000}s, expiry=${expiryIntervalMs / 1000}s, settlement=${settlementIntervalMs / 1000}s)`
   );
 
   // Reconciliation
@@ -86,6 +88,24 @@ export function initBackgroundJobs(): void {
         );
       }
     }, expiryIntervalMs)
+  );
+
+  // Settlement scan — find closed positions, create PENDING reflections, trigger agent
+  intervals.push(
+    setInterval(async () => {
+      try {
+        const result = await runSettlementScan();
+        if (result.reflectionsCreated > 0) {
+          console.log(
+            `[background] Settlement: created ${result.reflectionsCreated} reflections, triggered ${result.agentTriggered} agent calls`
+          );
+        }
+        await recordCronRun("settlement", "OK", settlementIntervalMs / 1000);
+      } catch (err) {
+        console.error("[background] Settlement scan error:", err);
+        await recordCronRun("settlement", "ERROR", settlementIntervalMs / 1000);
+      }
+    }, settlementIntervalMs)
   );
 
   console.log("[background] Background jobs started");
