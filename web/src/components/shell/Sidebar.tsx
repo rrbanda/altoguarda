@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   LayoutDashboard,
   Search,
+  Microscope,
   Eye,
   FileText,
   ShieldCheck,
@@ -37,6 +38,7 @@ interface NavItem {
 const navItems: NavItem[] = [
   { label: "Overview", href: "/", icon: LayoutDashboard },
   { label: "Discover", href: "/discover", icon: Search },
+  { label: "Analysis", href: "/analysis", icon: Microscope },
   { label: "Watchlist", href: "/watchlist", icon: Eye },
   { label: "Proposals", href: "/proposals", icon: FileText },
   { label: "Approvals", href: "/approvals", icon: ShieldCheck },
