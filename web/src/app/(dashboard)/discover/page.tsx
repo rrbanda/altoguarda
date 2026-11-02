@@ -817,32 +817,39 @@ export default function DiscoverPage() {
 
   const [analyzingSymbol, setAnalyzingSymbol] = useState<string | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
-  const [activeScanId, setActiveScanId] = useState<string | null>(null);
-  const [scanDismissed, setScanDismissed] = useState(false);
-  const [lastScanCollapsed, setLastScanCollapsed] = useState(false);
-  const [isCancelling, setIsCancelling] = useState(false);
   const [selectedCandidate, setSelectedCandidate] = useState<ScanCandidateRow | null>(null);
   const [queueFilter, setQueueFilter] = useState<QueueFilter>("ALL");
   const [viewMode, setViewMode] = useState<"table" | "grid">("table");
+  const [isCancelling, setIsCancelling] = useState(false);
+
+  // ── Scan lifecycle: triggering → streaming → complete → dismissed ──
+  // "triggering" = button clicked, waiting for POST response (show immediate feedback)
+  // "streaming"  = POST returned scanId, SSE connected (show live progress)
+  // "complete"   = scan finished (show results persistently)
+  // "dismissed"  = user clicked Dismiss (hide panel, show DB banner)
+  type ScanPhase = "idle" | "triggering" | "streaming" | "complete" | "dismissed";
+  const [scanPhase, setScanPhase] = useState<ScanPhase>("idle");
+  const [activeScanId, setActiveScanId] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState(false);
 
   const scanStream = useScanStream(activeScanId);
-  const isTriggering = isTriggeringRaw || isScanning;
-  const showScanPanel = activeScanId !== null;
+  const showScanPanel = scanPhase === "triggering" || scanPhase === "streaming" || scanPhase === "complete";
 
-  // Reconnect to stream ONLY on fresh page load (not after we just dismissed one)
+  // Reconnect on page refresh if DB shows RUNNING
   useEffect(() => {
-    if (isScanning && !activeScanId && !scanDismissed && scan?.status === "RUNNING" && scan.scanId) {
+    if (scanPhase === "idle" && scan?.status === "RUNNING" && scan.scanId) {
       setActiveScanId(scan.scanId);
+      setScanPhase("streaming");
     }
-  }, [isScanning, activeScanId, scanDismissed, scan?.status, scan?.scanId]);
+  }, [scanPhase, scan?.status, scan?.scanId]);
 
-  // When scan completes, refresh data but KEEP the scan panel visible
+  // Transition: streaming → complete when SSE finishes
   useEffect(() => {
-    if (!activeScanId) return;
+    if (scanPhase !== "streaming") return;
     if (!scanStream.isComplete && !scanStream.error) return;
-    setScanDismissed(true); // block reconnect from re-triggering
-    mutate(); // refresh to get the persisted results
-  }, [activeScanId, scanStream.isComplete, scanStream.error, mutate]);
+    setScanPhase("complete");
+    mutate();
+  }, [scanPhase, scanStream.isComplete, scanStream.error, mutate]);
 
   // Filter candidates by action queue
   const filteredCandidates = useMemo(() => {
@@ -870,27 +877,28 @@ export default function DiscoverPage() {
 
   async function handleRunScan() {
     setScanError(null);
+    setScanPhase("triggering"); // Immediately show feedback
     setActiveScanId(null);
-    setScanDismissed(false);
-    setLastScanCollapsed(false);
+    setCollapsed(false);
     try {
       const result = await triggerScan();
       if (result?.scanId) {
         setActiveScanId(result.scanId);
+        setScanPhase("streaming"); // Upgrade to live progress
+      } else {
+        setScanPhase("idle");
       }
     } catch (err) {
       setScanError(err instanceof Error ? err.message : "Scan trigger failed");
+      setScanPhase("idle");
     }
   }
 
-  async function handleDeleteScan() {
-    try {
-      setActiveScanId(null);
-      setScanDismissed(true);
-      setLastScanCollapsed(false);
-      // The scan is already in DB — just refresh to show previous/empty state
-      mutate();
-    } catch {}
+  function handleDismissScan() {
+    setActiveScanId(null);
+    setScanPhase("dismissed");
+    setCollapsed(false);
+    mutate();
   }
 
   async function handleStopScan() {
@@ -965,55 +973,112 @@ export default function DiscoverPage() {
                 {formatRelativeTime(scan.completedAt ?? scan.startedAt)}
               </span>
             )}
-            <button onClick={handleRunScan} disabled={isTriggering} className={cn(
-              "inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition-all shadow-[var(--shadow-sm)]",
-              isTriggering ? "bg-muted text-muted-foreground cursor-not-allowed" : "bg-accent text-accent-foreground hover:shadow-[var(--shadow-md)] hover:brightness-110 active:scale-[0.98]"
-            )}>
-              {isTriggering ? <><Loader2 className="h-4 w-4 animate-spin" /> Scanning…</> : <><Play className="h-4 w-4" /> Run Scan</>}
+            <button
+              onClick={handleRunScan}
+              disabled={scanPhase === "triggering" || scanPhase === "streaming"}
+              className={cn(
+                "inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition-all shadow-[var(--shadow-sm)]",
+                (scanPhase === "triggering" || scanPhase === "streaming")
+                  ? "bg-muted text-muted-foreground cursor-not-allowed"
+                  : "bg-accent text-accent-foreground hover:shadow-[var(--shadow-md)] hover:brightness-110 active:scale-[0.98]"
+              )}
+            >
+              {scanPhase === "triggering" || scanPhase === "streaming"
+                ? <><Loader2 className="h-4 w-4 animate-spin" /> Scanning…</>
+                : <><Play className="h-4 w-4" /> Run Scan</>
+              }
             </button>
           </div>
         </div>
 
-        {/* Live scan progress — persists as the result card */}
-        {showScanPanel && (
+        {/* ── SCAN STATE: Triggering (immediate feedback) ──── */}
+        {scanPhase === "triggering" && (
+          <div className="animate-fade-up">
+            <div className="relative overflow-hidden rounded-2xl border border-accent/20 bg-gradient-to-br from-accent/[0.06] via-transparent to-profit/[0.03]">
+              <div className="absolute inset-0 opacity-[0.03]">
+                <div className="absolute top-0 left-0 h-32 w-32 rounded-full bg-accent blur-3xl animate-float-1" />
+                <div className="absolute bottom-0 right-0 h-24 w-24 rounded-full bg-profit blur-3xl animate-float-2" />
+              </div>
+              <div className="relative p-6 space-y-4">
+                <div className="flex items-center gap-4">
+                  <div className="relative rounded-xl bg-accent/10 p-3">
+                    <Radar className="h-7 w-7 text-accent animate-spin" style={{ animationDuration: "2s" }} />
+                    <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-profit ring-2 ring-card animate-pulse" />
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-bold">Starting Scan…</h2>
+                    <p className="text-xs text-muted-foreground mt-1">Checking market regime and building candidate universe</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  {["Regime Check", "Build Universe", "Pre-filter", "AI Analysis"].map((step, i) => (
+                    <div key={step} className="flex items-center gap-1">
+                      {i > 0 && <div className="h-px w-3 bg-border" />}
+                      <div className={cn(
+                        "rounded-full px-2.5 py-1 text-[10px] font-medium",
+                        i === 0 ? "bg-accent/15 text-accent ring-1 ring-accent/30" : "bg-muted/30 text-muted-foreground"
+                      )}>
+                        {i === 0 && <Loader2 className="h-2.5 w-2.5 animate-spin inline mr-1" />}
+                        {step}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <Progress value={5} className="h-1.5" />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── SCAN STATE: Streaming / Complete (persistent card) ── */}
+        {(scanPhase === "streaming" || scanPhase === "complete") && (
           <div className="space-y-2">
-            {/* Collapse / Delete controls (only after completion) */}
-            {(scanStream.isComplete || scanStream.error) && (
+            {/* Controls bar */}
+            {scanPhase === "complete" && (
               <div className="flex items-center justify-end gap-2">
                 <button
-                  onClick={() => setLastScanCollapsed(!lastScanCollapsed)}
+                  onClick={() => setCollapsed(!collapsed)}
                   className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[10px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-all"
                 >
-                  <ChevronRight className={cn("h-3 w-3 transition-transform", !lastScanCollapsed && "rotate-90")} />
-                  {lastScanCollapsed ? "Expand" : "Collapse"}
+                  <ChevronRight className={cn("h-3 w-3 transition-transform duration-200", !collapsed && "rotate-90")} />
+                  {collapsed ? "Expand" : "Collapse"}
                 </button>
                 <button
-                  onClick={handleDeleteScan}
+                  onClick={handleDismissScan}
                   className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[10px] font-medium text-muted-foreground hover:text-loss hover:bg-loss/10 transition-all"
                 >
-                  <X className="h-3 w-3" />
-                  Dismiss
+                  <X className="h-3 w-3" /> Dismiss
                 </button>
               </div>
             )}
-            {!lastScanCollapsed && (
-              <LiveScanProgress stream={scanStream} isConnected={!scanStream.isComplete && !scanStream.error} onStop={handleStopScan} isCancelling={isCancelling} scanResult={scan} />
-            )}
-            {lastScanCollapsed && (
-              <Card className="flex items-center justify-between px-4 py-3 cursor-pointer hover:bg-muted/30 transition-all" noHover onClick={() => setLastScanCollapsed(false)}>
+
+            {/* Collapsed summary */}
+            {collapsed ? (
+              <Card className="flex items-center justify-between px-4 py-3 cursor-pointer hover:bg-muted/30 transition-all" noHover onClick={() => setCollapsed(false)}>
                 <div className="flex items-center gap-3">
-                  <Radar className="h-4 w-4 text-accent" />
+                  <Radar className="h-4 w-4 text-profit" />
                   <span className="text-sm font-medium">
-                    Last Scan — {scanStream.total} stocks · {scanStream.candidates.filter(c => c.result && c.result.score >= 50).length} qualified
+                    Scan Result — {scanStream.total} stocks
+                    {scanStream.candidates.filter(c => c.result && c.result.score >= 50).length > 0
+                      ? ` · ${scanStream.candidates.filter(c => c.result && c.result.score >= 50).length} qualified`
+                      : " · No candidates qualified"}
                   </span>
                 </div>
                 <ChevronRight className="h-4 w-4 text-muted-foreground" />
               </Card>
+            ) : (
+              <LiveScanProgress
+                stream={scanStream}
+                isConnected={scanPhase === "streaming"}
+                onStop={handleStopScan}
+                isCancelling={isCancelling}
+                scanResult={scan}
+              />
             )}
           </div>
         )}
 
-        {/* Scan trigger error */}
+        {/* ── SCAN ERROR ─────────────────────────────────── */}
         {scanError && (
           <Card className="flex items-center gap-3 border-regime-cautious/30 bg-regime-cautious/[0.06] px-4 py-3" noHover>
             <AlertTriangle className="h-5 w-5 text-regime-cautious shrink-0" />
@@ -1025,11 +1090,11 @@ export default function DiscoverPage() {
           </Card>
         )}
 
-        {/* Status banner — only show when there's NO active scan panel (previous scan from DB) */}
-        {scan && !showScanPanel && !isScanning && <ScanStatusBanner scan={scan} />}
+        {/* ── PREVIOUS SCAN BANNER (only when no active scan panel) ── */}
+        {scan && !showScanPanel && <ScanStatusBanner scan={scan} />}
 
-        {/* Empty state */}
-        {!scan && !showScanPanel && !isScanning && (
+        {/* ── EMPTY STATE ────────────────────────────────── */}
+        {!scan && !showScanPanel && (
           <Card variant="glass">
             <EmptyState
               icon={Radar}
