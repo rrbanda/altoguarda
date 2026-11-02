@@ -427,14 +427,16 @@ function CandidateDetailPanel({ candidate: c, onClose, onAnalyze, isAnalyzing }:
   const riskPct = price && stop ? (((price - stop) / price) * 100).toFixed(1) : null;
   const gainPct = price && target ? (((target - price) / price) * 100).toFixed(1) : null;
 
-  // Build chart price lines
   const chartLines: PriceLine[] = [];
   if (stop) chartLines.push({ price: stop, color: "var(--color-loss)", label: "Stop", style: "dashed" });
   if (target) chartLines.push({ price: target, color: "var(--color-profit)", label: "Target", style: "dashed" });
   const pivotPrice = c.pivotPrice ? parseFloat(c.pivotPrice) : null;
   if (pivotPrice) chartLines.push({ price: pivotPrice, color: "var(--accent)", label: "Pivot", style: "dotted" });
 
-  // Mock SEPA data from candidate fields
+  const hasSetup = c.setupType && c.setupType !== "NONE";
+  const hasTradeGeometry = c.entryZone || c.stopArea || c.targetArea;
+  const hasAgentData = hasSetup || c.setupReasoning || c.trendStatus;
+
   const sepaData = c.sepaPassCount != null ? {
     criteria: [
       { id: 1, label: "Price > 150 SMA", passes: true, actual: "", threshold: "" },
@@ -454,77 +456,102 @@ function CandidateDetailPanel({ candidate: c, onClose, onAnalyze, isAnalyzing }:
     <>
       <div className="fixed inset-0 z-40 bg-background/60 backdrop-blur-sm" onClick={onClose} />
       <div className="fixed inset-y-0 right-0 z-50 w-full max-w-lg overflow-y-auto border-l border-border bg-card shadow-lg animate-fade-up" style={{ animationDuration: "200ms" }}>
-        {/* Header */}
-        <div className="sticky top-0 z-10 border-b border-border bg-card/95 backdrop-blur-sm">
-          <div className="flex items-center justify-between p-4">
-            <div className="flex items-center gap-3">
-              <div className={cn("rounded-xl p-2.5", c.score >= 80 ? "bg-profit/10" : c.score >= 60 ? "bg-regime-moderate/10" : "bg-muted")}>
-                <Target className={cn("h-5 w-5", c.score >= 80 ? "text-profit" : c.score >= 60 ? "text-regime-moderate" : "text-muted-foreground")} />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-lg font-bold">{c.symbol}</h2>
-                  <span className={cn("rounded-md px-2 py-0.5 text-[10px] font-bold uppercase", setupBadgeColor(c.setupType))}>{c.setupType}</span>
-                  {c.actionQueue && (
-                    <span className={cn("rounded-md border px-2 py-0.5 text-[10px] font-medium", queueBadgeStyle(c.actionQueue))}>
-                      {c.actionQueue.replace("_", " ")}
-                    </span>
-                  )}
+
+        {/* ── Header: Symbol + Score side by side ────── */}
+        <div className="sticky top-0 z-10 bg-card/95 backdrop-blur-sm">
+          <div className="p-4 pb-3">
+            <div className="flex items-start justify-between">
+              <div className="flex items-center gap-3">
+                {/* Score circle */}
+                <div className={cn(
+                  "relative flex items-center justify-center h-14 w-14 rounded-2xl shrink-0",
+                  c.score >= 80 ? "bg-profit/10 ring-1 ring-profit/30" :
+                  c.score >= 60 ? "bg-regime-moderate/10 ring-1 ring-regime-moderate/30" :
+                  c.score >= 50 ? "bg-accent/10 ring-1 ring-accent/20" :
+                  "bg-muted ring-1 ring-border"
+                )}>
+                  <span className={cn("text-xl font-bold tabular-nums", scoreColor(c.score))}>
+                    {c.score}
+                  </span>
                 </div>
-                {c.companyName && <p className="text-xs text-muted-foreground">{c.companyName}</p>}
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-xl font-bold tracking-tight">{c.symbol}</h2>
+                    {hasSetup && (
+                      <span className={cn("rounded-lg px-2 py-0.5 text-[10px] font-bold uppercase", setupBadgeColor(c.setupType))}>
+                        {c.setupType}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 mt-0.5">
+                    {c.companyName && <span className="text-xs text-muted-foreground">{c.companyName}</span>}
+                    {c.actionQueue && c.actionQueue !== "DAMAGED" && (
+                      <span className={cn("rounded border px-1.5 py-0 text-[9px] font-semibold", queueBadgeStyle(c.actionQueue))}>
+                        {c.actionQueue === "ACTIONABLE" ? "ACTIONABLE NOW" :
+                         c.actionQueue === "SETTING_UP" ? "SETTING UP" :
+                         c.actionQueue === "EARLY_STAGE" ? "EARLY STAGE" : c.actionQueue.replace("_", " ")}
+                      </span>
+                    )}
+                  </div>
+                </div>
               </div>
+              <button onClick={onClose} className="rounded-lg p-2 text-muted-foreground hover:bg-muted transition-colors -mt-1 -mr-1">
+                <X className="h-5 w-5" />
+              </button>
             </div>
-            <button onClick={onClose} className="rounded-lg p-2 text-muted-foreground hover:bg-muted transition-colors">
-              <X className="h-5 w-5" />
-            </button>
+
+            {/* Quick stats strip */}
+            <div className="flex items-center gap-3 mt-3 text-xs">
+              {price != null && (
+                <span className="font-bold tabular-nums">{formatCurrency(price)}</span>
+              )}
+              {c.relativeStrength != null && (
+                <span className="flex items-center gap-1 text-muted-foreground">
+                  RS <span className={cn("font-semibold", c.relativeStrength >= 70 ? "text-profit" : "")}>{c.relativeStrength}</span>
+                </span>
+              )}
+              {c.sector && (
+                <span className="text-muted-foreground">{c.sector}</span>
+              )}
+              {c.baseScore != null && (
+                <span className="text-muted-foreground">Base {c.baseScore}/55</span>
+              )}
+              {sepaData && (
+                <span className={cn("font-semibold", sepaData.passCount >= 7 ? "text-profit" : sepaData.passCount >= 5 ? "text-regime-moderate" : "text-loss")}>
+                  SEPA {sepaData.passCount}/8
+                </span>
+              )}
+            </div>
           </div>
+          <div className="h-px bg-border" />
         </div>
 
-        <div className="p-4 space-y-5">
-          {/* Score hero */}
-          <div className="rounded-2xl border border-border bg-gradient-to-br from-accent/[0.04] to-transparent p-5">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Composite Score</span>
-              {c.baseScore != null && <span className="text-[10px] text-muted-foreground">Base: {c.baseScore}/55</span>}
-            </div>
-            <div className="flex items-end gap-3">
-              <span className={cn("text-4xl font-bold tabular-nums", scoreColor(c.score))}>{c.score}</span>
-              <span className="text-sm text-muted-foreground mb-1">/100</span>
-            </div>
-            <Progress value={c.score} className="mt-3 h-2.5" indicatorClassName={cn(
-              c.score >= 80 ? "progress-gradient-profit" : c.score >= 60 ? "bg-regime-moderate" : c.score >= 40 ? "bg-regime-cautious" : "progress-gradient-loss"
-            )} />
-          </div>
+        <div className="p-4 space-y-4">
 
-          {/* Chart */}
+          {/* ── Chart (hero element) ──────────────────── */}
           {candles.length > 0 && (
-            <div className="space-y-2">
-              <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                <BarChart3 className="h-3.5 w-3.5" /> Price Chart (90D)
-              </h3>
-              <div className="rounded-xl border border-border overflow-hidden">
-                <PriceChart data={candles} lines={chartLines} height={240} showVolume />
-              </div>
+            <div className="rounded-xl border border-border overflow-hidden">
+              <PriceChart data={candles} lines={chartLines} height={260} showVolume />
             </div>
           )}
-          {chartLoading && <div className="h-[240px] rounded-xl animate-shimmer bg-muted/30" />}
+          {chartLoading && <div className="h-[260px] rounded-xl animate-shimmer bg-muted/30" />}
 
-          {/* SEPA Checklist */}
+          {/* ── SEPA Checklist (compact) ──────────────── */}
           {sepaData && (
             <SepaChecklist criteria={sepaData.criteria} passCount={sepaData.passCount} totalCount={sepaData.totalCount} />
           )}
 
-          {/* Trade Geometry */}
-          <div className="space-y-3">
-            <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              <BarChart3 className="h-3.5 w-3.5" /> Trade Geometry
-            </h3>
+          {/* ── Trade Geometry (only if agent provided levels) ── */}
+          {hasTradeGeometry && (
             <div className="rounded-xl border border-border overflow-hidden">
-              <div className="relative px-4 py-5 space-y-0">
+              <div className="px-3 py-2 border-b border-border/50 bg-muted/20">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Trade Geometry</span>
+              </div>
+              <div className="px-4 py-3 space-y-0">
                 {c.targetArea && (
-                  <div className="flex items-center justify-between py-2">
+                  <div className="flex items-center justify-between py-1.5">
                     <div className="flex items-center gap-2">
-                      <div className="h-3 w-3 rounded-full bg-profit/20 ring-2 ring-profit/40" />
+                      <div className="h-2.5 w-2.5 rounded-full bg-profit/20 ring-2 ring-profit/40" />
                       <span className="text-xs font-medium text-profit">Target</span>
                     </div>
                     <div className="text-right">
@@ -533,22 +560,22 @@ function CandidateDetailPanel({ candidate: c, onClose, onAnalyze, isAnalyzing }:
                     </div>
                   </div>
                 )}
-                {c.targetArea && c.entryZone && <div className="ml-[5px] h-4 border-l-2 border-dashed border-profit/30" />}
+                {c.targetArea && c.entryZone && <div className="ml-[4px] h-3 border-l-2 border-dashed border-profit/20" />}
                 {c.entryZone && (
-                  <div className="flex items-center justify-between py-2 bg-accent/[0.04] -mx-4 px-4 border-y border-accent/10">
+                  <div className="flex items-center justify-between py-1.5 bg-accent/[0.04] -mx-4 px-4 border-y border-accent/10">
                     <div className="flex items-center gap-2">
-                      <div className="h-3 w-3 rounded-full bg-accent/20 ring-2 ring-accent/40" />
-                      <span className="text-xs font-bold text-accent">Entry Zone</span>
+                      <div className="h-2.5 w-2.5 rounded-full bg-accent/20 ring-2 ring-accent/40" />
+                      <span className="text-xs font-bold text-accent">Entry</span>
                     </div>
                     <span className="text-sm font-bold tabular-nums">{c.entryZone}</span>
                   </div>
                 )}
-                {c.entryZone && c.stopArea && <div className="ml-[5px] h-4 border-l-2 border-dashed border-loss/30" />}
+                {c.entryZone && c.stopArea && <div className="ml-[4px] h-3 border-l-2 border-dashed border-loss/20" />}
                 {c.stopArea && (
-                  <div className="flex items-center justify-between py-2">
+                  <div className="flex items-center justify-between py-1.5">
                     <div className="flex items-center gap-2">
-                      <div className="h-3 w-3 rounded-full bg-loss/20 ring-2 ring-loss/40" />
-                      <span className="text-xs font-medium text-loss">Stop Loss</span>
+                      <div className="h-2.5 w-2.5 rounded-full bg-loss/20 ring-2 ring-loss/40" />
+                      <span className="text-xs font-medium text-loss">Stop</span>
                     </div>
                     <div className="text-right">
                       <span className="text-sm font-bold text-loss tabular-nums">{c.stopArea}</span>
@@ -558,69 +585,96 @@ function CandidateDetailPanel({ candidate: c, onClose, onAnalyze, isAnalyzing }:
                 )}
               </div>
               {rr != null && (
-                <div className="flex items-center justify-between border-t border-border px-4 py-3 bg-muted/30">
-                  <span className="text-xs font-medium text-muted-foreground">Reward : Risk</span>
-                  <span className={cn("text-lg font-bold tabular-nums", rr >= 3 ? "text-profit text-glow-profit" : rr >= 2 ? "text-foreground" : "text-regime-cautious")}>
+                <div className="flex items-center justify-between border-t border-border px-4 py-2.5 bg-muted/20">
+                  <span className="text-xs text-muted-foreground">R : R</span>
+                  <span className={cn("text-base font-bold tabular-nums", rr >= 3 ? "text-profit text-glow-profit" : rr >= 2 ? "text-foreground" : "text-regime-cautious")}>
                     {rr.toFixed(1)} : 1
                   </span>
                 </div>
               )}
             </div>
+          )}
+
+          {/* ── Key Metrics (compact 3-col grid) ──────── */}
+          <div className="grid grid-cols-3 gap-2">
+            <div className="rounded-lg border border-border p-2.5">
+              <span className="text-[9px] font-medium uppercase text-muted-foreground">Volume</span>
+              <p className={cn("text-xs font-bold mt-0.5",
+                c.volumeSignal === "ACCUMULATION" ? "text-profit" : c.volumeSignal === "DISTRIBUTION" ? "text-loss" : ""
+              )}>{c.volumeSignal?.replace(/_/g, " ") ?? "–"}</p>
+            </div>
+            <div className="rounded-lg border border-border p-2.5">
+              <span className="text-[9px] font-medium uppercase text-muted-foreground">Earnings</span>
+              <p className={cn("text-xs font-bold mt-0.5",
+                c.earningsDays != null && c.earningsDays <= 5 ? "text-loss" : c.earningsDays != null && c.earningsDays <= 14 ? "text-regime-cautious" : ""
+              )}>{c.earningsDays != null ? `${c.earningsDays} days` : "–"}</p>
+            </div>
+            <div className="rounded-lg border border-border p-2.5">
+              <span className="text-[9px] font-medium uppercase text-muted-foreground">Rel Strength</span>
+              <p className={cn("text-xs font-bold mt-0.5",
+                c.relativeStrength != null && c.relativeStrength >= 70 ? "text-profit" : ""
+              )}>{c.relativeStrength ?? "–"}</p>
+            </div>
           </div>
 
-          {/* Key Metrics */}
-          <div className="grid grid-cols-2 gap-2.5">
-            <MetricTile icon={<DollarSign className="h-4 w-4" />} label="Price" value={price != null ? formatCurrency(price) : "–"} />
-            <MetricTile icon={<BarChart3 className="h-4 w-4" />} label="Volume" value={c.volumeSignal?.replace(/_/g, " ") ?? "–"} valueClassName={c.volumeSignal === "ACCUMULATION" ? "text-profit" : c.volumeSignal === "DISTRIBUTION" ? "text-loss" : ""} />
-            <MetricTile icon={<TrendingUp className="h-4 w-4" />} label="Relative Strength" value={c.relativeStrength != null ? String(c.relativeStrength) : "–"} valueClassName={c.relativeStrength != null && c.relativeStrength >= 80 ? "text-profit" : ""} />
-            <MetricTile icon={<Brain className="h-4 w-4" />} label="Sector" value={c.sector ?? "–"} />
-            <MetricTile icon={<Calendar className="h-4 w-4" />} label="Earnings In" value={c.earningsDays != null ? `${c.earningsDays}d` : "–"} valueClassName={cn(c.earningsDays != null && c.earningsDays <= 5 ? "text-loss" : c.earningsDays != null && c.earningsDays <= 14 ? "text-regime-cautious" : "")} />
-            <MetricTile icon={<Zap className="h-4 w-4" />} label="Setup" value={c.setupType} />
-          </div>
-
-          {/* Setup Reasoning (from agent) */}
-          {c.setupReasoning && (
-            <div className="space-y-2">
-              <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                <Brain className="h-3.5 w-3.5" /> AI Assessment
-              </h3>
-              <div className="rounded-xl border border-border bg-muted/20 p-4">
-                <p className="text-sm leading-relaxed text-foreground/80">{c.setupReasoning}</p>
+          {/* ── AI Assessment / Trend ─────────────────── */}
+          {(c.setupReasoning || c.trendStatus) && (
+            <div className="rounded-xl border border-border overflow-hidden">
+              <div className="px-3 py-2 border-b border-border/50 bg-muted/20 flex items-center gap-2">
+                <Brain className="h-3.5 w-3.5 text-accent" />
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  {c.setupReasoning ? "AI Assessment" : "Trend"}
+                </span>
+              </div>
+              <div className="p-3">
+                <p className="text-xs leading-relaxed text-foreground/80">
+                  {c.setupReasoning || c.trendStatus}
+                </p>
               </div>
             </div>
           )}
 
-          {c.trendStatus && (
-            <div className="rounded-xl border border-border bg-muted/20 p-4">
-              <p className="text-sm leading-relaxed text-foreground/80">{c.trendStatus}</p>
-            </div>
-          )}
-
+          {/* ── Risk Note ─────────────────────────────── */}
           {c.riskNote && (
-            <div className="rounded-xl border border-regime-cautious/30 bg-regime-cautious/[0.05] p-4">
-              <div className="flex items-center gap-2 mb-1">
-                <Shield className="h-3.5 w-3.5 text-regime-cautious" />
-                <span className="text-xs font-semibold text-regime-cautious">Risk Note</span>
+            <div className="rounded-xl border border-regime-cautious/30 bg-regime-cautious/[0.04] p-3">
+              <div className="flex items-center gap-1.5 mb-1">
+                <Shield className="h-3 w-3 text-regime-cautious" />
+                <span className="text-[10px] font-semibold uppercase text-regime-cautious">Risk</span>
               </div>
-              <p className="text-sm leading-relaxed text-regime-cautious">{c.riskNote}</p>
+              <p className="text-xs leading-relaxed text-regime-cautious/90">{c.riskNote}</p>
             </div>
           )}
 
-          {/* Actions */}
-          <div className="space-y-2.5 pt-2">
+          {/* ── No agent data message ─────────────────── */}
+          {!hasAgentData && (
+            <div className="rounded-xl border border-accent/20 bg-accent/[0.04] p-4 text-center">
+              <Microscope className="h-5 w-5 text-accent mx-auto mb-2" />
+              <p className="text-xs font-medium text-foreground">AI enrichment not yet run</p>
+              <p className="text-[10px] text-muted-foreground mt-1">
+                Score is based on deterministic SEPA + technical analysis. Run Deep Analysis for setup classification, entry/exit levels, and catalyst assessment.
+              </p>
+            </div>
+          )}
+
+          {/* ── Actions (sticky bottom) ───────────────── */}
+          <div className="space-y-2 pt-1 pb-2">
             <button onClick={() => onAnalyze(c.symbol)} disabled={isAnalyzing} className={cn(
               "flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition-all tap-scale",
               isAnalyzing ? "bg-muted text-muted-foreground cursor-not-allowed" : "bg-accent text-accent-foreground hover:bg-accent/90 shadow-sm glow-accent"
             )}>
-              {isAnalyzing ? <><Loader2 className="h-4 w-4 animate-spin" /> Running Deep Analysis…</> : <><Microscope className="h-4 w-4" /> Run Deep Analysis</>}
+              {isAnalyzing
+                ? <><Loader2 className="h-4 w-4 animate-spin" /> Running Deep Analysis…</>
+                : <><Microscope className="h-4 w-4" /> {hasAgentData ? "Re-run Deep Analysis" : "Run Deep Analysis"}</>
+              }
             </button>
-            <div className="grid grid-cols-2 gap-2.5">
-              <Link href={`/chat?prompt=${encodeURIComponent(`Draft a trade plan for ${c.symbol} — setup: ${c.setupType}, entry: ${c.entryZone ?? "?"}, stop: ${c.stopArea ?? "?"}, target: ${c.targetArea ?? "?"}`)}`}
-                className="flex items-center justify-center gap-2 rounded-xl border border-border bg-muted/30 px-4 py-2.5 text-xs font-semibold text-foreground transition-all hover:bg-muted/60 tap-scale">
+            <div className="grid grid-cols-2 gap-2">
+              <Link href={`/chat?prompt=${encodeURIComponent(`Draft a trade plan for ${c.symbol}${c.entryZone ? ` — entry: ${c.entryZone}, stop: ${c.stopArea ?? "?"}, target: ${c.targetArea ?? "?"}` : ""}`)}`}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-border bg-muted/30 px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted/60 tap-scale">
                 <FileText className="h-3.5 w-3.5" /> Draft Plan
               </Link>
-              <Link href="/watchlist" className="flex items-center justify-center gap-2 rounded-xl border border-border bg-muted/30 px-4 py-2.5 text-xs font-semibold text-foreground transition-all hover:bg-muted/60 tap-scale">
-                <Eye className="h-3.5 w-3.5" /> Watchlist
+              <Link href="/watchlist"
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-border bg-muted/30 px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted/60 tap-scale">
+                <Eye className="h-3.5 w-3.5" /> Watch
               </Link>
             </div>
           </div>
