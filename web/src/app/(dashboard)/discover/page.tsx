@@ -284,19 +284,107 @@ export default function DiscoverPage() {
 
   const [selectedCandidate, setSelectedCandidate] = useState<DiscoverCandidate | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [briefingOpen, setBriefingOpen] = useState(true);
+  const [scanStatus, setScanStatus] = useState<string | null>(null);
+  const [scanProgress, setScanProgress] = useState<{ done: number; total: number } | null>(null);
+  const [scanSymbols, setScanSymbols] = useState<string[]>([]);
 
   const totalActive = counts.WATCHLIST + counts.ON_DECK + counts.ACTIONABLE;
-  const funnelPct = totalActive > 0 ? Math.round((counts.ACTIONABLE / totalActive) * 100) : 0;
 
   async function handleRefresh() {
     setRefreshing(true);
+    setScanStatus("Starting scan...");
+    setScanProgress(null);
+    setScanSymbols([]);
+
     try {
-      await fetch("/api/discover/scan", { method: "POST" });
-      // Wait a bit for the scan to complete, then refresh
-      setTimeout(() => { mutate(); setRefreshing(false); }, 5000);
-    } catch {
-      setRefreshing(false);
+      const resp = await fetch("/api/discover/scan", { method: "POST" });
+      const data = await resp.json();
+
+      if (!resp.ok) {
+        setScanStatus(data.error || "Scan failed");
+        setTimeout(() => { setRefreshing(false); setScanStatus(null); }, 3000);
+        return;
+      }
+
+      const scanId = data.scanId;
+      if (!scanId) {
+        setScanStatus("Scan started — refreshing...");
+        setTimeout(() => { mutate(); setRefreshing(false); setScanStatus(null); }, 3000);
+        return;
+      }
+
+      // Connect to SSE for live progress
+      setScanStatus("Building candidate universe...");
+      const es = new EventSource(`/api/discover/scan/stream?scanId=${scanId}`);
+
+      es.addEventListener("scan.phase", (e) => {
+        const d = JSON.parse(e.data);
+        setScanStatus(d.message || d.phase);
+      });
+
+      es.addEventListener("scan.started", (e) => {
+        const d = JSON.parse(e.data);
+        const symbols = (d.candidates || []).map((c: { symbol: string }) => c.symbol);
+        setScanSymbols(symbols);
+        setScanStatus(`Scanning ${symbols.length} stocks...`);
+        setScanProgress({ done: 0, total: symbols.length });
+      });
+
+      es.addEventListener("scan.analyzing", (e) => {
+        const d = JSON.parse(e.data);
+        setScanStatus(`Analyzing ${d.symbol}...`);
+        if (d.progress != null && d.total) {
+          setScanProgress({ done: d.progress, total: d.total });
+        }
+      });
+
+      es.addEventListener("scan.stock_complete", (e) => {
+        const d = JSON.parse(e.data);
+        const score = d.result?.score ?? 0;
+        const status = score >= 50 ? "✓" : "·";
+        setScanStatus(`${d.symbol} ${status} ${score > 0 ? `score ${score}` : "filtered"}`);
+        if (d.progress != null && d.total) {
+          setScanProgress({ done: d.progress, total: d.total });
+        }
+      });
+
+      es.addEventListener("scan.complete", (e) => {
+        const d = JSON.parse(e.data);
+        setScanStatus(`Scan complete — ${d.qualified || 0} candidates added to watchlist`);
+        es.close();
+        setTimeout(() => {
+          mutate();
+          setRefreshing(false);
+          setScanStatus(null);
+          setScanProgress(null);
+          setScanSymbols([]);
+        }, 2000);
+      });
+
+      es.addEventListener("scan.error", (e) => {
+        const d = JSON.parse(e.data);
+        setScanStatus(`Error: ${d.message}`);
+        es.close();
+        setTimeout(() => {
+          mutate();
+          setRefreshing(false);
+          setScanStatus(null);
+        }, 3000);
+      });
+
+      es.onerror = () => {
+        setScanStatus("Scan in progress...");
+        // SSE might reconnect on its own; give it time, then poll
+        setTimeout(() => {
+          es.close();
+          mutate();
+          setRefreshing(false);
+          setScanStatus(null);
+        }, 10000);
+      };
+    } catch (err) {
+      setScanStatus("Failed to start scan");
+      setTimeout(() => { setRefreshing(false); setScanStatus(null); }, 3000);
     }
   }
 
@@ -356,8 +444,54 @@ export default function DiscoverPage() {
         </div>
       </div>
 
+      {/* ── Live Scan Progress ──────────────────────────── */}
+      {refreshing && scanStatus && (
+        <div className="rounded-xl border border-accent/20 bg-gradient-to-r from-accent/[0.04] via-transparent to-profit/[0.03] p-4 space-y-3 animate-fade-up">
+          <div className="flex items-center gap-3">
+            <div className="relative rounded-lg bg-accent/10 p-2">
+              <Radar className="h-5 w-5 text-accent animate-spin" style={{ animationDuration: "3s" }} />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-medium truncate">{scanStatus}</p>
+              {scanProgress && (
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {scanProgress.done} / {scanProgress.total} stocks processed
+                </p>
+              )}
+            </div>
+            {scanProgress && (
+              <span className="text-sm font-bold tabular-nums text-accent">
+                {scanProgress.total > 0 ? Math.round((scanProgress.done / scanProgress.total) * 100) : 0}%
+              </span>
+            )}
+          </div>
+          {scanProgress && scanProgress.total > 0 && (
+            <Progress value={(scanProgress.done / scanProgress.total) * 100} className="h-1.5" />
+          )}
+          {/* Live symbol chips */}
+          {scanSymbols.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {scanSymbols.slice(0, 30).map((sym, i) => {
+                const isDone = scanProgress ? i < scanProgress.done : false;
+                return (
+                  <span key={sym} className={cn(
+                    "rounded-md px-1.5 py-0.5 text-[9px] font-bold tabular-nums transition-all duration-300",
+                    isDone ? "bg-profit/10 text-profit/70" : "bg-muted/40 text-muted-foreground/50"
+                  )}>
+                    {sym}
+                  </span>
+                );
+              })}
+              {scanSymbols.length > 30 && (
+                <span className="text-[9px] text-muted-foreground">+{scanSymbols.length - 30} more</span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* ── Pipeline Stats ──────────────────────────────── */}
-      {totalActive > 0 && (
+      {totalActive > 0 && !refreshing && (
         <div className="flex items-center gap-4 text-xs text-muted-foreground">
           <span>Pipeline: <span className="font-bold text-foreground">{counts.WATCHLIST}</span> watching</span>
           <span className="text-accent">→</span>
