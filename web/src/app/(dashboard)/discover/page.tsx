@@ -18,6 +18,13 @@ import {
   FileText,
   Microscope,
   Square,
+  X,
+  ChevronRight,
+  Shield,
+  Calendar,
+  Zap,
+  Activity,
+  DollarSign,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -124,12 +131,12 @@ function ScoreBar({ score }: { score: number }) {
 
 /* ── Candidate Card (mobile) ──────────────────────────────── */
 
-function CandidateCard({ c, onAnalyze, isAnalyzing }: { c: ScanCandidateRow; onAnalyze: (symbol: string) => void; isAnalyzing: boolean }) {
+function CandidateCard({ c, onAnalyze, isAnalyzing, onSelect }: { c: ScanCandidateRow; onAnalyze: (symbol: string) => void; isAnalyzing: boolean; onSelect: () => void }) {
   const price = c.currentPrice != null ? parseFloat(c.currentPrice) : null;
   const rr = c.rewardToRisk != null ? parseFloat(c.rewardToRisk) : null;
 
   return (
-    <Card className="p-4 space-y-3">
+    <Card className="p-4 space-y-3 cursor-pointer" onClick={onSelect}>
       <div className="flex items-start justify-between">
         <div>
           <div className="flex items-center gap-2">
@@ -511,6 +518,340 @@ function ScanStockChip({
   );
 }
 
+/* ── Candidate Detail Panel (Slide-out) ──────────────────── */
+
+function CandidateDetailPanel({
+  candidate: c,
+  onClose,
+  onAnalyze,
+  isAnalyzing,
+}: {
+  candidate: ScanCandidateRow;
+  onClose: () => void;
+  onAnalyze: (symbol: string) => void;
+  isAnalyzing: boolean;
+}) {
+  const price = c.currentPrice != null ? parseFloat(c.currentPrice) : null;
+  const rr = c.rewardToRisk != null ? parseFloat(c.rewardToRisk) : null;
+  const stop = c.stopArea ? parseFloat(c.stopArea.replace(/[^0-9.]/g, "")) : null;
+  const target = c.targetArea ? parseFloat(c.targetArea.replace(/[^0-9.]/g, "")) : null;
+  const riskPct = price && stop ? (((price - stop) / price) * 100).toFixed(1) : null;
+  const gainPct = price && target ? (((target - price) / price) * 100).toFixed(1) : null;
+
+  return (
+    <>
+      {/* Backdrop */}
+      <div className="fixed inset-0 z-40 bg-background/60 backdrop-blur-sm" onClick={onClose} />
+
+      {/* Panel */}
+      <div className="fixed inset-y-0 right-0 z-50 w-full max-w-md overflow-y-auto border-l border-border bg-card shadow-lg animate-fade-up"
+        style={{ animationDuration: "200ms" }}
+      >
+        {/* Header */}
+        <div className="sticky top-0 z-10 border-b border-border bg-card/95 backdrop-blur-sm">
+          <div className="flex items-center justify-between p-4">
+            <div className="flex items-center gap-3">
+              <div className={cn(
+                "rounded-xl p-2.5",
+                c.score >= 80 ? "bg-profit/10" : c.score >= 60 ? "bg-regime-moderate/10" : "bg-muted"
+              )}>
+                <Target className={cn(
+                  "h-5 w-5",
+                  c.score >= 80 ? "text-profit" : c.score >= 60 ? "text-regime-moderate" : "text-muted-foreground"
+                )} />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-lg font-bold">{c.symbol}</h2>
+                  <span className={cn(
+                    "rounded-md px-2 py-0.5 text-[10px] font-bold uppercase",
+                    setupBadgeColor(c.setupType)
+                  )}>
+                    {c.setupType}
+                  </span>
+                </div>
+                {c.companyName && (
+                  <p className="text-xs text-muted-foreground">{c.companyName}</p>
+                )}
+              </div>
+            </div>
+            <button
+              onClick={onClose}
+              className="rounded-lg p-2 text-muted-foreground hover:bg-muted transition-colors"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+        </div>
+
+        <div className="p-4 space-y-5">
+          {/* Score hero */}
+          <div className="rounded-2xl border border-border bg-gradient-to-br from-accent/[0.04] to-transparent p-5">
+            <div className="flex items-center justify-between mb-4">
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Composite Score
+              </span>
+              <span className="text-[10px] text-muted-foreground">
+                Rank #{c.rank}
+              </span>
+            </div>
+            <div className="flex items-end gap-3">
+              <span className={cn("text-4xl font-bold tabular-nums", scoreColor(c.score))}>
+                {c.score}
+              </span>
+              <span className="text-sm text-muted-foreground mb-1">/100</span>
+            </div>
+            <Progress
+              value={c.score}
+              className="mt-3 h-2.5"
+              indicatorClassName={cn(
+                c.score >= 80 ? "progress-gradient-profit" :
+                c.score >= 60 ? "bg-regime-moderate" :
+                c.score >= 40 ? "bg-regime-cautious" :
+                "progress-gradient-loss"
+              )}
+            />
+            {c.scansMatched && c.scansMatched.length > 1 && (
+              <div className="mt-2 flex items-center gap-1.5">
+                <Zap className="h-3 w-3 text-accent" />
+                <span className="text-[10px] text-accent font-medium">
+                  Matched {c.scansMatched.length} scans: {c.scansMatched.join(", ")}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Trade Geometry */}
+          <div className="space-y-3">
+            <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <BarChart3 className="h-3.5 w-3.5" />
+              Trade Geometry
+            </h3>
+
+            <div className="rounded-xl border border-border overflow-hidden">
+              {/* Visual price ladder */}
+              <div className="relative px-4 py-5 space-y-0">
+                {/* Target */}
+                {c.targetArea && (
+                  <div className="flex items-center justify-between py-2">
+                    <div className="flex items-center gap-2">
+                      <div className="h-3 w-3 rounded-full bg-profit/20 ring-2 ring-profit/40" />
+                      <span className="text-xs font-medium text-profit">Target</span>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-sm font-bold text-profit tabular-nums">{c.targetArea}</span>
+                      {gainPct && (
+                        <span className="ml-2 text-[10px] text-profit/70">+{gainPct}%</span>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Dashed connector */}
+                {c.targetArea && c.entryZone && (
+                  <div className="ml-[5px] h-4 border-l-2 border-dashed border-profit/30" />
+                )}
+
+                {/* Entry */}
+                {c.entryZone && (
+                  <div className="flex items-center justify-between py-2 bg-accent/[0.04] -mx-4 px-4 border-y border-accent/10">
+                    <div className="flex items-center gap-2">
+                      <div className="h-3 w-3 rounded-full bg-accent/20 ring-2 ring-accent/40" />
+                      <span className="text-xs font-bold text-accent">Entry Zone</span>
+                    </div>
+                    <span className="text-sm font-bold tabular-nums">{c.entryZone}</span>
+                  </div>
+                )}
+
+                {/* Dashed connector */}
+                {c.entryZone && c.stopArea && (
+                  <div className="ml-[5px] h-4 border-l-2 border-dashed border-loss/30" />
+                )}
+
+                {/* Stop */}
+                {c.stopArea && (
+                  <div className="flex items-center justify-between py-2">
+                    <div className="flex items-center gap-2">
+                      <div className="h-3 w-3 rounded-full bg-loss/20 ring-2 ring-loss/40" />
+                      <span className="text-xs font-medium text-loss">Stop Loss</span>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-sm font-bold text-loss tabular-nums">{c.stopArea}</span>
+                      {riskPct && (
+                        <span className="ml-2 text-[10px] text-loss/70">-{riskPct}%</span>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* R:R footer */}
+              {rr != null && (
+                <div className="flex items-center justify-between border-t border-border px-4 py-3 bg-muted/30">
+                  <span className="text-xs font-medium text-muted-foreground">Reward : Risk</span>
+                  <span className={cn(
+                    "text-lg font-bold tabular-nums",
+                    rr >= 3 ? "text-profit text-glow-profit" : rr >= 2 ? "text-foreground" : "text-regime-cautious"
+                  )}>
+                    {rr.toFixed(1)} : 1
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Key Metrics Grid */}
+          <div className="space-y-3">
+            <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <Activity className="h-3.5 w-3.5" />
+              Key Metrics
+            </h3>
+            <div className="grid grid-cols-2 gap-2.5">
+              {/* Price */}
+              <MetricTile
+                icon={<DollarSign className="h-4 w-4" />}
+                label="Current Price"
+                value={price != null ? formatCurrency(price) : "–"}
+              />
+              {/* Volume */}
+              <MetricTile
+                icon={<BarChart3 className="h-4 w-4" />}
+                label="Volume Signal"
+                value={c.volumeSignal?.replace(/_/g, " ") ?? "–"}
+                valueClassName={cn(
+                  c.volumeSignal === "ACCUMULATION" ? "text-profit" :
+                  c.volumeSignal === "DISTRIBUTION" ? "text-loss" : ""
+                )}
+              />
+              {/* RS */}
+              <MetricTile
+                icon={<TrendingUp className="h-4 w-4" />}
+                label="Relative Strength"
+                value={c.relativeStrength != null ? String(c.relativeStrength) : "–"}
+                valueClassName={c.relativeStrength != null && c.relativeStrength >= 80 ? "text-profit" : ""}
+              />
+              {/* Sector */}
+              <MetricTile
+                icon={<Brain className="h-4 w-4" />}
+                label="Sector"
+                value={c.sector ?? "–"}
+              />
+              {/* Earnings */}
+              <MetricTile
+                icon={<Calendar className="h-4 w-4" />}
+                label="Earnings In"
+                value={c.earningsDays != null ? `${c.earningsDays} days` : "–"}
+                valueClassName={cn(
+                  c.earningsDays != null && c.earningsDays <= 5 ? "text-loss" :
+                  c.earningsDays != null && c.earningsDays <= 14 ? "text-regime-cautious" : ""
+                )}
+              />
+              {/* Setup type */}
+              <MetricTile
+                icon={<Zap className="h-4 w-4" />}
+                label="Setup"
+                value={c.setupType}
+              />
+            </div>
+          </div>
+
+          {/* Trend Assessment */}
+          {c.trendStatus && (
+            <div className="space-y-3">
+              <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                <TrendingUp className="h-3.5 w-3.5" />
+                Trend Assessment
+              </h3>
+              <div className="rounded-xl border border-border bg-muted/20 p-4">
+                <p className="text-sm leading-relaxed text-foreground/80">{c.trendStatus}</p>
+              </div>
+            </div>
+          )}
+
+          {/* Risk Note */}
+          {c.riskNote && (
+            <div className="space-y-3">
+              <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                <Shield className="h-3.5 w-3.5" />
+                Risk Note
+              </h3>
+              <div className="rounded-xl border border-regime-cautious/30 bg-regime-cautious/[0.05] p-4">
+                <p className="text-sm leading-relaxed text-regime-cautious">{c.riskNote}</p>
+              </div>
+            </div>
+          )}
+
+          {/* Actions */}
+          <div className="space-y-2.5 pt-2">
+            <button
+              onClick={() => onAnalyze(c.symbol)}
+              disabled={isAnalyzing}
+              className={cn(
+                "flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition-all tap-scale",
+                isAnalyzing
+                  ? "bg-muted text-muted-foreground cursor-not-allowed"
+                  : "bg-accent text-accent-foreground hover:bg-accent/90 shadow-sm glow-accent"
+              )}
+            >
+              {isAnalyzing ? (
+                <><Loader2 className="h-4 w-4 animate-spin" /> Running Deep Analysis…</>
+              ) : (
+                <><Microscope className="h-4 w-4" /> Run Deep Analysis</>
+              )}
+            </button>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <Link
+                href={`/chat?prompt=${encodeURIComponent(`Draft a trade plan for ${c.symbol} — setup: ${c.setupType}, entry: ${c.entryZone ?? "?"}, stop: ${c.stopArea ?? "?"}, target: ${c.targetArea ?? "?"}`)}`}
+                className="flex items-center justify-center gap-2 rounded-xl border border-border bg-muted/30 px-4 py-2.5 text-xs font-semibold text-foreground transition-all hover:bg-muted/60 tap-scale"
+              >
+                <FileText className="h-3.5 w-3.5" />
+                Draft Trade Plan
+              </Link>
+              <Link
+                href="/watchlist"
+                className="flex items-center justify-center gap-2 rounded-xl border border-border bg-muted/30 px-4 py-2.5 text-xs font-semibold text-foreground transition-all hover:bg-muted/60 tap-scale"
+              >
+                <Eye className="h-3.5 w-3.5" />
+                Add to Watchlist
+              </Link>
+            </div>
+          </div>
+
+          {/* Data timestamp */}
+          {c.dataTimestamp && (
+            <p className="text-[10px] text-muted-foreground text-center pt-2">
+              Data as of {new Date(c.dataTimestamp).toLocaleString()}
+            </p>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function MetricTile({
+  icon,
+  label,
+  value,
+  valueClassName,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+  valueClassName?: string;
+}) {
+  return (
+    <div className="rounded-xl border border-border bg-card p-3 space-y-1.5">
+      <div className="flex items-center gap-1.5 text-muted-foreground">
+        {icon}
+        <span className="text-[10px] font-medium uppercase tracking-wide">{label}</span>
+      </div>
+      <p className={cn("text-sm font-bold truncate", valueClassName)}>{value}</p>
+    </div>
+  );
+}
+
 /* ── Scan Status Banner ──────────────────────────────────── */
 
 function ScanStatusBanner({
@@ -562,6 +903,7 @@ export default function DiscoverPage() {
   const [scanError, setScanError] = useState<string | null>(null);
   const [activeScanId, setActiveScanId] = useState<string | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
+  const [selectedCandidate, setSelectedCandidate] = useState<ScanCandidateRow | null>(null);
   const scanStream = useScanStream(activeScanId);
   const isTriggering = isTriggeringRaw || isScanning;
   const isStreamingActive = activeScanId !== null && !scanStream.isComplete && !scanStream.error;
@@ -921,6 +1263,7 @@ export default function DiscoverPage() {
                 key={c.id}
                 c={c}
                 onAnalyze={handleAnalyze}
+                onSelect={() => setSelectedCandidate(c)}
                 isAnalyzing={analyzingSymbol === c.symbol}
               />
             ))}
@@ -970,9 +1313,11 @@ export default function DiscoverPage() {
                     return (
                       <tr
                         key={c.id}
+                        onClick={() => setSelectedCandidate(c)}
                         className={cn(
-                          "border-b border-border transition-colors hover:bg-muted/30",
-                          c.score >= 80 && "bg-profit/[0.03]"
+                          "border-b border-border transition-colors hover:bg-muted/30 cursor-pointer",
+                          c.score >= 80 && "bg-profit/[0.03]",
+                          selectedCandidate?.id === c.id && "bg-accent/[0.06] border-accent/20"
                         )}
                       >
                         {/* Rank */}
@@ -1124,6 +1469,16 @@ export default function DiscoverPage() {
             </div>
           </Card>
         </>
+      )}
+
+      {/* Candidate Detail Panel */}
+      {selectedCandidate && (
+        <CandidateDetailPanel
+          candidate={selectedCandidate}
+          onClose={() => setSelectedCandidate(null)}
+          onAnalyze={handleAnalyze}
+          isAnalyzing={analyzingSymbol === selectedCandidate.symbol}
+        />
       )}
     </div>
   );
