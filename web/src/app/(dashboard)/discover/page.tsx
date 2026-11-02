@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import {
   Radar,
   AlertTriangle,
@@ -15,8 +16,10 @@ import {
   Brain,
   Eye,
   FileText,
+  Microscope,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { cn, formatCurrency } from "@/lib/utils";
 import { Card } from "@/components/ui/Card";
 import { Skeleton, TableRowSkeleton } from "@/components/ui/Skeleton";
@@ -26,6 +29,7 @@ import {
   useTriggerScan,
   type ScanCandidateRow,
 } from "@/lib/hooks/use-discovery";
+import { useTriggerAnalysis } from "@/lib/hooks/use-analysis";
 import type { SetupType } from "@/types/trading";
 
 /* ── Helpers ──────────────────────────────────────────────── */
@@ -117,7 +121,7 @@ function ScoreBar({ score }: { score: number }) {
 
 /* ── Candidate Card (mobile) ──────────────────────────────── */
 
-function CandidateCard({ c }: { c: ScanCandidateRow }) {
+function CandidateCard({ c, onAnalyze, isAnalyzing }: { c: ScanCandidateRow; onAnalyze: (symbol: string) => void; isAnalyzing: boolean }) {
   const price = c.currentPrice != null ? parseFloat(c.currentPrice) : null;
   const rr = c.rewardToRisk != null ? parseFloat(c.rewardToRisk) : null;
 
@@ -210,13 +214,22 @@ function CandidateCard({ c }: { c: ScanCandidateRow }) {
 
       {/* Action buttons */}
       <div className="flex gap-2 pt-2 border-t border-border/50">
-        <Link
-          href={`/chat?prompt=${encodeURIComponent(`Run multi-perspective analysis on ${c.symbol} (${c.setupType} setup at score ${c.score})`)}`}
-          className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-accent/10 px-3 py-1.5 text-xs font-semibold text-accent transition-all hover:bg-accent/20 active:scale-[0.98]"
+        <button
+          onClick={() => onAnalyze(c.symbol)}
+          disabled={isAnalyzing}
+          className={cn(
+            "flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all active:scale-[0.98]",
+            isAnalyzing
+              ? "bg-muted text-muted-foreground cursor-not-allowed"
+              : "bg-accent/10 text-accent hover:bg-accent/20"
+          )}
         >
-          <Brain className="h-3 w-3" />
-          Deep Analyze
-        </Link>
+          {isAnalyzing ? (
+            <><Loader2 className="h-3 w-3 animate-spin" /> Analyzing...</>
+          ) : (
+            <><Microscope className="h-3 w-3" /> Deep Analyze</>
+          )}
+        </button>
         <Link
           href="/watchlist"
           className="flex items-center justify-center gap-1.5 rounded-lg bg-muted px-3 py-1.5 text-xs font-medium text-muted-foreground transition-all hover:bg-muted/80 active:scale-[0.98]"
@@ -270,11 +283,25 @@ function ScanStatusBanner({
 /* ── Page ──────────────────────────────────────────────────── */
 
 export default function DiscoverPage() {
+  const router = useRouter();
   const { candidates, scan, isLoading, error, isScanning, mutate } =
     useDiscovery();
   const { trigger: triggerScan, isMutating: isTriggeringRaw } =
     useTriggerScan();
+  const { trigger: triggerAnalysis } = useTriggerAnalysis();
+  const [analyzingSymbol, setAnalyzingSymbol] = useState<string | null>(null);
   const isTriggering = isTriggeringRaw || isScanning;
+
+  async function handleAnalyze(symbol: string) {
+    try {
+      setAnalyzingSymbol(symbol);
+      await triggerAnalysis({ symbol });
+      router.push(`/analysis?symbol=${symbol}`);
+    } catch (err) {
+      console.error("Analysis trigger failed:", err);
+      setAnalyzingSymbol(null);
+    }
+  }
 
   async function handleRunScan() {
     try {
@@ -567,7 +594,12 @@ export default function DiscoverPage() {
           {/* Mobile: card grid */}
           <div className="grid gap-4 sm:grid-cols-2 lg:hidden">
             {candidates.map((c) => (
-              <CandidateCard key={c.id} c={c} />
+              <CandidateCard
+                key={c.id}
+                c={c}
+                onAnalyze={handleAnalyze}
+                isAnalyzing={analyzingSymbol === c.symbol}
+              />
             ))}
           </div>
 
@@ -734,14 +766,23 @@ export default function DiscoverPage() {
                         {/* Actions */}
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-1.5">
-                            <Link
-                              href={`/chat?prompt=${encodeURIComponent(`Run multi-perspective analysis on ${c.symbol} (${c.setupType} setup at score ${c.score})`)}`}
-                              className="inline-flex items-center gap-1 rounded-md bg-accent/10 px-2 py-1 text-[11px] font-semibold text-accent transition-all hover:bg-accent/20 active:scale-[0.97]"
+                            <button
+                              onClick={() => handleAnalyze(c.symbol)}
+                              disabled={analyzingSymbol === c.symbol}
+                              className={cn(
+                                "inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-all active:scale-[0.97]",
+                                analyzingSymbol === c.symbol
+                                  ? "bg-muted text-muted-foreground cursor-not-allowed"
+                                  : "bg-accent/10 text-accent hover:bg-accent/20"
+                              )}
                               title="Run multi-perspective analysis"
                             >
-                              <Brain className="h-3 w-3" />
-                              Analyze
-                            </Link>
+                              {analyzingSymbol === c.symbol ? (
+                                <><Loader2 className="h-3 w-3 animate-spin" /> Analyzing...</>
+                              ) : (
+                                <><Microscope className="h-3 w-3" /> Analyze</>
+                              )}
+                            </button>
                             <Link
                               href={`/chat?prompt=${encodeURIComponent(`Draft a trade plan for ${c.symbol}`)}`}
                               className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-1 text-[11px] font-medium text-muted-foreground transition-all hover:bg-muted/80 active:scale-[0.97]"

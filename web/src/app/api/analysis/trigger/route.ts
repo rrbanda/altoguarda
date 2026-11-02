@@ -1,0 +1,240 @@
+/**
+ * POST /api/analysis/trigger — trigger on-demand multi-perspective analysis
+ *
+ * Sends a multi-perspective-analysis prompt to the Hermes agent for a given
+ * symbol. The agent runs the full 6-phase pipeline and POSTs the result back
+ * as a proposal to /api/proposals when complete.
+ *
+ * Returns immediately with an analysisRunId so the UI can poll for completion.
+ * Mirrors the fire-and-forget pattern from /api/discover/scan.
+ */
+
+import { NextRequest, NextResponse } from "next/server";
+import { requireAuth } from "@/lib/api/auth-guard";
+
+/* Read at request time — not module scope — so runtime env is used */
+function hermesApiUrl() {
+  return process.env.HERMES_API_URL ?? "";
+}
+function hermesApiKey() {
+  return process.env.HERMES_API_KEY ?? "";
+}
+function hermesModel() {
+  return process.env.HERMES_MODEL ?? "altoguarda-paper";
+}
+
+/* ── In-memory run tracking (MVP — no DB table needed) ──── */
+
+interface AnalysisRun {
+  runId: string;
+  symbol: string;
+  status: "RUNNING" | "COMPLETED" | "FAILED";
+  startedAt: string;
+  setupType?: string;
+}
+
+const activeRuns = new Map<string, AnalysisRun>();
+
+const COOLDOWN_MS = 2 * 60 * 1000; // 2 minutes per symbol
+
+function generateRunId(): string {
+  return `ar_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function buildAnalysisPrompt(
+  symbol: string,
+  setupType?: string,
+  entryPrice?: number,
+  stopPrice?: number,
+  targetPrice?: number
+): string {
+  const context = [
+    `Run multi-perspective analysis on ${symbol}.`,
+    "Use the multi-perspective-analysis skill to execute all 6 phases:",
+    "1. Resolve instrument identity (company, sector, industry, exchange)",
+    "2. Run all four analyst perspectives (Technical, Fundamental, Sentiment, News) using momentum-mcp tools",
+    "3. Conduct the 2-round bull/bear adversarial debate",
+    "4. Synthesize the research with the Research Manager",
+    "5. Run the 3-way risk debate (Aggressive, Conservative, Neutral)",
+    "6. Issue a 5-tier conviction decision (STRONG_BUY / BUY / HOLD / UNDERWEIGHT / SELL)",
+    "",
+    "After completing all phases, POST the full results as a proposal to the web dashboard.",
+    "Use the ALTOGUARDA_API_URL and ALTOGUARDA_API_KEY environment variables.",
+    "POST to /api/proposals with all analysis fields populated:",
+    "- analystReports (technical, fundamental, sentiment, news — each with summary, signals[], score)",
+    "- bullCase, bearCase, debateSummary",
+    "- riskAssessment (aggressive, conservative, neutral perspectives + consensus)",
+    "- convictionRating, confidence, timeHorizon",
+    "- instrumentIdentity (companyName, sector, industry, exchange)",
+    "- pastLessonsUsed (if any recalled)",
+  ];
+
+  if (setupType) context.push(`\nSetup type context: ${setupType}`);
+  if (entryPrice) context.push(`Suggested entry: $${entryPrice}`);
+  if (stopPrice) context.push(`Suggested stop: $${stopPrice}`);
+  if (targetPrice) context.push(`Suggested target: $${targetPrice}`);
+
+  return context.join("\n");
+}
+
+/* ── Route handler ──────────────────────────────────────── */
+
+export async function POST(req: NextRequest) {
+  const { error } = await requireAuth();
+  if (error) return error;
+
+  if (!hermesApiUrl() || !hermesApiKey()) {
+    return NextResponse.json(
+      {
+        error: "Agent not configured",
+        detail:
+          "HERMES_API_URL and HERMES_API_KEY must be set to trigger analysis.",
+      },
+      { status: 503 }
+    );
+  }
+
+  let body: {
+    symbol?: string;
+    setupType?: string;
+    entryPrice?: number;
+    stopPrice?: number;
+    targetPrice?: number;
+  };
+
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json(
+      { error: "Invalid request body" },
+      { status: 400 }
+    );
+  }
+
+  const symbol = body.symbol?.trim().toUpperCase();
+  if (!symbol || symbol.length > 10) {
+    return NextResponse.json(
+      { error: "Valid symbol is required" },
+      { status: 400 }
+    );
+  }
+
+  // Cooldown check — prevent spamming the same symbol
+  const existingRun = activeRuns.get(symbol);
+  if (existingRun && existingRun.status === "RUNNING") {
+    const elapsed = Date.now() - new Date(existingRun.startedAt).getTime();
+    if (elapsed < COOLDOWN_MS) {
+      return NextResponse.json(
+        {
+          error: "Analysis already in progress",
+          runId: existingRun.runId,
+          symbol,
+          startedAt: existingRun.startedAt,
+        },
+        { status: 409 }
+      );
+    }
+  }
+
+  // Create run record
+  const run: AnalysisRun = {
+    runId: generateRunId(),
+    symbol,
+    status: "RUNNING",
+    startedAt: new Date().toISOString(),
+    setupType: body.setupType,
+  };
+  activeRuns.set(symbol, run);
+
+  // Fire-and-forget: send the analysis prompt to the agent
+  triggerAgentAnalysis(
+    symbol,
+    body.setupType,
+    body.entryPrice,
+    body.stopPrice,
+    body.targetPrice
+  ).catch((err) => {
+    console.error(`[analysis/trigger] Agent trigger failed for ${symbol}:`, err);
+    const r = activeRuns.get(symbol);
+    if (r && r.runId === run.runId) {
+      r.status = "FAILED";
+    }
+  });
+
+  return NextResponse.json(
+    {
+      runId: run.runId,
+      status: "RUNNING",
+      symbol,
+      message: `Analysis triggered for ${symbol}. The AI committee is deliberating.`,
+    },
+    { status: 202 }
+  );
+}
+
+/* ── GET for status polling (optional) ──────────────────── */
+
+export async function GET(req: NextRequest) {
+  const { error } = await requireAuth();
+  if (error) return error;
+
+  const symbol = req.nextUrl.searchParams.get("symbol")?.toUpperCase();
+
+  if (symbol) {
+    const run = activeRuns.get(symbol);
+    if (!run) {
+      return NextResponse.json({ status: "NOT_FOUND", symbol }, { status: 404 });
+    }
+    return NextResponse.json(run);
+  }
+
+  // Return all active runs
+  const runs = Array.from(activeRuns.values()).sort(
+    (a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime()
+  );
+  return NextResponse.json({ runs });
+}
+
+/* ── Agent call ─────────────────────────────────────────── */
+
+async function triggerAgentAnalysis(
+  symbol: string,
+  setupType?: string,
+  entryPrice?: number,
+  stopPrice?: number,
+  targetPrice?: number
+) {
+  const prompt = buildAnalysisPrompt(
+    symbol,
+    setupType,
+    entryPrice,
+    stopPrice,
+    targetPrice
+  );
+
+  const resp = await fetch(`${hermesApiUrl()}/chat/completions`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${hermesApiKey()}`,
+    },
+    body: JSON.stringify({
+      model: hermesModel(),
+      messages: [
+        {
+          role: "system",
+          content:
+            "You are the Altoguarda trading assistant. Execute the requested multi-perspective analysis precisely, using all 6 phases of the analysis pipeline.",
+        },
+        { role: "user", content: prompt },
+      ],
+      stream: false,
+    }),
+    signal: AbortSignal.timeout(300_000), // 5 min timeout for full analysis
+  });
+
+  if (!resp.ok) {
+    const body = await resp.text().catch(() => "");
+    throw new Error(`Agent responded ${resp.status}: ${body.slice(0, 200)}`);
+  }
+}
