@@ -1,12 +1,12 @@
 /**
  * POST /api/analysis/trigger — trigger on-demand multi-perspective analysis
  *
- * Sends a multi-perspective-analysis prompt to the Hermes agent for a given
- * symbol. The agent runs the full 6-phase pipeline and POSTs the result back
- * as a proposal to /api/proposals when complete.
+ * Sends a multi-perspective-analysis prompt to the Hermes agent (streaming)
+ * for a given symbol. Hermes events are parsed, classified into pipeline
+ * phases, and published to the shared event bus so the SSE stream route
+ * can relay them to the browser in real time.
  *
  * Returns immediately with an analysisRunId so the UI can poll for completion.
- * Mirrors the fire-and-forget pattern from /api/discover/scan.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -16,6 +16,13 @@ import {
   getPastContext,
   formatPastContextForPrompt,
 } from "@/lib/services/settlement-service";
+import {
+  createStream,
+  pushEvent,
+  classifyPhase,
+  inferPhaseFromText,
+  type PhaseKey,
+} from "@/lib/analysis-events";
 
 /* Read at request time — not module scope — so runtime env is used */
 function hermesApiUrl() {
@@ -81,7 +88,6 @@ function buildAnalysisPrompt(
   if (stopPrice) context.push(`Suggested stop: $${stopPrice}`);
   if (targetPrice) context.push(`Suggested target: $${targetPrice}`);
 
-  // Inject past lessons from the learning loop
   if (pastLessons && pastLessons !== "No past reflections available yet.") {
     context.push("");
     context.push("# PAST TRADE LESSONS (from the learning loop)");
@@ -152,7 +158,6 @@ export async function POST(req: NextRequest) {
         { status: 404 }
       );
     }
-    // Broker unreachable — log warning but don't block analysis
     console.warn(`[analysis/trigger] Ticker validation skipped for ${symbol}: ${message}`);
   }
 
@@ -173,7 +178,7 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // Create run record
+  // Create run record + event stream
   const run: AnalysisRun = {
     runId: generateRunId(),
     symbol,
@@ -182,10 +187,12 @@ export async function POST(req: NextRequest) {
     setupType: body.setupType,
   };
   activeRuns.set(symbol, run);
+  createStream(symbol);
 
-  // Fire-and-forget: send the analysis prompt to the agent
+  // Fire-and-forget: stream analysis from Hermes, publish events to bus
   triggerAgentAnalysis(
     symbol,
+    run,
     body.setupType,
     body.entryPrice,
     body.stopPrice,
@@ -196,6 +203,10 @@ export async function POST(req: NextRequest) {
     if (r && r.runId === run.runId) {
       r.status = "FAILED";
     }
+    pushEvent(symbol, {
+      event: "analysis.error",
+      data: { message: err instanceof Error ? err.message : "Agent trigger failed" },
+    });
   });
 
   return NextResponse.json(
@@ -209,7 +220,7 @@ export async function POST(req: NextRequest) {
   );
 }
 
-/* ── GET for status polling (optional) ──────────────────── */
+/* ── GET for status polling ─────────────────────────────── */
 
 export async function GET(req: NextRequest) {
   const { error } = await requireAuth();
@@ -225,7 +236,6 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(run);
   }
 
-  // Return all active runs
   const runs = Array.from(activeRuns.values()).sort(
     (a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime()
   );
@@ -252,12 +262,15 @@ export async function DELETE(req: NextRequest) {
   }
 
   run.status = "FAILED";
-  // Signal the abort controller if one exists
   const ctrl = abortControllers.get(symbol);
   if (ctrl) {
     ctrl.abort();
     abortControllers.delete(symbol);
   }
+  pushEvent(symbol, {
+    event: "analysis.error",
+    data: { message: "Analysis cancelled by user" },
+  });
 
   return NextResponse.json({
     runId: run.runId,
@@ -267,10 +280,11 @@ export async function DELETE(req: NextRequest) {
   });
 }
 
-/* ── Agent call ─────────────────────────────────────────── */
+/* ── Agent call (streaming + event publishing) ──────────── */
 
 async function triggerAgentAnalysis(
   symbol: string,
+  run: AnalysisRun,
   setupType?: string,
   entryPrice?: number,
   stopPrice?: number,
@@ -285,22 +299,23 @@ async function triggerAgentAnalysis(
     console.warn(`[analysis/trigger] Failed to fetch past context for ${symbol}:`, err);
   }
 
-  const prompt = buildAnalysisPrompt(
-    symbol,
-    setupType,
-    entryPrice,
-    stopPrice,
-    targetPrice,
-    pastLessons
-  );
+  const prompt = buildAnalysisPrompt(symbol, setupType, entryPrice, stopPrice, targetPrice, pastLessons);
 
-  // Create an AbortController so the DELETE handler can cancel this request
+  // Abort controller for cancel support
   const ac = new AbortController();
   abortControllers.set(symbol, ac);
-
-  // Combine user-cancel with a 5-min timeout
   const timeout = AbortSignal.timeout(300_000);
   timeout.addEventListener("abort", () => ac.abort(timeout.reason), { once: true });
+
+  // Publish start event
+  pushEvent(symbol, {
+    event: "analysis.started",
+    data: { symbol, timestamp: new Date().toISOString() },
+  });
+
+  let currentPhase: PhaseKey | null = null;
+  const completedPhases = new Set<PhaseKey>();
+  let textBuffer = "";
 
   try {
     const resp = await fetch(`${hermesApiUrl()}/chat/completions`, {
@@ -319,15 +334,185 @@ async function triggerAgentAnalysis(
           },
           { role: "user", content: prompt },
         ],
-        stream: false,
+        stream: true,
       }),
       signal: ac.signal,
     });
 
-    if (!resp.ok) {
+    if (!resp.ok || !resp.body) {
       const body = await resp.text().catch(() => "");
       throw new Error(`Agent responded ${resp.status}: ${body.slice(0, 200)}`);
     }
+
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = "";
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      buf += decoder.decode(value, { stream: true });
+      const lines = buf.split("\n");
+      buf = lines.pop() || "";
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (trimmed.startsWith(":") || trimmed.startsWith("event:")) continue;
+        if (!trimmed.startsWith("data:")) continue;
+        const payload = trimmed.slice(5).trim();
+        if (payload === "[DONE]") continue;
+
+        try {
+          const chunk = JSON.parse(payload);
+
+          // Tool progress events from Hermes
+          if (chunk.object === "hermes.tool.progress") {
+            const toolName = (chunk.tool || "working") as string;
+            const preview = (chunk.preview || "") as string;
+            const phase = classifyPhase(toolName, preview);
+
+            if (phase && phase !== currentPhase) {
+              if (currentPhase && !completedPhases.has(currentPhase)) {
+                completedPhases.add(currentPhase);
+                pushEvent(symbol, { event: "phase.complete", data: { phase: currentPhase } });
+              }
+              currentPhase = phase;
+              pushEvent(symbol, { event: "phase.active", data: { phase, tool: toolName, preview } });
+            } else if (phase) {
+              pushEvent(symbol, { event: "phase.tool", data: { phase, tool: toolName, preview } });
+            } else {
+              pushEvent(symbol, { event: "agent.tool", data: { tool: toolName, preview } });
+            }
+            continue;
+          }
+
+          // Subagent events — Hermes delegates to analyst sub-agents
+          if (chunk.object === "subagent.start" || chunk.type === "subagent.start") {
+            const name = (chunk.name || chunk.agent || "") as string;
+            const phase = inferPhaseFromText(name);
+            if (phase && phase !== currentPhase) {
+              if (currentPhase && !completedPhases.has(currentPhase)) {
+                completedPhases.add(currentPhase);
+                pushEvent(symbol, { event: "phase.complete", data: { phase: currentPhase } });
+              }
+              currentPhase = phase;
+              pushEvent(symbol, { event: "phase.active", data: { phase, tool: name, preview: `Running ${name}` } });
+            }
+            continue;
+          }
+
+          if (chunk.object === "subagent.complete" || chunk.type === "subagent.complete") {
+            const name = (chunk.name || chunk.agent || "") as string;
+            const phase = inferPhaseFromText(name);
+            if (phase && !completedPhases.has(phase)) {
+              completedPhases.add(phase);
+              pushEvent(symbol, { event: "phase.complete", data: { phase } });
+            }
+            continue;
+          }
+
+          // Subagent progress
+          if (chunk.object === "subagent.progress" || chunk.type === "subagent.progress") {
+            const toolName = (chunk.tool || chunk.name || "working") as string;
+            const preview = (chunk.preview || chunk.content || "") as string;
+            const phase = classifyPhase(toolName, preview) ?? currentPhase;
+            if (phase) {
+              pushEvent(symbol, { event: "phase.tool", data: { phase, tool: toolName, preview } });
+            }
+            continue;
+          }
+
+          // Status update events
+          if (chunk.object === "status.update" || chunk.type === "status.update") {
+            const msg = (chunk.message || chunk.status || "") as string;
+            const phase = inferPhaseFromText(msg);
+            if (phase && phase !== currentPhase) {
+              if (currentPhase && !completedPhases.has(currentPhase)) {
+                completedPhases.add(currentPhase);
+                pushEvent(symbol, { event: "phase.complete", data: { phase: currentPhase } });
+              }
+              currentPhase = phase;
+              pushEvent(symbol, { event: "phase.active", data: { phase, tool: "status", preview: msg.slice(0, 100) } });
+            }
+            continue;
+          }
+
+          // Text content delta
+          const delta = chunk.choices?.[0]?.delta?.content;
+          if (delta) {
+            textBuffer += delta;
+
+            const inferred = inferPhaseFromText(textBuffer);
+            if (inferred && inferred !== currentPhase) {
+              if (currentPhase && !completedPhases.has(currentPhase)) {
+                completedPhases.add(currentPhase);
+                pushEvent(symbol, { event: "phase.complete", data: { phase: currentPhase } });
+              }
+              currentPhase = inferred;
+              pushEvent(symbol, { event: "phase.active", data: { phase: inferred, tool: "writing", preview: delta.slice(0, 100) } });
+            }
+
+            pushEvent(symbol, { event: "agent.writing", data: { text: delta, phase: currentPhase } });
+
+            if (textBuffer.length > 500) {
+              textBuffer = textBuffer.slice(-200);
+            }
+          }
+
+          // Reasoning content
+          const reasoning = chunk.choices?.[0]?.delta?.reasoning_content;
+          if (reasoning) {
+            // Also try to infer phase from reasoning
+            const inferred = inferPhaseFromText(reasoning);
+            if (inferred && inferred !== currentPhase) {
+              if (currentPhase && !completedPhases.has(currentPhase)) {
+                completedPhases.add(currentPhase);
+                pushEvent(symbol, { event: "phase.complete", data: { phase: currentPhase } });
+              }
+              currentPhase = inferred;
+              pushEvent(symbol, { event: "phase.active", data: { phase: inferred, tool: "reasoning", preview: reasoning.slice(0, 100) } });
+            }
+            pushEvent(symbol, { event: "agent.thinking", data: { text: reasoning } });
+          }
+
+          // Finish
+          const finish = chunk.choices?.[0]?.finish_reason;
+          if (finish) {
+            if (currentPhase && !completedPhases.has(currentPhase)) {
+              completedPhases.add(currentPhase);
+              pushEvent(symbol, { event: "phase.complete", data: { phase: currentPhase } });
+            }
+            pushEvent(symbol, {
+              event: "analysis.complete",
+              data: { completedPhases: Array.from(completedPhases), finishReason: finish },
+            });
+            run.status = "COMPLETED";
+          }
+        } catch {
+          // Skip unparseable lines
+        }
+      }
+    }
+
+    // Stream ended without explicit finish
+    if (run.status === "RUNNING") {
+      if (currentPhase && !completedPhases.has(currentPhase)) {
+        completedPhases.add(currentPhase);
+        pushEvent(symbol, { event: "phase.complete", data: { phase: currentPhase } });
+      }
+      pushEvent(symbol, {
+        event: "analysis.complete",
+        data: { completedPhases: Array.from(completedPhases), finishReason: "stop" },
+      });
+      run.status = "COMPLETED";
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Stream error";
+    if (!message.includes("aborted") && !message.includes("cancelled")) {
+      pushEvent(symbol, { event: "analysis.error", data: { message } });
+    }
+    throw err;
   } finally {
     abortControllers.delete(symbol);
   }
