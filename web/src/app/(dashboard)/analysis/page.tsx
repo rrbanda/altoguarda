@@ -1133,12 +1133,26 @@ function PhaseDetail({
    Live Analysis Experience (Watching Agent Work)
    ================================================================ */
 
+/**
+ * The 6 pipeline phases shown during live analysis.
+ * "Past Lessons" is NOT a live phase — lessons are fetched before
+ * the analysis starts and injected into the prompt automatically.
+ * So we show only the 6 real agent phases here.
+ */
+const LIVE_PHASES = PHASES.filter((p) => p.key !== "lessons");
+
 function LiveAnalysisPanel({ symbol }: { symbol: string }) {
   const [simulatedPhase, setSimulatedPhase] = useState(0);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
   // Simulate phase progression while waiting for the agent
+  // 6 phases: ~15s each for the 4 analysts, ~20s for debate, ~20s for risk
   useEffect(() => {
-    const timings = [0, 15000, 30000, 45000, 60000, 90000, 120000];
+    setSimulatedPhase(0);
+    setElapsedSeconds(0);
+
+    // Phase completion timings (cumulative ms)
+    const timings = [0, 12000, 24000, 36000, 48000, 70000, 95000];
     const timers: NodeJS.Timeout[] = [];
 
     timings.forEach((ms, i) => {
@@ -1147,48 +1161,90 @@ function LiveAnalysisPanel({ symbol }: { symbol: string }) {
       }
     });
 
-    return () => timers.forEach(clearTimeout);
+    // Elapsed timer
+    const ticker = setInterval(() => {
+      setElapsedSeconds((s) => s + 1);
+    }, 1000);
+
+    return () => {
+      timers.forEach(clearTimeout);
+      clearInterval(ticker);
+    };
   }, [symbol]);
+
+  const totalPhases = LIVE_PHASES.length;
+  const completedCount = Math.min(simulatedPhase, totalPhases);
+  const allSimulatedDone = completedCount >= totalPhases;
+  const progressPct = (completedCount / totalPhases) * 100;
+
+  const formatElapsed = (s: number) => {
+    const m = Math.floor(s / 60);
+    const sec = s % 60;
+    return m > 0 ? `${m}m ${sec}s` : `${sec}s`;
+  };
 
   return (
     <div className="space-y-6 animate-fade-up">
       {/* Running hero */}
       <div className="rounded-2xl border border-accent/20 bg-gradient-to-br from-accent/5 to-transparent p-6 text-center space-y-3">
         <div className="inline-flex rounded-full bg-accent/10 p-4">
-          <Loader2 className="h-8 w-8 text-accent animate-spin" />
+          {allSimulatedDone ? (
+            <CheckCircle2 className="h-8 w-8 text-accent" />
+          ) : (
+            <Loader2 className="h-8 w-8 text-accent animate-spin" />
+          )}
         </div>
         <h2 className="text-xl font-bold text-foreground">
-          Analyzing {symbol}
+          {allSimulatedDone ? `Finalizing ${symbol}` : `Analyzing ${symbol}`}
         </h2>
         <p className="text-sm text-muted-foreground max-w-md mx-auto">
-          Your AI investment committee is running the full 6-phase analysis pipeline.
-          This typically takes 1-3 minutes.
+          {allSimulatedDone
+            ? "All phases complete. The agent is composing the final proposal with conviction rating..."
+            : "Your AI investment committee is running the full 6-phase analysis pipeline."}
         </p>
+
+        {/* Progress bar + elapsed */}
+        <div className="mx-auto max-w-xs space-y-1.5 pt-1">
+          <div className="flex h-1.5 overflow-hidden rounded-full bg-muted">
+            <div
+              className="h-full rounded-full bg-accent transition-all duration-700 ease-out"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+          <div className="flex justify-between text-[10px] text-muted-foreground tabular-nums">
+            <span>{completedCount}/{totalPhases} phases</span>
+            <span>{formatElapsed(elapsedSeconds)}</span>
+          </div>
+        </div>
       </div>
 
-      {/* Simulated pipeline progress */}
-      <div className="space-y-3">
-        {PHASES.map((phase, i) => {
+      {/* Pipeline steps */}
+      <div className="space-y-2">
+        {LIVE_PHASES.map((phase, i) => {
           const Icon = phase.icon;
           const isComplete = i < simulatedPhase;
-          const isCurrent = i === simulatedPhase;
+          const isCurrent = i === simulatedPhase && !allSimulatedDone;
 
           return (
             <div
               key={phase.key}
               className={cn(
-                "flex items-center gap-3 rounded-lg border px-4 py-3 transition-all duration-500",
+                "flex items-center gap-3 rounded-xl border px-4 py-3 transition-all duration-500",
                 isComplete
-                  ? cn("border-transparent bg-muted/30", phase.borderColor)
+                  ? cn("border-transparent", phase.bgColor + "/5")
                   : isCurrent
-                    ? "border-accent/30 bg-accent/5 animate-soft-pulse"
-                    : "border-border/30 bg-transparent opacity-40"
+                    ? "border-accent/30 bg-accent/5"
+                    : "border-transparent opacity-30"
               )}
             >
               <div
                 className={cn(
-                  "flex h-8 w-8 items-center justify-center rounded-full",
-                  isComplete ? cn(phase.bgColor + "/20") : isCurrent ? "bg-accent/10" : "bg-muted/30"
+                  "flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-all",
+                  isComplete
+                    ? cn(phase.bgColor + "/15")
+                    : isCurrent
+                      ? "bg-accent/10"
+                      : "bg-muted/30"
                 )}
               >
                 {isComplete ? (
@@ -1200,24 +1256,45 @@ function LiveAnalysisPanel({ symbol }: { symbol: string }) {
                 )}
               </div>
               <div className="flex-1 min-w-0">
-                <div className={cn("text-sm font-medium", isComplete ? phase.color : isCurrent ? "text-foreground" : "text-muted-foreground/50")}>
+                <div
+                  className={cn(
+                    "text-sm font-medium transition-colors",
+                    isComplete
+                      ? phase.color
+                      : isCurrent
+                        ? "text-foreground"
+                        : "text-muted-foreground/40"
+                  )}
+                >
                   {phase.label}
                 </div>
                 <div className="text-[11px] text-muted-foreground">
-                  {isComplete
-                    ? "Complete"
-                    : isCurrent
-                      ? "Working..."
-                      : "Pending"}
+                  {isComplete ? (
+                    <span className="flex items-center gap-1">
+                      <CheckCircle2 className="h-3 w-3 text-emerald-500" />
+                      Complete
+                    </span>
+                  ) : isCurrent ? (
+                    <span className="text-accent">Analyzing...</span>
+                  ) : (
+                    phase.description
+                  )}
                 </div>
               </div>
-              {isComplete && (
-                <CheckCircle2 className={cn("h-4 w-4 shrink-0", phase.color)} />
-              )}
             </div>
           );
         })}
       </div>
+
+      {/* All done, waiting for proposal creation */}
+      {allSimulatedDone && (
+        <div className="flex items-center justify-center gap-3 rounded-xl border border-accent/20 bg-accent/5 px-4 py-3 text-sm">
+          <Loader2 className="h-4 w-4 text-accent animate-spin" />
+          <span className="text-muted-foreground">
+            Writing proposal with conviction rating and trade parameters...
+          </span>
+        </div>
+      )}
     </div>
   );
 }
