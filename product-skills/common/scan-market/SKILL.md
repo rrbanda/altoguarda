@@ -238,6 +238,23 @@ force a trade. The best traders spend most of their time NOT trading.
   then narrow. Better to manually review 20 charts than to auto-filter to 2
   and miss the best setup.
 
+## Architecture Note — Sequential Orchestration (v2)
+
+As of v2, the web dashboard orchestrates the scan loop:
+1. Web pre-fetches the candidate universe from the broker API (market movers, most active).
+2. Web calls the Hermes agent ONCE PER STOCK using the `evaluate-candidate` skill.
+3. Each stock's result is saved to the DB and pushed to the UI immediately.
+4. This avoids depending on bulk MCP tools that may not exist (`scan_screen`,
+   `screen_vcp`, etc.) and provides per-stock timeouts + live progress.
+
+The bulk scan strategies (Steps 1-3 above) are the **ideal future state** when
+bulk screening MCP tools become available. The `evaluate-candidate` skill
+implements the per-stock analysis from Steps 4-6.
+
+This skill is still used by the **pre-market cron** job and **chat interface**
+where a single bulk call is appropriate. The web "Run Scan" button uses the
+sequential approach for reliability and real-time progress.
+
 ## Persistence / Writeback
 
 After producing the scan results, persist them to the web dashboard so they

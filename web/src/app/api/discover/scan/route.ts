@@ -386,8 +386,16 @@ async function analyzeOneStock(
       messages: [
         {
           role: "system",
-          content:
-            "You are the Altoguarda trading assistant. Analyze the stock using momentum-mcp tools. Return ONLY a JSON object with the analysis results. No markdown, no explanation — just the JSON.",
+          content: `You are the Altoguarda trading assistant running the evaluate-candidate skill.
+
+RULES:
+- Analyze ONLY the one stock provided.
+- Use momentum-mcp tools: get_tv_analysis, get_fundamentals, get_historical_data.
+- If a tool fails, continue with remaining data — do not stop.
+- Score 0-100 based on: TradingView consensus (30), MA alignment (20), RS (15), fundamentals (15), volume (10), trend (10).
+- DISQUALIFY (score=0) if: STRONG_SELL/SELL consensus, below falling 200 MA, RSI>80, earnings within 3 days.
+- For score >= 50: include entryZone, stopArea, targetArea, rewardToRisk.
+- Return ONLY a JSON object. No markdown fences, no explanation, no preamble.`,
         },
         { role: "user", content: prompt },
       ],
