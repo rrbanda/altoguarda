@@ -1,0 +1,125 @@
+/**
+ * GET    /api/discover/candidates/:id           — get single candidate
+ * PUT    /api/discover/candidates/:id           — update trade plan
+ * DELETE /api/discover/candidates/:id           — reject candidate
+ * POST   /api/discover/candidates/:id?action=X  — promote/demote/alert/execute
+ *
+ * Refs: feature-discovery.md §1, candidate-service.ts
+ */
+
+import { NextRequest, NextResponse } from "next/server";
+import { requireAuth } from "@/lib/api/auth-guard";
+import {
+  getCandidate,
+  promoteCandidate,
+  demoteCandidate,
+  rejectCandidate,
+  updateTradePlan,
+  setAlert,
+  markExecuted,
+} from "@/lib/services/candidate-service";
+
+type Params = { params: Promise<{ id: string }> };
+
+export async function GET(req: NextRequest, { params }: Params) {
+  const { error } = await requireAuth();
+  if (error) return error;
+
+  const { id } = await params;
+  const candidate = await getCandidate(parseInt(id, 10));
+  if (!candidate) {
+    return NextResponse.json({ error: "Candidate not found" }, { status: 404 });
+  }
+  return NextResponse.json(candidate);
+}
+
+/** POST — perform an action (promote, demote, alert, execute) */
+export async function POST(req: NextRequest, { params }: Params) {
+  const { error } = await requireAuth();
+  if (error) return error;
+
+  const { id } = await params;
+  const candidateId = parseInt(id, 10);
+  const action = req.nextUrl.searchParams.get("action");
+
+  try {
+    switch (action) {
+      case "promote": {
+        const updated = await promoteCandidate(candidateId);
+        return NextResponse.json(updated);
+      }
+      case "demote": {
+        const updated = await demoteCandidate(candidateId);
+        return NextResponse.json(updated);
+      }
+      case "execute": {
+        const updated = await markExecuted(candidateId);
+        return NextResponse.json(updated);
+      }
+      case "alert": {
+        const body = await req.json().catch(() => ({}));
+        const price = typeof body.price === "number" ? body.price : null;
+        const updated = await setAlert(candidateId, price);
+        return NextResponse.json(updated);
+      }
+      default:
+        return NextResponse.json(
+          { error: `Unknown action: ${action}. Use: promote, demote, alert, execute` },
+          { status: 400 }
+        );
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Action failed";
+    return NextResponse.json({ error: msg }, { status: 422 });
+  }
+}
+
+/** PUT — update trade plan */
+export async function PUT(req: NextRequest, { params }: Params) {
+  const { error } = await requireAuth();
+  if (error) return error;
+
+  const { id } = await params;
+  const body = await req.json();
+
+  if (!body.entry || !body.stop || !body.target) {
+    return NextResponse.json(
+      { error: "Trade plan requires entry, stop, and target" },
+      { status: 400 }
+    );
+  }
+
+  try {
+    const updated = await updateTradePlan(parseInt(id, 10), {
+      entry: body.entry,
+      stop: body.stop,
+      target: body.target,
+      rewardRisk: body.rewardRisk,
+      shares: body.shares,
+      riskAmount: body.riskAmount,
+      riskPct: body.riskPct,
+    });
+    return NextResponse.json(updated);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Update failed";
+    return NextResponse.json({ error: msg }, { status: 422 });
+  }
+}
+
+/** DELETE — reject with reason */
+export async function DELETE(req: NextRequest, { params }: Params) {
+  const { error } = await requireAuth();
+  if (error) return error;
+
+  const { id } = await params;
+  const body = await req.json().catch(() => ({}));
+  const reason = body.reason ?? "Rejected by trader";
+
+  try {
+    const updated = await rejectCandidate(parseInt(id, 10), reason);
+    return NextResponse.json(updated);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Rejection failed";
+    return NextResponse.json({ error: msg }, { status: 422 });
+  }
+}

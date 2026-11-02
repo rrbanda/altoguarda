@@ -393,6 +393,76 @@ export const scanRuns = pgTable("scan_runs", {
   completedAt: timestamp("completed_at", { withTimezone: true }),
 });
 
+// ── Discover Pipeline Candidates ──
+// The persistent three-stage pipeline: WATCHLIST → ON_DECK → ACTIONABLE
+
+export const discoverCandidates = pgTable(
+  "discover_candidates",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    symbol: text("symbol").notNull(),
+    companyName: text("company_name"),
+
+    // Pipeline stage
+    stage: text("stage").notNull().default("WATCHLIST"),
+    // WATCHLIST | ON_DECK | ACTIONABLE | EXECUTED | REJECTED
+
+    // Scoring (deterministic, from scoring-engine.ts)
+    score: integer("score").notNull().default(0),
+    baseScore: integer("base_score"), // 0-55 deterministic
+    sepaPassCount: integer("sepa_pass_count"), // 0-8
+    sepaDetails: text("sepa_details"), // JSON: per-criterion pass/fail with values
+
+    // Setup (from agent or deterministic)
+    setupType: text("setup_type"), // VCP | PULLBACK | BREAKOUT | RS_LEADER | null
+    currentPrice: numeric("current_price", { precision: 12, scale: 4 }),
+    pivotPrice: numeric("pivot_price", { precision: 12, scale: 4 }),
+    distanceToPivotPct: numeric("distance_to_pivot_pct", { precision: 6, scale: 2 }),
+    volumeSignal: text("volume_signal"), // ACCUMULATION | DISTRIBUTION | NEUTRAL
+    relativeStrength: integer("relative_strength"), // 0-99
+
+    // Agent enrichment
+    explanation: text("explanation"), // Plain-English paragraph from agent Job 1
+    setupReasoning: text("setup_reasoning"), // Why this setup classification
+    tvConsensus: text("tv_consensus"), // STRONG_BUY / BUY / NEUTRAL / SELL / STRONG_SELL
+    sector: text("sector"),
+    earningsDays: integer("earnings_days"),
+    riskNote: text("risk_note"),
+
+    // Trade plan (set by trader or suggested by agent)
+    planEntry: text("plan_entry"), // e.g. "$375-$380"
+    planStop: text("plan_stop"), // e.g. "$352"
+    planTarget: text("plan_target"), // e.g. "$420"
+    planRewardRisk: numeric("plan_reward_risk", { precision: 6, scale: 2 }),
+    planShares: integer("plan_shares"),
+    planRiskAmount: numeric("plan_risk_amount", { precision: 10, scale: 2 }),
+    planRiskPct: numeric("plan_risk_pct", { precision: 6, scale: 4 }),
+
+    // Alert
+    alertPrice: numeric("alert_price", { precision: 12, scale: 4 }),
+    alertActive: boolean("alert_active").default(false),
+
+    // Rejection
+    rejectionReason: text("rejection_reason"),
+    rejectedAt: timestamp("rejected_at", { withTimezone: true }),
+
+    // Lifecycle tracking
+    sources: text("sources").array(), // Which scan sources flagged this stock
+    scoreHistory: text("score_history"), // JSON array: [{date, score}]
+    stageHistory: text("stage_history"), // JSON array: [{date, from, to}]
+    lastScanId: uuid("last_scan_id"), // Links to scan_runs for provenance
+
+    addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+    promotedAt: timestamp("promoted_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("idx_discover_candidates_stage").on(t.stage),
+    index("idx_discover_candidates_symbol").on(t.symbol),
+    index("idx_discover_candidates_score").on(t.score),
+  ]
+);
+
 // ── Config Snapshots ──
 
 export const configSnapshots = pgTable("config_snapshots", {
