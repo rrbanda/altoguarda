@@ -550,8 +550,8 @@ export default function DiscoverPage() {
             />
           </div>
         </div>
-      ) : (
-        /* ── Empty State ────────────────────────────────── */
+      ) : !refreshing ? (
+        /* ── Empty State (hidden during scan) ────────────── */
         <Card variant="glass" className="py-16">
           <EmptyState
             icon={Radar}
@@ -570,7 +570,7 @@ export default function DiscoverPage() {
             </button>
           </div>
         </Card>
-      )}
+      ) : null}
 
       {/* ── Detail Panel ────────────────────────────────── */}
       {selectedCandidate && (
