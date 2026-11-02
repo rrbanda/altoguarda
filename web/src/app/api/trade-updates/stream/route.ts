@@ -23,6 +23,8 @@ export async function GET() {
 
   // ── No WebSocket available → send a valid SSE stream with status ──
   if (!ws) {
+    let cleanupFn: (() => void) | undefined;
+
     const stream = new ReadableStream({
       start(controller) {
         controller.enqueue(
@@ -51,11 +53,10 @@ export async function GET() {
           }
         }, 30000);
 
-        (stream as unknown as { _cleanup: () => void })._cleanup = () =>
-          clearInterval(heartbeat);
+        cleanupFn = () => clearInterval(heartbeat);
       },
       cancel() {
-        (stream as unknown as { _cleanup?: () => void })._cleanup?.();
+        cleanupFn?.();
       },
     });
 
@@ -73,6 +74,8 @@ export async function GET() {
   if (ws.connectionState === "disconnected") {
     ws.connect();
   }
+
+  let cleanupFn: (() => void) | undefined;
 
   const stream = new ReadableStream({
     start(controller) {
@@ -113,7 +116,7 @@ export async function GET() {
         }
       }, 30000);
 
-      const cleanup = () => {
+      cleanupFn = () => {
         unsubscribe();
         clearInterval(heartbeat);
       };
@@ -127,12 +130,9 @@ export async function GET() {
           })}\n\n`
         )
       );
-
-      (stream as unknown as { _cleanup: () => void })._cleanup = cleanup;
     },
     cancel() {
-      const s = stream as unknown as { _cleanup?: () => void };
-      s._cleanup?.();
+      cleanupFn?.();
     },
   });
 
