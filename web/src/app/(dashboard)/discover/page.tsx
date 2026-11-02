@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Radar,
   AlertTriangle,
@@ -17,6 +17,7 @@ import {
   Eye,
   FileText,
   Microscope,
+  Square,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -255,9 +256,13 @@ function formatToolName(tool: string): string {
 function LiveScanProgress({
   stream,
   isConnected,
+  onStop,
+  isCancelling,
 }: {
   stream: ReturnType<typeof import("@/lib/hooks/use-scan-stream").useScanStream>;
   isConnected: boolean;
+  onStop: () => void;
+  isCancelling: boolean;
 }) {
   const { candidates, currentSymbol, progress, total, lastTool, lastToolLabel, agentText, elapsedSeconds } = stream;
   const pct = total > 0 ? Math.round((progress / total) * 100) : 0;
@@ -275,18 +280,35 @@ function LiveScanProgress({
           </div>
           <div>
             <p className="text-sm font-semibold">
-              Scanning {total} candidates
+              {total > 0 ? `Scanning ${total} candidates` : "Starting scan…"}
               {currentSymbol && (
                 <span className="text-accent ml-1.5">· {currentSymbol}</span>
               )}
             </p>
             <p className="text-xs text-muted-foreground">
-              {progress}/{total} analyzed · {mins}:{secs.toString().padStart(2, "0")} elapsed
-              {!isConnected && " · reconnecting…"}
+              {total > 0
+                ? `${progress}/${total} analyzed · ${mins}:${secs.toString().padStart(2, "0")} elapsed`
+                : "Connecting to agent…"}
+              {!isConnected && total > 0 && " · reconnecting…"}
             </p>
           </div>
         </div>
-        <span className="text-xs font-bold tabular-nums text-accent">{pct}%</span>
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-bold tabular-nums text-accent">{pct}%</span>
+          <button
+            onClick={onStop}
+            disabled={isCancelling}
+            className="flex items-center gap-1 rounded-md border border-loss/30 bg-loss/10 px-2 py-1 text-xs font-medium text-loss hover:bg-loss/20 transition-colors disabled:opacity-50"
+            title="Stop scan"
+          >
+            {isCancelling ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : (
+              <Square className="h-3 w-3 fill-current" />
+            )}
+            Stop
+          </button>
+        </div>
       </div>
 
       {/* Progress bar */}
@@ -425,16 +447,25 @@ export default function DiscoverPage() {
   const [analyzingSymbol, setAnalyzingSymbol] = useState<string | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
   const [activeScanId, setActiveScanId] = useState<string | null>(null);
+  const [isCancelling, setIsCancelling] = useState(false);
   const scanStream = useScanStream(activeScanId);
   const isTriggering = isTriggeringRaw || isScanning;
   const isStreamingActive = activeScanId !== null && !scanStream.isComplete && !scanStream.error;
 
-  // When scan stream completes, refresh the data and clear the stream
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  if (scanStream.isComplete && activeScanId) {
-    mutate();
-    setActiveScanId(null);
-  }
+  // Reconnect to stream on page refresh: if DB says RUNNING but we have no activeScanId
+  useEffect(() => {
+    if (isScanning && !activeScanId && scan?.status === "RUNNING" && scan.scanId) {
+      setActiveScanId(scan.scanId);
+    }
+  }, [isScanning, activeScanId, scan?.status, scan?.scanId]);
+
+  // When scan stream completes or errors, refresh the data and clear the stream
+  useEffect(() => {
+    if (activeScanId && (scanStream.isComplete || scanStream.error)) {
+      mutate();
+      setActiveScanId(null);
+    }
+  }, [activeScanId, scanStream.isComplete, scanStream.error, mutate]);
 
   async function handleAnalyze(symbol: string) {
     try {
@@ -459,6 +490,21 @@ export default function DiscoverPage() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Scan trigger failed";
       setScanError(msg);
+    }
+  }
+
+  async function handleStopScan() {
+    setIsCancelling(true);
+    try {
+      const resp = await fetch("/api/discover/scan", { method: "DELETE" });
+      if (resp.ok) {
+        setActiveScanId(null);
+        mutate();
+      }
+    } catch (err) {
+      console.error("Failed to cancel scan:", err);
+    } finally {
+      setIsCancelling(false);
     }
   }
 
@@ -607,6 +653,8 @@ export default function DiscoverPage() {
         <LiveScanProgress
           stream={scanStream}
           isConnected={isStreamingActive}
+          onStop={handleStopScan}
+          isCancelling={isCancelling}
         />
       )}
 

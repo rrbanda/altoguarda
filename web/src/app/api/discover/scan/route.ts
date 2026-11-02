@@ -308,6 +308,31 @@ export async function POST(_req: NextRequest) {
   );
 }
 
+/* ── DELETE: cancel a running scan ─────────────────────── */
+
+export async function DELETE(_req: NextRequest) {
+  const { error } = await requireAuth();
+  if (error) return error;
+
+  const latest = await getLatestScan();
+  if (!latest || latest.status !== "RUNNING") {
+    return NextResponse.json({ error: "No running scan to cancel" }, { status: 404 });
+  }
+
+  const cancelled = await failScanRun(latest.scanId, "Cancelled by user");
+
+  pushScanEvent(latest.scanId, {
+    event: "scan.error",
+    data: { message: "Scan cancelled by user" },
+  });
+
+  return NextResponse.json({
+    scanId: cancelled.scanId,
+    status: cancelled.status,
+    message: "Scan cancelled",
+  });
+}
+
 async function triggerAgentScan(scanId: string, symbols: string[], prompt: string) {
   const resp = await fetch(`${hermesApiUrl()}/chat/completions`, {
     method: "POST",
