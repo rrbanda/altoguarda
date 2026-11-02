@@ -313,9 +313,12 @@ async function triggerAgentAnalysis(
     data: { symbol, timestamp: new Date().toISOString() },
   });
 
+  console.log(`[analysis/${symbol}] Started streaming from Hermes`);
+
   let currentPhase: PhaseKey | null = null;
   const completedPhases = new Set<PhaseKey>();
   let textBuffer = "";
+  let chunkCount = 0;
 
   try {
     const resp = await fetch(`${hermesApiUrl()}/chat/completions`, {
@@ -341,8 +344,11 @@ async function triggerAgentAnalysis(
 
     if (!resp.ok || !resp.body) {
       const body = await resp.text().catch(() => "");
+      console.error(`[analysis/${symbol}] Hermes error: ${resp.status} — ${body.slice(0, 300)}`);
       throw new Error(`Agent responded ${resp.status}: ${body.slice(0, 200)}`);
     }
+
+    console.log(`[analysis/${symbol}] Hermes stream connected (${resp.status})`);
 
     const reader = resp.body.getReader();
     const decoder = new TextDecoder();
@@ -365,12 +371,20 @@ async function triggerAgentAnalysis(
 
         try {
           const chunk = JSON.parse(payload);
+          chunkCount++;
+
+          // Log every 10th chunk + all tool events for debugging
+          const chunkType = chunk.object ?? (chunk.choices?.[0]?.delta?.content ? "delta" : chunk.choices?.[0]?.delta?.reasoning_content ? "reasoning" : chunk.choices?.[0]?.finish_reason ? "finish" : "unknown");
+          if (chunkCount <= 5 || chunkCount % 20 === 0 || chunk.object) {
+            console.log(`[analysis/${symbol}] chunk #${chunkCount} type=${chunkType}`, chunk.object ? `tool=${chunk.tool} preview=${(chunk.preview || "").slice(0, 80)}` : "");
+          }
 
           // Tool progress events from Hermes
           if (chunk.object === "hermes.tool.progress") {
             const toolName = (chunk.tool || "working") as string;
             const preview = (chunk.preview || "") as string;
             const phase = classifyPhase(toolName, preview);
+            console.log(`[analysis/${symbol}] TOOL: ${toolName} → phase=${phase ?? "null"} preview=${preview.slice(0, 60)}`);
 
             if (phase && phase !== currentPhase) {
               if (currentPhase && !completedPhases.has(currentPhase)) {
@@ -445,6 +459,7 @@ async function triggerAgentAnalysis(
 
             const inferred = inferPhaseFromText(textBuffer);
             if (inferred && inferred !== currentPhase) {
+              console.log(`[analysis/${symbol}] TEXT phase inferred: ${inferred} (was ${currentPhase}) from: "${textBuffer.slice(-100)}..."`);
               if (currentPhase && !completedPhases.has(currentPhase)) {
                 completedPhases.add(currentPhase);
                 pushEvent(symbol, { event: "phase.complete", data: { phase: currentPhase } });
@@ -495,7 +510,8 @@ async function triggerAgentAnalysis(
       }
     }
 
-    // Stream ended without explicit finish
+    // Stream ended
+    console.log(`[analysis/${symbol}] Stream ended. chunks=${chunkCount} phases=${Array.from(completedPhases).join(",") || "none"} status=${run.status}`);
     if (run.status === "RUNNING") {
       if (currentPhase && !completedPhases.has(currentPhase)) {
         completedPhases.add(currentPhase);
