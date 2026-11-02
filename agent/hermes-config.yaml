@@ -55,36 +55,75 @@ cronjobs:
     skills:
       - morning-briefing
     prompt: >
-      Analyze the trading context above. Produce today's morning briefing:
-      pre-market assessment, position status review, watchlist proximity,
-      calendar events, and regime classification. Use momentum-mcp tools
-      for current market data and breadth analysis. End with today's
-      action plan.
+      Produce today's morning briefing by executing these data-gathering
+      steps IN ORDER, then assembling the briefing. Do NOT skip steps —
+      if a tool errors, note it and move on.
 
-      IMPORTANT — After producing the briefing, persist it to the web
-      dashboard by running this terminal command:
+      STEP 1 — Pre-market prices (required):
+        Call get_historical_data for SPY, QQQ, IWM (interval=1min, period=1d).
+        Record the latest price, change from prior close, and pre-market %.
 
-      curl -s -X POST "$ALTOGUARDA_API_URL/api/briefings" \
-        -H "Content-Type: application/json" \
-        -H "x-api-key: $ALTOGUARDA_API_KEY" \
-        -d '{
-          "type": "MORNING",
-          "targetDate": "<YYYY-MM-DD today>",
-          "regime": "<current regime e.g. RISK_ON>",
-          "summary": "<one-sentence summary>",
-          "sections": [
-            {"title": "Market Calendar", "content": "<calendar section>", "status": "OK"},
-            {"title": "Pre-Market Context", "content": "<overnight + futures>", "status": "OK"},
-            {"title": "Position Review", "content": "<open positions status>", "status": "OK"},
-            {"title": "Watchlist", "content": "<approaching buy points>", "status": "OK"},
-            {"title": "Regime Assessment", "content": "<regime analysis>", "status": "OK"},
-            {"title": "Action Plan", "content": "<today's plan>", "status": "OK"}
-          ],
-          "actionItems": ["<item 1>", "<item 2>"]
-        }'
+      STEP 2 — Market regime (required):
+        Call detect_macro_regime to get the current regime classification.
+        Call get_market_pulse for breadth and momentum summary.
+        Call analyze_breadth for advance/decline and new highs/lows.
+        Call get_market_stats for sector performance.
 
-      Use the actual briefing content you produced. Set status to WARNING
-      or CRITICAL for sections that need attention.
+      STEP 3 — News (required):
+        Call fetch_ticker_news for "SPY" (limit=5) to get top market news.
+
+      STEP 4 — Portfolio and positions (required):
+        Run: curl -s "$ALTOGUARDA_API_URL/api/portfolio/account" \
+          -H "x-api-key: $ALTOGUARDA_API_KEY"
+        Run: curl -s "$ALTOGUARDA_API_URL/api/portfolio/positions" \
+          -H "x-api-key: $ALTOGUARDA_API_KEY"
+        Note equity, buying power, and each open position with current P&L.
+
+      STEP 5 — Watchlist proximity:
+        Run: curl -s "$ALTOGUARDA_API_URL/api/watchlist" \
+          -H "x-api-key: $ALTOGUARDA_API_KEY"
+        For each watchlist entry, note distance to buy point.
+
+      STEP 6 — Earnings calendar (optional, may fail):
+        Call get_earnings_calendar(week="current").
+        If it errors (TRADERDADDY_API_URL not configured), skip gracefully.
+
+      STEP 7 — Assemble the briefing following the morning-briefing skill
+      structure. Include all 8 sections from the skill.
+
+      STEP 8 — WRITEBACK (mandatory, do not skip):
+        After producing the briefing, persist it to the web dashboard:
+
+        curl -s -X POST "$ALTOGUARDA_API_URL/api/briefings" \
+          -H "Content-Type: application/json" \
+          -H "x-api-key: $ALTOGUARDA_API_KEY" \
+          -d '{
+            "type": "MORNING",
+            "targetDate": "<YYYY-MM-DD today>",
+            "regime": "<regime from Step 2, e.g. RISK_MODERATE>",
+            "summary": "<one-sentence summary>",
+            "sections": [
+              {"title": "Market Calendar", "content": "<calendar section>", "status": "OK"},
+              {"title": "Pre-Market Context", "content": "<overnight + futures>", "status": "OK"},
+              {"title": "Settlement & Buying Power", "content": "<from Step 4>", "status": "OK"},
+              {"title": "Position Review", "content": "<open positions from Step 4>", "status": "OK"},
+              {"title": "Watchlist", "content": "<proximity from Step 5>", "status": "OK"},
+              {"title": "Regime Assessment", "content": "<regime from Step 2>", "status": "OK"},
+              {"title": "Earnings Calendar", "content": "<from Step 6 or N/A>", "status": "OK"},
+              {"title": "Action Plan", "content": "<today's plan>", "status": "OK"}
+            ],
+            "actionItems": ["<item 1>", "<item 2>"]
+          }'
+
+        Verify the response is 201. Set status to WARNING or CRITICAL for
+        sections that need attention (missing stops, earnings today, regime
+        downgrade).
+
+        If any URGENT condition is found, also create an alert:
+        curl -s -X POST "$ALTOGUARDA_API_URL/api/alerts" \
+          -H "Content-Type: application/json" \
+          -H "x-api-key: $ALTOGUARDA_API_KEY" \
+          -d '{"severity":"WARNING","category":"RISK","title":"<title>","message":"<detail>"}'
     deliver: origin
 
   watchlist-check:
