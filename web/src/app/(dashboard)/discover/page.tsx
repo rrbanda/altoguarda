@@ -23,6 +23,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { cn, formatCurrency } from "@/lib/utils";
 import { Card } from "@/components/ui/Card";
+import { Progress } from "@/components/ui/Progress";
 import { Skeleton, TableRowSkeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import {
@@ -246,11 +247,20 @@ function CandidateCard({ c, onAnalyze, isAnalyzing }: { c: ScanCandidateRow; onA
 
 /* ── Live Scan Progress ──────────────────────────────────── */
 
-function formatToolName(tool: string): string {
-  return tool
-    .replace(/^mcp__momentum_mcp__/, "")
-    .replace(/_/g, " ")
-    .replace(/^(get|analyze|detect|fetch) /, "");
+const TOOL_LABELS: Record<string, { icon: string; label: string }> = {
+  get_tv_analysis:     { icon: "📊", label: "TradingView Analysis" },
+  get_fundamentals:    { icon: "📈", label: "Fundamentals Check" },
+  get_historical_data: { icon: "📉", label: "Historical Price Data" },
+  analyze_technicals:  { icon: "🔬", label: "Technical Analysis" },
+  detect_macro_regime: { icon: "🌍", label: "Macro Regime Detection" },
+  analyze_breadth:     { icon: "📋", label: "Market Breadth" },
+};
+
+function formatToolName(tool: string): { icon: string; label: string } {
+  const key = tool.replace(/^mcp__momentum_mcp__/, "");
+  if (TOOL_LABELS[key]) return TOOL_LABELS[key];
+  const label = key.replace(/_/g, " ").replace(/^(get|analyze|detect|fetch) /, "");
+  return { icon: "🔧", label: label.charAt(0).toUpperCase() + label.slice(1) };
 }
 
 function LiveScanProgress({
@@ -268,87 +278,170 @@ function LiveScanProgress({
   const pct = total > 0 ? Math.round((progress / total) * 100) : 0;
   const mins = Math.floor(elapsedSeconds / 60);
   const secs = elapsedSeconds % 60;
+  const toolInfo = lastTool ? formatToolName(lastTool) : null;
+  const doneCount = candidates.filter((c) => c.status === "done").length;
+  const analyzingCount = candidates.filter((c) => c.status === "analyzing").length;
 
   return (
-    <Card className="border-accent/30 bg-accent/[0.04] overflow-hidden">
-      {/* Header */}
-      <div className="flex items-center justify-between px-4 pt-4 pb-2">
-        <div className="flex items-center gap-3">
-          <div className="relative">
-            <Loader2 className="h-5 w-5 text-accent animate-spin" />
-            <span className="absolute -top-1 -right-1 h-2 w-2 rounded-full bg-profit animate-pulse" />
-          </div>
-          <div>
-            <p className="text-sm font-semibold">
-              {total > 0 ? `Scanning ${total} candidates` : "Starting scan…"}
-              {currentSymbol && (
-                <span className="text-accent ml-1.5">· {currentSymbol}</span>
-              )}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {total > 0
-                ? `${progress}/${total} analyzed · ${mins}:${secs.toString().padStart(2, "0")} elapsed`
-                : "Connecting to agent…"}
-              {!isConnected && total > 0 && " · reconnecting…"}
-            </p>
-          </div>
+    <div className="space-y-4 animate-fade-up">
+      {/* Hero Banner */}
+      <div className="relative overflow-hidden rounded-2xl border border-accent/20 bg-gradient-to-br from-accent/[0.06] via-transparent to-profit/[0.03]">
+        {/* Subtle animated background */}
+        <div className="absolute inset-0 opacity-[0.03]">
+          <div className="absolute top-0 left-0 h-32 w-32 rounded-full bg-accent blur-3xl animate-float-1" />
+          <div className="absolute bottom-0 right-0 h-24 w-24 rounded-full bg-profit blur-3xl animate-float-2" />
         </div>
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-bold tabular-nums text-accent">{pct}%</span>
-          <button
-            onClick={onStop}
-            disabled={isCancelling}
-            className="flex items-center gap-1 rounded-md border border-loss/30 bg-loss/10 px-2 py-1 text-xs font-medium text-loss hover:bg-loss/20 transition-colors disabled:opacity-50"
-            title="Stop scan"
-          >
-            {isCancelling ? (
-              <Loader2 className="h-3 w-3 animate-spin" />
-            ) : (
-              <Square className="h-3 w-3 fill-current" />
+
+        <div className="relative p-5 space-y-4">
+          {/* Header row */}
+          <div className="flex items-start justify-between">
+            <div className="flex items-center gap-3">
+              <div className="relative rounded-xl bg-accent/10 p-2.5">
+                <Radar className="h-6 w-6 text-accent animate-spin" style={{ animationDuration: "3s" }} />
+                <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-profit ring-2 ring-card animate-pulse" />
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-foreground">
+                  {total > 0 ? (
+                    <>
+                      Scanning <span className="gradient-text">{total} candidates</span>
+                    </>
+                  ) : (
+                    "Initializing scan…"
+                  )}
+                </h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {total > 0
+                    ? "AI agent analyzing each stock with multiple data sources"
+                    : "Fetching market movers and building candidate universe"}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3">
+              {/* Timer & live badge */}
+              <div className="text-right">
+                <span className="text-base font-bold tabular-nums text-muted-foreground">
+                  {mins}:{secs.toString().padStart(2, "0")}
+                </span>
+                {isConnected && (
+                  <div className="flex items-center justify-end gap-1 mt-0.5">
+                    <span className="h-1.5 w-1.5 rounded-full bg-profit animate-pulse" />
+                    <span className="text-[10px] text-profit font-semibold tracking-wide">LIVE</span>
+                  </div>
+                )}
+                {!isConnected && total > 0 && (
+                  <div className="flex items-center justify-end gap-1 mt-0.5">
+                    <Loader2 className="h-2.5 w-2.5 text-muted-foreground animate-spin" />
+                    <span className="text-[10px] text-muted-foreground font-medium">RECONNECTING</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Stop button */}
+              <button
+                onClick={onStop}
+                disabled={isCancelling}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-loss/30 bg-loss/10 px-3 py-1.5 text-xs font-medium text-loss transition-all hover:bg-loss/20 hover:border-loss/50 tap-scale disabled:opacity-50"
+                title="Stop scan"
+              >
+                {isCancelling ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Square className="h-3 w-3 fill-current" />
+                )}
+                Stop
+              </button>
+            </div>
+          </div>
+
+          {/* Stats row */}
+          <div className="flex items-center gap-4">
+            <div className="flex items-center gap-1.5 rounded-lg bg-muted/50 px-2.5 py-1">
+              <BarChart3 className="h-3.5 w-3.5 text-accent" />
+              <span className="text-xs font-semibold tabular-nums">{progress}/{total}</span>
+              <span className="text-[10px] text-muted-foreground">analyzed</span>
+            </div>
+            {doneCount > 0 && (
+              <div className="flex items-center gap-1.5 rounded-lg bg-profit/10 px-2.5 py-1">
+                <TrendingUp className="h-3.5 w-3.5 text-profit" />
+                <span className="text-xs font-semibold tabular-nums text-profit">{doneCount}</span>
+                <span className="text-[10px] text-profit/70">scored</span>
+              </div>
             )}
-            Stop
-          </button>
+            {analyzingCount > 0 && (
+              <div className="flex items-center gap-1.5 rounded-lg bg-accent/10 px-2.5 py-1">
+                <Microscope className="h-3.5 w-3.5 text-accent" />
+                <span className="text-xs font-semibold tabular-nums text-accent">{analyzingCount}</span>
+                <span className="text-[10px] text-accent/70">in progress</span>
+              </div>
+            )}
+            <div className="ml-auto text-sm font-bold tabular-nums text-accent">
+              {pct}%
+            </div>
+          </div>
+
+          {/* Progress bar */}
+          <Progress value={pct} className="h-2" />
         </div>
       </div>
 
-      {/* Progress bar */}
-      <div className="mx-4 mb-3 h-1.5 rounded-full bg-muted">
-        <div
-          className="h-full rounded-full bg-accent transition-all duration-500"
-          style={{ width: `${pct}%` }}
-        />
-      </div>
-
-      {/* Current tool call */}
-      {(lastTool || agentText) && (
-        <div className="mx-4 mb-3 rounded-lg bg-muted/50 px-3 py-2">
-          {lastTool && (
-            <p className="text-xs font-medium text-accent truncate">
-              🔧 {formatToolName(lastTool)}
-              {lastToolLabel && (
-                <span className="text-muted-foreground ml-1">· {lastToolLabel}</span>
-              )}
-            </p>
-          )}
-          {agentText && (
-            <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-2">
-              {agentText}
-            </p>
-          )}
-        </div>
+      {/* Active tool detail card */}
+      {(toolInfo || agentText) && currentSymbol && (
+        <Card className="overflow-hidden p-0 animate-fade-up" noHover>
+          <div className="h-1 progress-gradient-accent" />
+          <div className="p-4 space-y-2">
+            <div className="flex items-center gap-3">
+              <div className="rounded-lg bg-accent/10 p-2">
+                <Microscope className="h-5 w-5 text-accent animate-persona-working" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-bold text-foreground">{currentSymbol}</span>
+                  {toolInfo && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-accent/10 px-2 py-0.5 text-[10px] font-medium text-accent">
+                      {toolInfo.icon} {toolInfo.label}
+                    </span>
+                  )}
+                </div>
+                {lastToolLabel && (
+                  <p className="text-[11px] text-muted-foreground mt-0.5 truncate">
+                    {lastToolLabel}
+                  </p>
+                )}
+              </div>
+              <Loader2 className="h-4 w-4 text-accent animate-spin shrink-0" />
+            </div>
+            {agentText && (
+              <div className="rounded-lg bg-muted/40 px-3 py-2">
+                <p className="text-[11px] leading-relaxed text-foreground/70 line-clamp-2">
+                  {agentText}
+                </p>
+              </div>
+            )}
+          </div>
+        </Card>
       )}
 
-      {/* Per-stock grid */}
+      {/* Stock grid */}
       {candidates.length > 0 && (
-        <div className="px-4 pb-4">
-          <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-1.5">
+        <div className="rounded-2xl border border-border/50 bg-card/50 p-4">
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Candidate Universe
+            </span>
+            <span className="text-[10px] text-muted-foreground tabular-nums">
+              {doneCount} of {total} complete
+            </span>
+          </div>
+          <div className="grid grid-cols-5 sm:grid-cols-7 md:grid-cols-9 lg:grid-cols-10 gap-2">
             {candidates.map((c) => (
               <ScanStockChip key={c.symbol} candidate={c} isCurrent={c.symbol === currentSymbol} />
             ))}
           </div>
         </div>
       )}
-    </Card>
+    </div>
   );
 }
 
@@ -362,37 +455,58 @@ function ScanStockChip({
   return (
     <div
       className={cn(
-        "flex flex-col items-center rounded-md px-1.5 py-1 text-center transition-all",
-        isCurrent && "bg-accent/15 ring-1 ring-accent/40 scale-105",
-        c.status === "done" && "bg-profit/10",
-        c.status === "pending" && "bg-muted/50 opacity-60",
-        c.status === "analyzing" && !isCurrent && "bg-accent/10"
+        "group relative flex flex-col items-center rounded-xl border px-2 py-2 text-center transition-all duration-300",
+        isCurrent && "border-accent/50 bg-accent/10 shadow-sm shadow-accent/10 scale-[1.04]",
+        c.status === "done" && !isCurrent && "border-profit/30 bg-profit/[0.06]",
+        c.status === "pending" && "border-transparent bg-muted/30 opacity-50",
+        c.status === "analyzing" && !isCurrent && "border-accent/20 bg-accent/[0.04]"
       )}
     >
+      {/* Active glow ring */}
+      {isCurrent && (
+        <div className="absolute inset-0 rounded-xl ring-1 ring-accent/30 animate-pulse" />
+      )}
+
+      {/* Symbol */}
       <span
         className={cn(
-          "text-[10px] font-bold leading-tight",
+          "text-[11px] font-bold leading-tight tracking-wide",
           isCurrent && "text-accent",
-          c.status === "done" && "text-profit",
-          c.status === "pending" && "text-muted-foreground"
+          c.status === "done" && !isCurrent && "text-profit",
+          c.status === "pending" && "text-muted-foreground",
+          c.status === "analyzing" && !isCurrent && "text-accent/70"
         )}
       >
         {c.symbol}
       </span>
-      {c.status === "analyzing" && (
-        <Loader2 className="h-2.5 w-2.5 text-accent animate-spin mt-0.5" />
-      )}
-      {c.status === "done" && (
-        <span className="text-[8px] text-profit mt-0.5">✓</span>
-      )}
-      {c.status === "pending" && c.changePct != null && (
-        <span className={cn(
-          "text-[8px] mt-0.5",
-          c.changePct > 0 ? "text-profit" : c.changePct < 0 ? "text-loss" : "text-muted-foreground"
-        )}>
-          {c.changePct > 0 ? "+" : ""}{c.changePct.toFixed(1)}%
-        </span>
-      )}
+
+      {/* Status indicator */}
+      <div className="mt-1 flex items-center justify-center h-4">
+        {c.status === "analyzing" && (
+          <Loader2 className="h-3 w-3 text-accent animate-spin" />
+        )}
+        {c.status === "done" && (
+          <svg width="14" height="14" viewBox="0 0 14 14">
+            <circle cx="7" cy="7" r="6" fill="currentColor" className="text-profit/20" />
+            <polyline
+              points="4.5,7 6.2,8.8 9.5,5.2"
+              fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"
+              className="text-profit"
+            />
+          </svg>
+        )}
+        {c.status === "pending" && c.changePct != null && (
+          <span className={cn(
+            "text-[9px] font-medium tabular-nums",
+            c.changePct > 0 ? "text-profit/70" : c.changePct < 0 ? "text-loss/70" : "text-muted-foreground"
+          )}>
+            {c.changePct > 0 ? "+" : ""}{c.changePct.toFixed(1)}%
+          </span>
+        )}
+        {c.status === "pending" && c.changePct == null && (
+          <span className="h-1 w-4 rounded-full bg-muted" />
+        )}
+      </div>
     </div>
   );
 }
