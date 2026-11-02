@@ -7,15 +7,31 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/api/auth-guard";
 import {
   getLatestScanWithCandidates,
+  failScanRun,
   submitScanResults,
 } from "@/lib/services/discovery-service";
+
+const STALE_SCAN_MS = 10 * 60 * 1000; // 10 minutes
 
 export async function GET(req: NextRequest) {
   const { error } = await requireAuth();
   if (error) return error;
 
   try {
-    const { scan, candidates } = await getLatestScanWithCandidates();
+    let { scan, candidates } = await getLatestScanWithCandidates();
+
+    // Auto-expire stale RUNNING scans — prevents the UI from showing
+    // "scanning" forever when the agent fails silently.
+    if (scan && scan.status === "RUNNING") {
+      const age = Date.now() - new Date(scan.startedAt).getTime();
+      if (age > STALE_SCAN_MS) {
+        scan = await failScanRun(
+          scan.scanId,
+          "Scan timed out — the agent did not respond in time. Try again."
+        );
+      }
+    }
+
     return NextResponse.json({ scan, candidates });
   } catch (err) {
     console.error("[discover] GET error:", err);
