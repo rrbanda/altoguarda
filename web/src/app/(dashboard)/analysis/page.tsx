@@ -23,12 +23,21 @@ import {
   Microscope,
   Sparkles,
   ArrowRight,
+  Trash2,
 } from "lucide-react";
+import { toast } from "sonner";
 import { cn, formatCurrency } from "@/lib/utils";
 import { Card } from "@/components/ui/Card";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState, GettingStartedSteps } from "@/components/ui/EmptyState";
 import { FreshnessIndicator } from "@/components/ui/FreshnessIndicator";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/Dialog";
 import { useProposals } from "@/lib/hooks/use-proposals";
 import {
   useTriggerAnalysis,
@@ -590,7 +599,7 @@ function AnalysisListItem({
    Verdict Hero (Top of Detail Panel)
    ================================================================ */
 
-function VerdictHero({ entry }: { entry: AnalysisEntry }) {
+function VerdictHero({ entry, onDelete }: { entry: AnalysisEntry; onDelete: () => void }) {
   const conviction = getConviction(entry.convictionRating);
   const rr = rewardToRisk(entry);
 
@@ -700,6 +709,29 @@ function VerdictHero({ entry }: { entry: AnalysisEntry }) {
           >
             {entry.status}
           </span>
+          {/* Delete button */}
+          {entry.status !== "APPROVED" && (
+            <button
+              onClick={onDelete}
+              className="ml-auto rounded-md px-2 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-loss/10 hover:text-loss"
+              title="Delete analysis"
+            >
+              <Trash2 className="h-3 w-3" />
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Delete button fallback when no identity chips */}
+      {!entry.instrumentIdentity && entry.status !== "APPROVED" && (
+        <div className="mt-4">
+          <button
+            onClick={onDelete}
+            className="flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-loss/10 hover:text-loss"
+            title="Delete analysis"
+          >
+            <Trash2 className="h-3 w-3" /> Delete
+          </button>
         </div>
       )}
     </div>
@@ -1293,6 +1325,10 @@ function AnalysisPageInner() {
   const [activePhase, setActivePhase] = useState<PhaseKey | null>(null);
   const [runningSymbol, setRunningSymbol] = useState<string | null>(null);
 
+  // Delete state
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; symbol: string } | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
   // Auto-select from URL params or first item
   useEffect(() => {
     const urlSymbol = searchParams.get("symbol");
@@ -1333,6 +1369,31 @@ function AnalysisPageInner() {
     },
     [triggerAnalysis]
   );
+
+  // Delete handler
+  const handleDeleteConfirm = useCallback(async () => {
+    if (!deleteTarget) return;
+    setIsDeleting(true);
+    try {
+      const res = await fetch(`/api/proposals/${deleteTarget.id}`, { method: "DELETE" });
+      if (res.ok) {
+        toast.success("Analysis deleted", { description: `${deleteTarget.symbol} removed` });
+        if (selectedId === deleteTarget.id) {
+          setSelectedId(null);
+          setActivePhase(null);
+        }
+      } else {
+        const data = await res.json().catch(() => ({}));
+        toast.error("Delete failed", { description: data.error ?? "Unknown error" });
+      }
+    } catch {
+      toast.error("Delete failed", { description: "Network error" });
+    } finally {
+      setIsDeleting(false);
+      setDeleteTarget(null);
+      mutate();
+    }
+  }, [deleteTarget, selectedId, mutate]);
 
   // Keyboard navigation
   useEffect(() => {
@@ -1460,7 +1521,10 @@ function AnalysisPageInner() {
           ) : selected ? (
             <>
               {/* Verdict Hero */}
-              <VerdictHero entry={selected} />
+              <VerdictHero
+                entry={selected}
+                onDelete={() => setDeleteTarget({ id: selected.proposalId, symbol: selected.symbol })}
+              />
 
               {/* Pipeline Journey */}
               {hasAnyAnalysis(selected) && (
@@ -1510,6 +1574,37 @@ function AnalysisPageInner() {
           )}
         </div>
       </div>
+
+      {/* Delete confirmation dialog */}
+      <Dialog open={!!deleteTarget} onOpenChange={(v) => !v && setDeleteTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete Analysis</DialogTitle>
+            <DialogDescription>
+              Delete the analysis for <strong>{deleteTarget?.symbol}</strong>?
+              This removes the proposal and all its analysis data. This cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="mt-4 flex items-center gap-3">
+            <button
+              onClick={handleDeleteConfirm}
+              disabled={isDeleting}
+              className="flex-1 rounded-xl bg-loss/90 px-4 py-2.5 text-sm font-semibold text-white transition-all hover:bg-loss active:scale-[0.98] disabled:opacity-50"
+            >
+              {isDeleting ? (
+                <span className="flex items-center justify-center gap-2"><Loader2 className="h-4 w-4 animate-spin" /> Deleting...</span>
+              ) : "Delete"}
+            </button>
+            <button
+              onClick={() => setDeleteTarget(null)}
+              disabled={isDeleting}
+              className="flex-1 rounded-xl bg-muted px-4 py-2.5 text-sm font-semibold text-muted-foreground transition-all hover:bg-muted/80 active:scale-[0.98]"
+            >
+              Cancel
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Keyboard hints (subtle) */}
       <div className="hidden lg:flex items-center justify-center gap-4 text-[10px] text-muted-foreground/50 pb-2">

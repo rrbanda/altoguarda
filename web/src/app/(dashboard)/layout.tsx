@@ -6,7 +6,6 @@ import { Sidebar } from "@/components/shell/Sidebar";
 import { CommandPalette } from "@/components/shell/CommandPalette";
 import { cn } from "@/lib/utils";
 import { useUnreadAlertCount } from "@/lib/hooks/use-alerts";
-import { useProposals } from "@/lib/hooks/use-proposals";
 import { useHealth } from "@/lib/hooks/use-health";
 import type { ServiceHealth } from "@/types/trading";
 
@@ -18,10 +17,7 @@ export default function DashboardLayout({
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   const { count: unreadAlerts } = useUnreadAlertCount();
-  const { data: proposalData } = useProposals({ status: "PENDING" });
   const { data: healthData } = useHealth();
-
-  const pendingApprovals = proposalData?.proposals?.length ?? 0;
 
   // Map API health status to the ServiceHealth type the Header expects
   const systemHealth: ServiceHealth =
@@ -40,7 +36,6 @@ export default function DashboardLayout({
       <Sidebar
         collapsed={sidebarCollapsed}
         onToggle={() => setSidebarCollapsed(!sidebarCollapsed)}
-        pendingApprovals={pendingApprovals}
         unreadAlerts={unreadAlerts}
       />
       <main

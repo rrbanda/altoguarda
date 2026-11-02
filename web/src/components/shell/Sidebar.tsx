@@ -8,7 +8,6 @@ import {
   Microscope,
   Eye,
   FileText,
-  ShieldCheck,
   ClipboardList,
   Wallet,
   BarChart3,
@@ -41,7 +40,6 @@ const navItems: NavItem[] = [
   { label: "Analysis", href: "/analysis", icon: Microscope },
   { label: "Watchlist", href: "/watchlist", icon: Eye },
   { label: "Proposals", href: "/proposals", icon: FileText },
-  { label: "Approvals", href: "/approvals", icon: ShieldCheck },
   { label: "Orders", href: "/orders", icon: ClipboardList },
   { label: "Positions", href: "/positions", icon: Wallet },
   { label: "Performance", href: "/performance", icon: BarChart3 },
@@ -58,20 +56,17 @@ const navItems: NavItem[] = [
 interface SidebarProps {
   collapsed: boolean;
   onToggle: () => void;
-  pendingApprovals?: number;
   unreadAlerts?: number;
 }
 
 export function Sidebar({
   collapsed,
   onToggle,
-  pendingApprovals = 0,
   unreadAlerts = 0,
 }: SidebarProps) {
   const pathname = usePathname();
 
   const getBadge = (href: string): number | undefined => {
-    if (href === "/approvals" && pendingApprovals > 0) return pendingApprovals;
     if (href === "/alerts" && unreadAlerts > 0) return unreadAlerts;
     return undefined;
   };

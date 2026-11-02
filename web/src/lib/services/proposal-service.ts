@@ -341,6 +341,26 @@ export async function getProposal(proposalId: string) {
   return { ...proposal, approvals: proposalApprovals };
 }
 
+/** Delete a proposal — blocks deletion of APPROVED proposals that may have orders */
+export async function deleteProposal(proposalId: string): Promise<void> {
+  const [proposal] = await db
+    .select()
+    .from(proposals)
+    .where(eq(proposals.proposalId, proposalId))
+    .limit(1);
+
+  if (!proposal) throw new Error("Proposal not found");
+  if (proposal.status === "APPROVED") {
+    throw new Error("Cannot delete an approved proposal — it may have submitted orders");
+  }
+
+  // Delete associated approvals first (FK constraint)
+  await db.delete(approvals).where(eq(approvals.proposalId, proposalId));
+  await db.delete(proposals).where(eq(proposals.proposalId, proposalId));
+
+  await emitEvent("proposal.deleted", { proposalId, symbol: proposal.symbol });
+}
+
 /** Expire stale proposals and approvals */
 export async function expireStaleProposals(): Promise<number> {
   const now = new Date();
