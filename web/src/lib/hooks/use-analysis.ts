@@ -82,6 +82,26 @@ export function useTriggerAnalysis() {
   return useSWRMutation("/api/analysis/trigger", triggerAnalysis);
 }
 
+/* ── Cancel a running analysis ──────────────────────────── */
+
+async function cancelAnalysis(
+  url: string,
+  { arg }: { arg: { symbol: string } }
+): Promise<{ status: string; message: string }> {
+  const resp = await fetch(`${url}?symbol=${arg.symbol}`, {
+    method: "DELETE",
+  });
+  if (!resp.ok) {
+    const body = await resp.json().catch(() => ({ error: "Cancel failed" }));
+    throw new Error(body.error ?? `Cancel failed (${resp.status})`);
+  }
+  return resp.json();
+}
+
+export function useCancelAnalysis() {
+  return useSWRMutation("/api/analysis/trigger", cancelAnalysis);
+}
+
 /* ── Active runs polling ────────────────────────────────── */
 
 export function useAnalysisRuns(enabled = true) {

@@ -39,6 +39,7 @@ interface AnalysisRun {
 }
 
 const activeRuns = new Map<string, AnalysisRun>();
+const abortControllers = new Map<string, AbortController>();
 
 const COOLDOWN_MS = 2 * 60 * 1000; // 2 minutes per symbol
 
@@ -231,6 +232,41 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ runs });
 }
 
+/* ── DELETE to cancel a running analysis ────────────────── */
+
+export async function DELETE(req: NextRequest) {
+  const { error } = await requireAuth();
+  if (error) return error;
+
+  const symbol = req.nextUrl.searchParams.get("symbol")?.toUpperCase();
+  if (!symbol) {
+    return NextResponse.json({ error: "symbol query param required" }, { status: 400 });
+  }
+
+  const run = activeRuns.get(symbol);
+  if (!run || run.status !== "RUNNING") {
+    return NextResponse.json(
+      { error: "No running analysis found", symbol },
+      { status: 404 }
+    );
+  }
+
+  run.status = "FAILED";
+  // Signal the abort controller if one exists
+  const ctrl = abortControllers.get(symbol);
+  if (ctrl) {
+    ctrl.abort();
+    abortControllers.delete(symbol);
+  }
+
+  return NextResponse.json({
+    runId: run.runId,
+    symbol,
+    status: "CANCELLED",
+    message: `Analysis for ${symbol} has been cancelled.`,
+  });
+}
+
 /* ── Agent call ─────────────────────────────────────────── */
 
 async function triggerAgentAnalysis(
@@ -258,29 +294,41 @@ async function triggerAgentAnalysis(
     pastLessons
   );
 
-  const resp = await fetch(`${hermesApiUrl()}/chat/completions`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${hermesApiKey()}`,
-    },
-    body: JSON.stringify({
-      model: hermesModel(),
-      messages: [
-        {
-          role: "system",
-          content:
-            "You are the Altoguarda trading assistant. Execute the requested multi-perspective analysis precisely, using all 6 phases of the analysis pipeline.",
-        },
-        { role: "user", content: prompt },
-      ],
-      stream: false,
-    }),
-    signal: AbortSignal.timeout(300_000), // 5 min timeout for full analysis
-  });
+  // Create an AbortController so the DELETE handler can cancel this request
+  const ac = new AbortController();
+  abortControllers.set(symbol, ac);
 
-  if (!resp.ok) {
-    const body = await resp.text().catch(() => "");
-    throw new Error(`Agent responded ${resp.status}: ${body.slice(0, 200)}`);
+  // Combine user-cancel with a 5-min timeout
+  const timeout = AbortSignal.timeout(300_000);
+  timeout.addEventListener("abort", () => ac.abort(timeout.reason), { once: true });
+
+  try {
+    const resp = await fetch(`${hermesApiUrl()}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${hermesApiKey()}`,
+      },
+      body: JSON.stringify({
+        model: hermesModel(),
+        messages: [
+          {
+            role: "system",
+            content:
+              "You are the Altoguarda trading assistant. Execute the requested multi-perspective analysis precisely, using all 6 phases of the analysis pipeline.",
+          },
+          { role: "user", content: prompt },
+        ],
+        stream: false,
+      }),
+      signal: ac.signal,
+    });
+
+    if (!resp.ok) {
+      const body = await resp.text().catch(() => "");
+      throw new Error(`Agent responded ${resp.status}: ${body.slice(0, 200)}`);
+    }
+  } finally {
+    abortControllers.delete(symbol);
   }
 }

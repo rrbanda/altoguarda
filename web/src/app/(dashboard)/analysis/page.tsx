@@ -24,6 +24,7 @@ import {
   Sparkles,
   ArrowRight,
   Trash2,
+  StopCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn, formatCurrency } from "@/lib/utils";
@@ -41,6 +42,7 @@ import {
 import { useProposals } from "@/lib/hooks/use-proposals";
 import {
   useTriggerAnalysis,
+  useCancelAnalysis,
   useAnalysisRuns,
   type AnalysisRun,
 } from "@/lib/hooks/use-analysis";
@@ -333,10 +335,12 @@ function AnalysisCommandBar({
   proposals,
   runningSymbol,
   onTrigger,
+  onCancel,
 }: {
   proposals: AnalysisEntry[];
   runningSymbol: string | null;
   onTrigger: (symbol: string) => void;
+  onCancel?: () => void;
 }) {
   const [input, setInput] = useState("");
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -435,18 +439,28 @@ function AnalysisCommandBar({
           placeholder="Enter ticker..."
           className="flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground outline-none disabled:opacity-60"
         />
-        <button
-          onClick={handleSubmit}
-          disabled={isRunning || !input.trim()}
-          className={cn(
-            "rounded-lg px-3 py-1 text-xs font-semibold transition-all tap-scale",
-            isRunning || !input.trim()
-              ? "bg-muted text-muted-foreground cursor-not-allowed"
-              : "bg-accent text-accent-foreground hover:brightness-110 shadow-[var(--shadow-sm)]"
-          )}
-        >
-          Analyze
-        </button>
+        {isRunning && onCancel ? (
+          <button
+            onClick={onCancel}
+            className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1 text-xs font-semibold text-red-500 transition-all hover:bg-red-500/20 tap-scale"
+          >
+            <StopCircle className="h-3 w-3" />
+            Stop
+          </button>
+        ) : (
+          <button
+            onClick={handleSubmit}
+            disabled={isRunning || !input.trim()}
+            className={cn(
+              "rounded-lg px-3 py-1 text-xs font-semibold transition-all tap-scale",
+              isRunning || !input.trim()
+                ? "bg-muted text-muted-foreground cursor-not-allowed"
+                : "bg-accent text-accent-foreground hover:brightness-110 shadow-[var(--shadow-sm)]"
+            )}
+          >
+            Analyze
+          </button>
+        )}
       </div>
 
       {/* Autocomplete dropdown */}
@@ -1291,7 +1305,7 @@ function PersonaAvatar({
 
 /* ── Live Analysis Panel (Real Agent Events) ─────────────── */
 
-function LiveAnalysisPanel({ symbol }: { symbol: string }) {
+function LiveAnalysisPanel({ symbol, onCancel }: { symbol: string; onCancel?: () => void }) {
   const stream = useAnalysisStream(symbol);
 
   const totalPhases = LIVE_PHASES.length;
@@ -1340,15 +1354,27 @@ function LiveAnalysisPanel({ symbol }: { symbol: string }) {
               </p>
             </div>
           </div>
-          <div className="text-right">
-            <span className="text-lg font-bold tabular-nums text-muted-foreground">
-              {formatElapsed(stream.elapsedSeconds)}
-            </span>
-            {stream.isConnected && (
-              <div className="flex items-center justify-end gap-1 mt-0.5">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                <span className="text-[10px] text-emerald-500 font-medium">LIVE</span>
-              </div>
+          <div className="flex items-center gap-3">
+            <div className="text-right">
+              <span className="text-lg font-bold tabular-nums text-muted-foreground">
+                {formatElapsed(stream.elapsedSeconds)}
+              </span>
+              {stream.isConnected && (
+                <div className="flex items-center justify-end gap-1 mt-0.5">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  <span className="text-[10px] text-emerald-500 font-medium">LIVE</span>
+                </div>
+              )}
+            </div>
+            {onCancel && !stream.isComplete && (
+              <button
+                onClick={onCancel}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs font-medium text-red-500 transition-all hover:bg-red-500/20 hover:border-red-500/50 tap-scale"
+                title="Stop analysis"
+              >
+                <StopCircle className="h-3.5 w-3.5" />
+                Stop
+              </button>
             )}
           </div>
         </div>
@@ -1586,6 +1612,7 @@ function AnalysisPageInner() {
   const searchParams = useSearchParams();
   const { data, isLoading, mutate } = useProposals({ limit: 50 });
   const { trigger: triggerAnalysis, isMutating: isTriggering } = useTriggerAnalysis();
+  const { trigger: cancelAnalysis } = useCancelAnalysis();
   const { data: runsData } = useAnalysisRuns();
 
   const proposals = useMemo(
@@ -1671,6 +1698,22 @@ function AnalysisPageInner() {
     },
     [triggerAnalysis]
   );
+
+  // Cancel handler
+  const handleCancelAnalysis = useCallback(async () => {
+    if (!runningSymbol) return;
+    try {
+      await cancelAnalysis({ symbol: runningSymbol });
+      setRunningSymbol(null);
+      toast.info("Analysis cancelled", {
+        description: `Stopped analysis for ${runningSymbol}.`,
+      });
+    } catch {
+      toast.error("Cancel failed", {
+        description: "Could not cancel the analysis. It may have already completed.",
+      });
+    }
+  }, [runningSymbol, cancelAnalysis]);
 
   // Delete handler
   const handleDeleteConfirm = useCallback(async () => {
@@ -1791,6 +1834,7 @@ function AnalysisPageInner() {
             proposals={proposals}
             runningSymbol={runningSymbol}
             onTrigger={handleTriggerAnalysis}
+            onCancel={handleCancelAnalysis}
           />
 
           {/* Analysis list */}
@@ -1819,7 +1863,7 @@ function AnalysisPageInner() {
         <div className="min-w-0 space-y-5">
           {/* Running analysis — live experience */}
           {runningSymbol && !selected ? (
-            <LiveAnalysisPanel symbol={runningSymbol} />
+            <LiveAnalysisPanel symbol={runningSymbol} onCancel={handleCancelAnalysis} />
           ) : selected ? (
             <>
               {/* Verdict Hero */}
