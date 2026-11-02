@@ -245,6 +245,91 @@ function RiskCard({ data, label }: { data: RiskPerspective; label: string }) {
   );
 }
 
+/* ── Pipeline Navigation ────────────────────────────────── */
+
+const pipelineSteps = [
+  { id: "technical", num: 1, label: "Technical", sub: "Charts & RS", color: "blue" },
+  { id: "fundamental", num: 2, label: "Fundamental", sub: "Earnings & Value", color: "emerald" },
+  { id: "sentiment", num: 3, label: "Sentiment", sub: "Flow & Social", color: "violet" },
+  { id: "news", num: 4, label: "News", sub: "SEC & Catalysts", color: "amber" },
+  { id: "debate", num: 5, label: "Bull/Bear", sub: "Adversarial", color: "accent" },
+  { id: "risk", num: 6, label: "Risk Panel", sub: "3-Way Verdict", color: "accent" },
+] as const;
+
+const stepColors: Record<string, { circle: string; circleText: string; hoverBg: string; activeBg: string }> = {
+  blue: { circle: "bg-blue-500/20", circleText: "text-blue-500", hoverBg: "hover:bg-blue-500/10", activeBg: "bg-blue-500/10" },
+  emerald: { circle: "bg-emerald-500/20", circleText: "text-emerald-500", hoverBg: "hover:bg-emerald-500/10", activeBg: "bg-emerald-500/10" },
+  violet: { circle: "bg-violet-500/20", circleText: "text-violet-500", hoverBg: "hover:bg-violet-500/10", activeBg: "bg-violet-500/10" },
+  amber: { circle: "bg-amber-500/20", circleText: "text-amber-500", hoverBg: "hover:bg-amber-500/10", activeBg: "bg-amber-500/10" },
+  accent: { circle: "bg-accent/20", circleText: "text-accent", hoverBg: "hover:bg-accent/10", activeBg: "bg-accent/10" },
+};
+
+function hasStepData(entry: AnalysisEntry, stepId: string): boolean {
+  switch (stepId) {
+    case "technical": return !!entry.analystReports?.technical;
+    case "fundamental": return !!entry.analystReports?.fundamental;
+    case "sentiment": return !!entry.analystReports?.sentiment;
+    case "news": return !!entry.analystReports?.news;
+    case "debate": return !!(entry.bullCase || entry.bearCase || entry.debateSummary);
+    case "risk": return !!entry.riskAssessment;
+    default: return false;
+  }
+}
+
+function PipelineNav({ analyses }: { analyses: AnalysisEntry[] }) {
+  const firstEntry = analyses[0];
+
+  const scrollToSection = (stepId: string) => {
+    const el = document.getElementById(`section-${stepId}`);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+      el.classList.add("ring-2", "ring-accent/50");
+      setTimeout(() => el.classList.remove("ring-2", "ring-accent/50"), 2000);
+    }
+  };
+
+  return (
+    <div className="flex items-center gap-2 overflow-x-auto rounded-xl border border-border/50 bg-muted/20 px-3 py-2.5">
+      {pipelineSteps.map((step, i) => {
+        const colors = stepColors[step.color];
+        const filled = firstEntry ? hasStepData(firstEntry, step.id) : false;
+
+        return (
+          <div key={step.id} className="flex shrink-0 items-center gap-2">
+            {i > 0 && (
+              <div className={cn("h-px w-4", filled ? "bg-border" : "bg-border/30")} />
+            )}
+            <button
+              onClick={() => scrollToSection(step.id)}
+              className={cn(
+                "flex items-center gap-2 rounded-lg px-2 py-1.5 transition-all",
+                filled
+                  ? cn(colors.hoverBg, "cursor-pointer")
+                  : "opacity-40 cursor-default"
+              )}
+              disabled={!filled}
+              title={filled ? `Scroll to ${step.label} section` : `${step.label}: no data yet`}
+            >
+              <div className={cn(
+                "flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-bold transition-all",
+                filled ? cn(colors.circle, colors.circleText) : "bg-muted/50 text-muted-foreground"
+              )}>
+                {filled ? "✓" : step.num}
+              </div>
+              <div className="text-xs">
+                <div className={cn("font-semibold", filled ? "text-foreground" : "text-muted-foreground")}>
+                  {step.label}
+                </div>
+                <div className="text-muted-foreground">{step.sub}</div>
+              </div>
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 /* ── Full Analysis Card ────────────────────────────────── */
 
 function AnalysisCard({ entry }: { entry: AnalysisEntry }) {
@@ -341,7 +426,11 @@ function AnalysisCard({ entry }: { entry: AnalysisEntry }) {
             {analystPersonas.map((persona) => {
               const report = entry.analystReports?.[persona.key];
               if (!report) return null;
-              return <AnalystCard key={persona.key} persona={persona} report={report} />;
+              return (
+                <div key={persona.key} id={`section-${persona.key}`} className="scroll-mt-20 rounded-xl transition-all duration-500">
+                  <AnalystCard persona={persona} report={report} />
+                </div>
+              );
             })}
           </div>
         </div>
@@ -349,7 +438,7 @@ function AnalysisCard({ entry }: { entry: AnalysisEntry }) {
 
       {/* ── Bull vs Bear Debate ──────────────────────── */}
       {hasDebate && (
-        <div className="space-y-3">
+        <div id="section-debate" className="scroll-mt-20 space-y-3 rounded-xl transition-all duration-500">
           <h3 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
             <Scale className="h-3.5 w-3.5" />
             Bull / Bear Debate — Two-Round Adversarial Analysis
@@ -390,7 +479,7 @@ function AnalysisCard({ entry }: { entry: AnalysisEntry }) {
 
       {/* ── Three-Way Risk Panel ─────────────────────── */}
       {hasRisk && (
-        <div className="space-y-3">
+        <div id="section-risk" className="scroll-mt-20 space-y-3 rounded-xl transition-all duration-500">
           <h3 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
             <Shield className="h-3.5 w-3.5" />
             Risk Assessment Panel — Three-Way Debate
@@ -516,56 +605,8 @@ export default function AnalysisPage() {
         </div>
       </div>
 
-      {/* Pipeline explainer */}
-      <div className="flex items-center gap-3 overflow-x-auto rounded-xl border border-border/50 bg-muted/20 px-4 py-3">
-        <div className="flex shrink-0 items-center gap-2">
-          <div className="flex h-6 w-6 items-center justify-center rounded-full bg-blue-500/20 text-[10px] font-bold text-blue-500">1</div>
-          <div className="text-xs">
-            <div className="font-semibold text-foreground">Technical</div>
-            <div className="text-muted-foreground">Charts & RS</div>
-          </div>
-        </div>
-        <div className="h-px w-6 bg-border" />
-        <div className="flex shrink-0 items-center gap-2">
-          <div className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500/20 text-[10px] font-bold text-emerald-500">2</div>
-          <div className="text-xs">
-            <div className="font-semibold text-foreground">Fundamental</div>
-            <div className="text-muted-foreground">Earnings & Value</div>
-          </div>
-        </div>
-        <div className="h-px w-6 bg-border" />
-        <div className="flex shrink-0 items-center gap-2">
-          <div className="flex h-6 w-6 items-center justify-center rounded-full bg-violet-500/20 text-[10px] font-bold text-violet-500">3</div>
-          <div className="text-xs">
-            <div className="font-semibold text-foreground">Sentiment</div>
-            <div className="text-muted-foreground">Flow & Social</div>
-          </div>
-        </div>
-        <div className="h-px w-6 bg-border" />
-        <div className="flex shrink-0 items-center gap-2">
-          <div className="flex h-6 w-6 items-center justify-center rounded-full bg-amber-500/20 text-[10px] font-bold text-amber-500">4</div>
-          <div className="text-xs">
-            <div className="font-semibold text-foreground">News</div>
-            <div className="text-muted-foreground">SEC & Catalysts</div>
-          </div>
-        </div>
-        <div className="h-px w-6 bg-border" />
-        <div className="flex shrink-0 items-center gap-2">
-          <div className="flex h-6 w-6 items-center justify-center rounded-full bg-accent/20 text-[10px] font-bold text-accent">5</div>
-          <div className="text-xs">
-            <div className="font-semibold text-foreground">Bull/Bear</div>
-            <div className="text-muted-foreground">Adversarial</div>
-          </div>
-        </div>
-        <div className="h-px w-6 bg-border" />
-        <div className="flex shrink-0 items-center gap-2">
-          <div className="flex h-6 w-6 items-center justify-center rounded-full bg-accent/20 text-[10px] font-bold text-accent">6</div>
-          <div className="text-xs">
-            <div className="font-semibold text-foreground">Risk Panel</div>
-            <div className="text-muted-foreground">3-Way Verdict</div>
-          </div>
-        </div>
-      </div>
+      {/* Interactive Pipeline — clickable steps scroll to sections */}
+      <PipelineNav analyses={analyses} />
 
       {/* Content */}
       {isLoading ? (
