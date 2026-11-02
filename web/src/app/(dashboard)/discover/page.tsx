@@ -441,9 +441,9 @@ function LiveScanProgress({
               {doneCount} of {total} complete
             </span>
           </div>
-          <div className="grid grid-cols-5 sm:grid-cols-7 md:grid-cols-9 lg:grid-cols-10 gap-2">
-            {candidates.map((c) => (
-              <ScanStockChip key={c.symbol} candidate={c} isCurrent={c.symbol === currentSymbol} />
+          <div className="grid grid-cols-5 sm:grid-cols-7 md:grid-cols-8 lg:grid-cols-10 gap-2 auto-rows-fr">
+            {candidates.map((c, idx) => (
+              <ScanStockChip key={c.symbol} candidate={c} isCurrent={c.symbol === currentSymbol} index={idx + 1} />
             ))}
           </div>
         </div>
@@ -455,42 +455,49 @@ function LiveScanProgress({
 function ScanStockChip({
   candidate: c,
   isCurrent,
+  index,
 }: {
   candidate: ScanCandidate;
   isCurrent: boolean;
+  index: number;
 }) {
   return (
     <div
       className={cn(
-        "group relative flex flex-col items-center rounded-xl border px-2 py-2 text-center transition-all duration-300",
-        isCurrent && "border-accent/50 bg-accent/10 shadow-sm shadow-accent/10 scale-[1.04]",
+        "relative flex flex-col items-center justify-center rounded-xl border min-h-[64px] px-1 py-2 text-center transition-all duration-300",
+        isCurrent && "border-accent/50 bg-accent/10 shadow-md shadow-accent/10 scale-[1.03] z-10",
         c.status === "done" && !isCurrent && "border-profit/30 bg-profit/[0.06]",
-        c.status === "pending" && "border-transparent bg-muted/30 opacity-50",
+        c.status === "pending" && "border-border/40 bg-muted/20",
         c.status === "analyzing" && !isCurrent && "border-accent/20 bg-accent/[0.04]"
       )}
     >
-      {/* Active glow ring */}
+      {/* Glow ring for active */}
       {isCurrent && (
-        <div className="absolute inset-0 rounded-xl ring-1 ring-accent/30 animate-pulse" />
+        <div className="absolute inset-0 rounded-xl ring-1 ring-accent/40 animate-pulse" />
       )}
+
+      {/* Index number */}
+      <span className="absolute top-1 left-1.5 text-[8px] font-medium text-muted-foreground/50 tabular-nums">
+        {index}
+      </span>
 
       {/* Symbol */}
       <span
         className={cn(
-          "text-[11px] font-bold leading-tight tracking-wide",
+          "text-xs font-bold leading-tight tracking-wide",
           isCurrent && "text-accent",
           c.status === "done" && !isCurrent && "text-profit",
-          c.status === "pending" && "text-muted-foreground",
-          c.status === "analyzing" && !isCurrent && "text-accent/70"
+          c.status === "pending" && "text-foreground/60",
+          c.status === "analyzing" && !isCurrent && "text-accent/80"
         )}
       >
         {c.symbol}
       </span>
 
-      {/* Status indicator */}
-      <div className="mt-1 flex items-center justify-center h-4">
+      {/* Status row — fixed height for consistency */}
+      <div className="mt-1 flex items-center justify-center h-[16px]">
         {c.status === "analyzing" && (
-          <Loader2 className="h-3 w-3 text-accent animate-spin" />
+          <Loader2 className="h-3.5 w-3.5 text-accent animate-spin" />
         )}
         {c.status === "done" && (
           <svg width="14" height="14" viewBox="0 0 14 14">
@@ -504,14 +511,14 @@ function ScanStockChip({
         )}
         {c.status === "pending" && c.changePct != null && (
           <span className={cn(
-            "text-[9px] font-medium tabular-nums",
-            c.changePct > 0 ? "text-profit/70" : c.changePct < 0 ? "text-loss/70" : "text-muted-foreground"
+            "text-[11px] font-semibold tabular-nums",
+            c.changePct > 0 ? "text-profit" : c.changePct < 0 ? "text-loss" : "text-muted-foreground"
           )}>
             {c.changePct > 0 ? "+" : ""}{c.changePct.toFixed(1)}%
           </span>
         )}
         {c.status === "pending" && c.changePct == null && (
-          <span className="h-1 w-4 rounded-full bg-muted" />
+          <span className="text-[10px] text-muted-foreground">—</span>
         )}
       </div>
     </div>
