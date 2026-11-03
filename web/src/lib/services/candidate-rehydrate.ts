@@ -11,8 +11,10 @@ import type { Bar } from "@/lib/broker/types";
 import {
   runPreFilter,
   classifyVolumeSignal,
+  detectPivot,
   detectActionablePivot,
   buildDeterministicExplanation,
+  MAX_ABS_PIVOT_DISTANCE_PCT,
 } from "./scoring-engine";
 import { SPY_SYMBOL } from "./universe-builder";
 import {
@@ -83,6 +85,16 @@ export async function rehydrateActiveCandidates(): Promise<RehydrateResult> {
             return;
           }
 
+          const rawPivot = detectPivot(bars);
+          if (
+            rawPivot &&
+            Math.abs(rawPivot.distanceToPivotPct) > MAX_ABS_PIVOT_DISTANCE_PCT
+          ) {
+            // Keep row but force clear of non-actionable structure via null pivot below
+            console.info(
+              `[rehydrate] ${c.symbol}: clearing absurd pivot (${rawPivot.distanceToPivotPct.toFixed(1)}%)`
+            );
+          }
           const pivot = detectActionablePivot(bars);
           const volumeSignal = classifyVolumeSignal(bars);
           const explanation = buildDeterministicExplanation({

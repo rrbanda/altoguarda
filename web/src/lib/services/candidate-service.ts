@@ -199,8 +199,13 @@ async function updateCandidateFromScan(id: number, input: CandidateInput) {
       sepaDetails: input.sepaDetails,
       setupType: input.setupType ?? current?.setupType,
       currentPrice: input.currentPrice?.toString(),
-      pivotPrice: input.pivotPrice?.toString(),
-      distanceToPivotPct: input.distanceToPivotPct?.toString(),
+      // Always replace structure levels from scan/rehydrate — undefined clears stale pivots
+      pivotPrice:
+        input.pivotPrice != null ? input.pivotPrice.toString() : null,
+      distanceToPivotPct:
+        input.distanceToPivotPct != null
+          ? input.distanceToPivotPct.toString()
+          : null,
       volumeSignal: input.volumeSignal,
       relativeStrength: input.relativeStrength,
       explanation: input.explanation ?? current?.explanation,
