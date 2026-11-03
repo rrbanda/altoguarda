@@ -20,6 +20,7 @@
 | Document | Status | Purpose |
 |----------|--------|---------|
 | [**Discover**](00-product/feature-discovery.md) | **IMPLEMENTED** | Purpose, how to use, pipeline, APIs (AR-F02) — start here for Discover |
+| [Discover Tell · Show · Tell](00-product/feature-discovery-tell-show-tell.md) | **IMPLEMENTED** | Demo/onboarding script for Discover (layman walkthrough) |
 | [Analysis](00-product/feature-analysis.md) | DRAFT | Multi-perspective deep dive |
 | [Proposals](00-product/feature-proposals.md) | DRAFT | Trade proposals |
 | [Execution](00-product/feature-execution.md) | DRAFT | Approved execution path |

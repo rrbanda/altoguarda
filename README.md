@@ -38,7 +38,8 @@ The AI proposes. You decide. Deterministic code sizes risk and executes.
 
 **What it helps with:** fewer false positives (price/volume floors), tracking setups over days, clear “why this name,” and a clean path into human-approved execution.
 
-Full trader + engineering guide: [`docs/00-product/feature-discovery.md`](docs/00-product/feature-discovery.md).
+Full trader + engineering guide: [`docs/00-product/feature-discovery.md`](docs/00-product/feature-discovery.md).  
+Demo script (Tell · Show · Tell): [`docs/00-product/feature-discovery-tell-show-tell.md`](docs/00-product/feature-discovery-tell-show-tell.md).
 
 ---
 

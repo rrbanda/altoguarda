@@ -3,6 +3,8 @@
 **Status:** IMPLEMENTED (Phases A–E) · **PRD:** AR-F02 · **Decisions:** DEC-04, DEC-05, DEC-06  
 **Audience:** traders (how to use) → product/engineering (lifecycle, APIs, phases below)
 
+**Demo / walkthrough (Tell · Show · Tell):** [`feature-discovery-tell-show-tell.md`](feature-discovery-tell-show-tell.md)
+
 ---
 
 ## Purpose
