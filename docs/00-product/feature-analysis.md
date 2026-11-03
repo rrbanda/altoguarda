@@ -6,7 +6,8 @@
 **Related:** AR-F02 Discover · AR-F06 Trade proposal · AR-F07 Risk gateway · AR-F08 Human approval  
 **Skills:** `multi-perspective-analysis` (primary), `evaluate-setup`, `draft-trade-plan`, `risk-sizing`, `analyze-catalysts`, `assess-market-regime`  
 **Decision Refs:** DEC-05 (SEPA/VCP), DEC-06 (risk caps) · **ADRs:** ADR-0001 (no LLM order authority)  
-**Research basis:** [TradingAgents](https://arxiv.org/abs/2412.20138) (multi-persona analysts → debate → trader → risk) — **adapted** so the human trader is the portfolio manager; the LLM never approves or submits orders.
+**Research basis:** [TradingAgents](https://arxiv.org/abs/2412.20138) (multi-persona analysts → debate → trader → risk) — **adapted** so the human trader is the portfolio manager; the LLM never approves or submits orders.  
+**Clone study (patterns only, not vendored):** [`feature-analysis-tradingagents-research.md`](feature-analysis-tradingagents-research.md)
 
 **Demo walkthrough:** [`feature-analysis-tell-show-tell.md`](feature-analysis-tell-show-tell.md)
 
