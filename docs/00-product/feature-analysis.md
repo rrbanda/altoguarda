@@ -9,7 +9,8 @@
 **Research basis:** [TradingAgents](https://arxiv.org/abs/2412.20138) (multi-persona analysts → debate → trader → risk) — **adapted** so the human trader is the portfolio manager; the LLM never approves or submits orders.  
 **Clone study (patterns only, not vendored):** [`feature-analysis-tradingagents-research.md`](feature-analysis-tradingagents-research.md)
 
-**Demo walkthrough:** [`feature-analysis-tell-show-tell.md`](feature-analysis-tell-show-tell.md)
+**Demo walkthrough:** [`feature-analysis-tell-show-tell.md`](feature-analysis-tell-show-tell.md)  
+**Target UI/UX + journeys:** [`feature-analysis-ux-journey.md`](feature-analysis-ux-journey.md) (current page is a prototype — vision doc is the bar)
 
 ---
 
@@ -114,17 +115,19 @@ Summary for product/acceptance:
 
 ---
 
-## UX (paper)
+## UX (paper) — summary
 
-| State | Shows |
-|-------|--------|
-| Empty | Short education: what the committee does; how to start |
-| Live | Phase avatars, tool log, thinking/writing, elapsed time, cancel |
-| Complete | Verdict hero + pipeline stepper + phase detail |
-| Error / timeout | Clear fail message; allow retry after cooldown |
-| From Discover | Symbol + optional setup/levels pre-filled |
+Current UI is a **functional prototype** (usable, not the product bar). Full target experience, journeys J1–J5, layout, motion, and design QA: **[`feature-analysis-ux-journey.md`](feature-analysis-ux-journey.md)**.
 
-Keyboard (target): `/` focus search, ↑↓ list, Tab phases, Esc clear.
+| State | Minimum (prototype) | Target (vision) |
+|-------|---------------------|-----------------|
+| Empty | How to start | One-composition empty hero + CTA |
+| Live | Phases + tools + cancel | Committee “stage” + slim tool ticker |
+| Complete | Verdict + stepper + detail | Display-type conviction hero + magazine phase canvas |
+| Error | Message + retry | Fail-closed `REVIEW`, no fake HOLD |
+| From Discover | Symbol pre-filled | Context strip with SEPA/plan provenance |
+
+Keyboard (target): `/` focus search, ↑↓ history, Tab phases, Esc clear.
 
 ---
 

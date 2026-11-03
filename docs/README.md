@@ -24,6 +24,7 @@
 | [**Analysis**](00-product/feature-analysis.md) | **DEFINED** | Purpose, ownership, paper acceptance, OD-AN decisions (AR-F03/F05) |
 | [Analysis Tell · Show · Tell](00-product/feature-analysis-tell-show-tell.md) | **DEFINED** | Demo/onboarding script for Analysis |
 | [Analysis ← TradingAgents research](00-product/feature-analysis-tradingagents-research.md) | **RESEARCH** | Temp-clone study: reusable patterns vs hard no-gos |
+| [Analysis UI/UX + journeys](00-product/feature-analysis-ux-journey.md) | **TARGET VISION** | Rich UI north star + J1–J5 (prototype is not the bar) |
 | [Proposals](00-product/feature-proposals.md) | DRAFT | Trade proposals |
 | [Execution](00-product/feature-execution.md) | DRAFT | Approved execution path |
 | [Alerts](00-product/feature-alerts.md) | DRAFT | Watchlist alerts (not Discover Qualified) |

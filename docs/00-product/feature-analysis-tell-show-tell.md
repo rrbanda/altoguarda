@@ -91,4 +91,4 @@ Lessons inform judgment; they never raise risk caps by themselves.
 
 Analysis helps a swing trader **slow down, hear both sides, and only then start a proposal** — with AI as the committee and the human as the final decision-maker.
 
-**Full definition:** [`feature-analysis.md`](feature-analysis.md)
+**Full definition:** [`feature-analysis.md`](feature-analysis.md) · **Target UI/journeys:** [`feature-analysis-ux-journey.md`](feature-analysis-ux-journey.md)
