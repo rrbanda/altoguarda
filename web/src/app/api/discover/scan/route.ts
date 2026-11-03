@@ -118,24 +118,62 @@ export async function POST(_req: NextRequest) {
   }
 
   // ── STEP 1: Regime Assessment ─────────────────────────
-  let regime: RegimeAssessment;
+  // Forward caller auth (cookie and/or API key). Cron uses x-api-key only —
+  // without it, /api/market/regime returns 401 JSON and regime.regime is undefined.
+  const fallbackRegime = (): RegimeAssessment => ({
+    regime: "MODERATE",
+    spyChange: 0,
+    qqqChange: 0,
+    vix: 20,
+    breadthAbove200: 50,
+    breadthAbove50: 50,
+    sectorLeaders: [],
+    sectorLaggards: [],
+    reasoning: "Regime check unavailable — proceeding with neutral.",
+    scanGuidance: "Evaluate all setup types.",
+    timestamp: new Date().toISOString(),
+    source: "fallback",
+  });
+
+  let regime: RegimeAssessment = fallbackRegime();
   try {
-    const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+    const baseUrl =
+      process.env.INTERNAL_APP_URL ||
+      process.env.NEXT_PUBLIC_APP_URL ||
+      "http://127.0.0.1:3000";
+    const regimeHeaders: Record<string, string> = {};
+    const cookie = _req.headers.get("cookie");
+    const apiKey =
+      _req.headers.get("x-api-key") ||
+      (_req.headers.get("authorization")?.startsWith("Bearer ")
+        ? _req.headers.get("authorization")!.slice(7)
+        : null);
+    if (cookie) regimeHeaders.cookie = cookie;
+    if (apiKey) regimeHeaders["x-api-key"] = apiKey;
+
     const regimeResp = await fetch(`${baseUrl}/api/market/regime`, {
-      headers: { cookie: _req.headers.get("cookie") ?? "" },
+      headers: regimeHeaders,
     });
-    regime = await regimeResp.json();
-  } catch {
-    regime = {
-      regime: "MODERATE",
-      spyChange: 0, qqqChange: 0, vix: 20,
-      breadthAbove200: 50, breadthAbove50: 50,
-      sectorLeaders: [], sectorLaggards: [],
-      reasoning: "Regime check unavailable — proceeding with neutral.",
-      scanGuidance: "Evaluate all setup types.",
-      timestamp: new Date().toISOString(),
-      source: "fallback",
+    const body = (await regimeResp.json()) as Partial<RegimeAssessment> & {
+      error?: string;
     };
+    if (
+      regimeResp.ok &&
+      body?.regime &&
+      ["RISK_ON", "MODERATE", "CAUTIOUS", "OFF"].includes(body.regime)
+    ) {
+      regime = body as RegimeAssessment;
+    } else {
+      console.warn(
+        "[discover/scan] Regime endpoint unusable:",
+        regimeResp.status,
+        body?.error ?? body?.regime
+      );
+      regime = fallbackRegime();
+    }
+  } catch (err) {
+    console.warn("[discover/scan] Regime fetch failed:", err);
+    regime = fallbackRegime();
   }
 
   // Regime gate: RISK_OFF → immediate NO_TRADE
@@ -172,7 +210,7 @@ export async function POST(_req: NextRequest) {
     data: {
       phase: "universe",
       message: marketOpen
-        ? `Regime ${regime.regime.replace("_", " ")} — fetching movers & most-active…`
+        ? `Regime ${(regime.regime ?? "MODERATE").replace("_", " ")} — fetching movers & most-active…`
         : marketMessage || "Market closed — building fallback universe…",
       regime: regime.regime,
       marketOpen,
