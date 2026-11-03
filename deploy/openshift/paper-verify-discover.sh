@@ -29,6 +29,8 @@ echo "== paper web pods =="
 oc get pods -n "$NS" -l app=altoguarda-web
 IMG=$(oc get deploy altoguarda-web -n "$NS" -o jsonpath='{.spec.template.spec.containers[0].image}')
 echo "image=$IMG"
+echo "Waiting for altoguarda-web rollout..."
+oc rollout status deployment/altoguarda-web -n "$NS" --timeout=300s
 
 echo "== paper agent / hermes (optional enrichment) =="
 oc get pods -n "$NS" 2>/dev/null | grep -E 'NAME|hermes|agent|altoguarda' || true
