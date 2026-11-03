@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef, useMemo, Suspense } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   Brain,
@@ -30,7 +31,6 @@ import { toast } from "sonner";
 import { cn, formatCurrency } from "@/lib/utils";
 import { Card } from "@/components/ui/Card";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { EmptyState, GettingStartedSteps } from "@/components/ui/EmptyState";
 import { FreshnessIndicator } from "@/components/ui/FreshnessIndicator";
 import {
   Dialog,
@@ -248,6 +248,14 @@ const CONVICTION_THEMES: Record<string, ConvictionTheme> = {
     gradient: "from-red-500/8 via-red-500/3 to-transparent",
     glow: "shadow-[0_0_30px_rgba(239,68,68,0.12)]",
   },
+  REVIEW: {
+    label: "Review",
+    bg: "bg-slate-500/10",
+    text: "text-slate-400",
+    ring: "ring-slate-400/30",
+    gradient: "from-slate-500/6 via-slate-500/2 to-transparent",
+    glow: "",
+  },
 };
 
 const DEFAULT_CONVICTION: ConvictionTheme = {
@@ -263,6 +271,20 @@ function getConviction(rating?: string): ConvictionTheme {
   if (!rating) return DEFAULT_CONVICTION;
   return CONVICTION_THEMES[rating.toUpperCase()] ?? DEFAULT_CONVICTION;
 }
+
+function convictionAllowsDraftPlan(rating?: string): boolean {
+  if (!rating) return false;
+  const r = rating.toUpperCase();
+  return r === "BUY" || r === "STRONG_BUY";
+}
+
+function formatRatingWordmark(rating?: string): string {
+  if (!rating) return "PENDING";
+  return rating.replace(/_/g, " ");
+}
+
+const DRAFT_PLAN_BUTTON_CLASS =
+  "inline-flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-2 text-sm font-medium text-foreground shadow-[var(--shadow-sm)] transition-colors hover:bg-muted/60 disabled:opacity-50 disabled:cursor-not-allowed";
 
 /* ================================================================
    Helpers
@@ -518,6 +540,10 @@ function AnalysisListItem({
   const completed = completedPhaseCount(entry);
   const rr = rewardToRisk(entry);
   const hasData = hasAnyAnalysis(entry);
+  const runStatus = entry.runStatus?.toUpperCase() ?? "";
+  const needsReview =
+    entry.convictionRating?.toUpperCase() === "REVIEW" || runStatus === "REVIEW";
+  const failed = runStatus === "FAILED";
 
   return (
     <button
@@ -525,27 +551,52 @@ function AnalysisListItem({
       className={cn(
         "w-full text-left rounded-xl border p-3.5 transition-all duration-200 tap-scale",
         isActive
-          ? cn("border-accent/40 bg-accent/5", conviction.glow)
+          ? "border-accent/40 bg-accent/5 ring-1 ring-accent/20"
           : "border-border bg-card hover:border-border/80 hover:shadow-[var(--shadow-sm)]",
-        !hasData && "opacity-60"
+        !hasData && !failed && "opacity-60",
+        failed && "border-loss/30 bg-loss/5"
       )}
     >
-      {/* Row 1: Symbol + Conviction */}
-      <div className="flex items-center justify-between">
+      {/* Row 1: Symbol + Conviction + run status */}
+      <div className="flex items-center justify-between gap-2">
         <span className="text-base font-bold text-foreground">{entry.symbol}</span>
-        {conviction.label !== "Pending" && (
-          <span
-            className={cn(
-              "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ring-1",
-              conviction.bg,
-              conviction.text,
-              conviction.ring
-            )}
-          >
-            {conviction.label}
-          </span>
-        )}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {failed && (
+            <span className="inline-flex rounded-full bg-loss/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-loss ring-1 ring-loss/25">
+              Failed
+            </span>
+          )}
+          {!failed && needsReview && (
+            <span className="inline-flex rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-foreground/80 ring-1 ring-border">
+              Review
+            </span>
+          )}
+          {!failed && runStatus === "RUNNING" && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-accent/10 px-2 py-0.5 text-[10px] font-bold text-accent ring-1 ring-accent/25">
+              <Loader2 className="h-2.5 w-2.5 animate-spin" />
+              Running
+            </span>
+          )}
+          {conviction.label !== "Pending" && !needsReview && !failed && (
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ring-1",
+                conviction.bg,
+                conviction.text,
+                conviction.ring
+              )}
+            >
+              {conviction.label}
+            </span>
+          )}
+        </div>
       </div>
+
+      {failed && entry.errorMessage && (
+        <p className="mt-1.5 text-[11px] leading-snug text-loss/90 line-clamp-2">
+          {entry.errorMessage}
+        </p>
+      )}
 
       {/* Row 2: Company, sector, freshness */}
       <div className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
@@ -598,50 +649,218 @@ function AnalysisListItem({
 }
 
 /* ================================================================
+   Context strip + actions
+   ================================================================ */
+
+function AnalysisContextStrip({
+  entry,
+  fromDiscover,
+}: {
+  entry: AnalysisEntry;
+  fromDiscover: boolean;
+}) {
+  const sector = entry.instrumentIdentity?.sector;
+  const hasLevels =
+    entry.entryPrice > 0 || entry.stopPrice > 0 || entry.targetPrice > 0;
+
+  return (
+    <div className="rounded-xl border border-border/50 bg-muted/25 px-4 py-2.5 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="font-bold text-foreground">{entry.symbol}</span>
+        {entry.companyName && (
+          <>
+            <span className="text-border/80">·</span>
+            <span className="text-foreground/80">{entry.companyName}</span>
+          </>
+        )}
+        {sector && (
+          <>
+            <span className="text-border/80">·</span>
+            <span>{sector}</span>
+          </>
+        )}
+        {entry.setupType && (
+          <>
+            <span className="text-border/80">·</span>
+            <span>
+              Setup <span className="font-medium text-foreground/80">{entry.setupType}</span>
+            </span>
+          </>
+        )}
+        {hasLevels && (
+          <>
+            <span className="text-border/80">·</span>
+            <span className="tabular-nums">
+              Plan{" "}
+              <span className="text-foreground/80">
+                {formatCurrency(entry.entryPrice)} / {formatCurrency(entry.stopPrice)} /{" "}
+                {formatCurrency(entry.targetPrice)}
+              </span>
+            </span>
+          </>
+        )}
+        <span className="hidden sm:inline text-border/80">·</span>
+        <span
+          className={cn(
+            "rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+            fromDiscover ? "bg-accent/10 text-accent" : "bg-muted text-muted-foreground"
+          )}
+        >
+          {fromDiscover ? "From Discover" : "Manual"}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function AnalysisActionsRow({
+  entry,
+  onRerun,
+  onDraft,
+  rerunDisabled,
+  drafting,
+}: {
+  entry: AnalysisEntry;
+  onRerun: () => void;
+  onDraft: () => void | Promise<void>;
+  rerunDisabled?: boolean;
+  drafting?: boolean;
+}) {
+  const showDraft = convictionAllowsDraftPlan(entry.convictionRating) && !entry.proposalId;
+  const mutedDraft =
+    entry.convictionRating &&
+    !convictionAllowsDraftPlan(entry.convictionRating) &&
+    !entry.proposalId;
+
+  return (
+    <div className="rounded-xl border border-border/50 bg-card/50 px-4 py-4 space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        {showDraft && (
+          <button
+            type="button"
+            disabled={drafting}
+            onClick={() => void onDraft()}
+            className={DRAFT_PLAN_BUTTON_CLASS}
+          >
+            {drafting ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <ArrowRight className="h-4 w-4 text-muted-foreground" />
+            )}
+            Draft plan
+          </button>
+        )}
+        {mutedDraft && (
+          <span
+            className="inline-flex items-center gap-2 rounded-lg border border-dashed border-border px-4 py-2 text-sm text-muted-foreground"
+            title="Draft plan is available when conviction is Buy or Strong Buy"
+          >
+            Draft plan unavailable for {formatRatingWordmark(entry.convictionRating)}
+          </span>
+        )}
+        {entry.proposalId && (
+          <span className="text-sm text-muted-foreground">Proposal already linked</span>
+        )}
+        <button
+          type="button"
+          onClick={onRerun}
+          disabled={rerunDisabled}
+          className="inline-flex items-center gap-2 rounded-lg border border-border bg-transparent px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted/40 disabled:opacity-50"
+        >
+          <Brain className="h-4 w-4 text-muted-foreground" />
+          Re-run
+        </button>
+        <Link
+          href="/discover"
+          className="inline-flex items-center gap-1.5 px-2 py-2 text-sm font-medium text-muted-foreground transition-colors hover:text-accent"
+        >
+          Open Discover
+        </Link>
+      </div>
+      {showDraft && (
+        <p className="text-[11px] text-muted-foreground leading-relaxed">
+          Creates a proposal for your approval. Does not send an order.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/* ================================================================
    Verdict Hero (Top of Detail Panel)
    ================================================================ */
 
 function VerdictHero({ entry, onDelete }: { entry: AnalysisEntry; onDelete: () => void }) {
   const conviction = getConviction(entry.convictionRating);
   const rr = rewardToRisk(entry);
+  const thesis =
+    entry.debateSummary?.replace(/^["']|["']$/g, "") ||
+    entry.rationale?.replace(/^["']|["']$/g, "");
+  const wordmark = formatRatingWordmark(entry.convictionRating);
 
   return (
     <div
       className={cn(
-        "rounded-2xl border p-6 bg-gradient-to-br transition-all duration-500 animate-fade-up",
-        conviction.gradient,
-        conviction.glow,
-        "border-border"
+        "rounded-2xl border border-border/60 bg-card/30 p-6 md:p-8 bg-gradient-to-br transition-all duration-500 animate-fade-up",
+        conviction.gradient
       )}
     >
-      {/* Conviction + Symbol */}
-      <div className="flex items-start justify-between">
-        <div className="space-y-2">
-          <div className="flex items-center gap-3">
-            <span
-              className={cn(
-                "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-bold ring-1",
-                conviction.bg,
-                conviction.text,
-                conviction.ring
-              )}
-            >
-              <TrendingUp className="h-4 w-4" />
-              {conviction.label}
-            </span>
-            <h2 className="text-3xl font-bold tracking-tight text-foreground">
-              {entry.symbol}
-            </h2>
-          </div>
-          {entry.companyName && (
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0 flex-1 space-y-3">
+          <p
+            className={cn(
+              "text-4xl md:text-5xl font-black uppercase tracking-tight leading-none",
+              conviction.text
+            )}
+          >
+            {wordmark}
+          </p>
+          {thesis ? (
+            <p className="max-w-2xl text-base md:text-lg leading-relaxed text-foreground/90">
+              {thesis}
+            </p>
+          ) : (
             <p className="text-sm text-muted-foreground">
-              {entry.companyName}
-              {entry.instrumentIdentity?.sector && ` · ${entry.instrumentIdentity.sector}`}
-              {entry.instrumentIdentity?.industry && ` · ${entry.instrumentIdentity.industry}`}
+              Committee narrative will appear here when analysis completes.
             </p>
           )}
+
+          <div className="pt-1 space-y-1">
+            <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1 text-sm">
+              <span className="text-muted-foreground">
+                Entry{" "}
+                <span className="text-xl font-semibold tabular-nums text-foreground">
+                  {formatCurrency(entry.entryPrice)}
+                </span>
+              </span>
+              <span className="text-muted-foreground">
+                Stop{" "}
+                <span className="text-xl font-semibold tabular-nums text-loss">
+                  {formatCurrency(entry.stopPrice)}
+                </span>
+              </span>
+              <span className="text-muted-foreground">
+                Target{" "}
+                <span className="text-xl font-semibold tabular-nums text-foreground">
+                  {formatCurrency(entry.targetPrice)}
+                </span>
+              </span>
+              {rr && (
+                <span className="text-muted-foreground">
+                  R:R{" "}
+                  <span className="text-lg font-semibold tabular-nums text-foreground">
+                    {rr}:1
+                  </span>
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              Suggested levels — not risk-checked
+            </p>
+          </div>
         </div>
-        <div className="flex flex-col items-end gap-1 text-right">
+
+        <div className="flex flex-col items-end gap-1.5 text-right shrink-0">
           <FreshnessIndicator timestamp={entry.createdAt} maxAgeSeconds={14400} />
           {entry.confidence && (
             <span className="text-[11px] text-muted-foreground">
@@ -654,47 +873,26 @@ function VerdictHero({ entry, onDelete }: { entry: AnalysisEntry; onDelete: () =
               {entry.timeHorizon}
             </span>
           )}
+          {entry.status !== "APPROVED" && (
+            <button
+              onClick={onDelete}
+              className="mt-1 flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-loss/10 hover:text-loss"
+              title="Delete analysis"
+            >
+              <Trash2 className="h-3 w-3" /> Delete run
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Research Manager verdict */}
-      {entry.debateSummary && (
-        <p className="mt-4 text-sm leading-relaxed text-foreground/80 italic">
-          &ldquo;{entry.debateSummary}&rdquo;
-        </p>
-      )}
-
-      {/* Trade levels */}
-      <div className="mt-5 grid grid-cols-4 gap-3">
-        {[
-          { label: "Entry", value: formatCurrency(entry.entryPrice), color: "text-foreground" },
-          { label: "Stop", value: formatCurrency(entry.stopPrice), color: "text-loss" },
-          { label: "Target", value: formatCurrency(entry.targetPrice), color: "text-profit" },
-          { label: "R:R", value: rr ? `${rr}:1` : "—", color: "text-accent" },
-        ].map((item) => (
-          <div
-            key={item.label}
-            className="rounded-lg border border-border/50 bg-card/50 px-3 py-2 text-center"
-          >
-            <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
-              {item.label}
-            </div>
-            <div className={cn("mt-0.5 text-sm font-bold tabular-nums", item.color)}>
-              {item.value}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Instrument identity chips */}
       {entry.instrumentIdentity && (
-        <div className="mt-4 flex flex-wrap gap-1.5">
+        <div className="mt-4 flex flex-wrap gap-1.5 border-t border-border/40 pt-4">
           {entry.instrumentIdentity.exchange && (
             <span className="rounded-md bg-muted/50 px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
               {entry.instrumentIdentity.exchange}
             </span>
           )}
-          {entry.instrumentIdentity.marketCap && (
+          {entry.instrumentIdentity.marketCap != null && entry.instrumentIdentity.marketCap > 0 && (
             <span className="rounded-md bg-muted/50 px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
               Mkt Cap: ${(entry.instrumentIdentity.marketCap / 1e9).toFixed(1)}B
             </span>
@@ -711,29 +909,6 @@ function VerdictHero({ entry, onDelete }: { entry: AnalysisEntry; onDelete: () =
           >
             {entry.status}
           </span>
-          {/* Delete button */}
-          {entry.status !== "APPROVED" && (
-            <button
-              onClick={onDelete}
-              className="ml-auto rounded-md px-2 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-loss/10 hover:text-loss"
-              title="Delete analysis"
-            >
-              <Trash2 className="h-3 w-3" />
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* Delete button fallback when no identity chips */}
-      {!entry.instrumentIdentity && entry.status !== "APPROVED" && (
-        <div className="mt-4">
-          <button
-            onClick={onDelete}
-            className="flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-loss/10 hover:text-loss"
-            title="Delete analysis"
-          >
-            <Trash2 className="h-3 w-3" /> Delete
-          </button>
         </div>
       )}
     </div>
@@ -1300,7 +1475,6 @@ function LiveAnalysisPanel({
   onCancel?: () => void;
 }) {
   const stream = useAnalysisStream(symbol);
-  const [drafting, setDrafting] = useState(false);
 
   const totalPhases = LIVE_PHASES.length;
   const completedCount = stream.phases.filter((p) => p.status === "complete").length;
@@ -1341,7 +1515,7 @@ function LiveAnalysisPanel({
               </h2>
               <p className="text-xs text-muted-foreground">
                 {stream.isComplete
-                  ? "Writing final proposal..."
+                  ? "Refresh the run in the list to see the verdict and actions"
                   : stream.isConnected
                     ? "Streaming live from your AI investment committee"
                     : "Connecting to agent..."}
@@ -1515,48 +1689,23 @@ function LiveAnalysisPanel({
 
       {/* All done — analysis artifact only (OD-AN-01: no silent proposal) */}
       {stream.isComplete && (
-        <div className="flex flex-col items-center gap-3 rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-4 py-3 text-sm text-center">
+        <div className="flex flex-col items-center gap-2 rounded-xl border border-border/60 bg-muted/20 px-4 py-3 text-sm text-center">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="h-4 w-4 text-emerald-500" />
             <span className="text-foreground/80">
-              Committee finished — result saved on the analysis run
+              Committee finished — result saved on this analysis run
+              {runId ? (
+                <span className="ml-1 font-mono text-[10px] text-muted-foreground">
+                  ({runId.slice(0, 18)}…)
+                </span>
+              ) : null}
             </span>
           </div>
-          <span className="text-xs text-muted-foreground">
-            Draft Plan creates a proposal for your approval only when conviction
-            is BUY / STRONG_BUY. It does not send a broker order.
+          <span className="text-xs text-muted-foreground max-w-md">
+            Creates a proposal for your approval. Does not send an order. Select the run in the
+            left rail and use <strong className="font-medium text-foreground/80">Draft plan</strong>{" "}
+            when conviction is Buy or Strong Buy.
           </span>
-          {runId && (
-            <button
-              type="button"
-              disabled={drafting}
-              onClick={async () => {
-                try {
-                  setDrafting(true);
-                  const res = await draftProposalFromRun(runId);
-                  toast.success(
-                    res.alreadyExists ? "Proposal already linked" : "Draft proposal created",
-                    { description: res.message }
-                  );
-                } catch (err) {
-                  toast.error("Draft Plan blocked", {
-                    description:
-                      err instanceof Error ? err.message : "Could not create proposal",
-                  });
-                } finally {
-                  setDrafting(false);
-                }
-              }}
-              className="inline-flex items-center gap-2 rounded-lg bg-foreground px-3 py-1.5 text-xs font-medium text-background disabled:opacity-50"
-            >
-              {drafting ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <ArrowRight className="h-3.5 w-3.5" />
-              )}
-              Draft Plan
-            </button>
-          )}
         </div>
       )}
     </div>
@@ -1568,38 +1717,40 @@ function LiveAnalysisPanel({
    ================================================================ */
 
 function AnalysisEmptyState() {
+  function focusTickerInput() {
+    const input = document.querySelector<HTMLInputElement>('[placeholder="Enter ticker..."]');
+    input?.focus();
+  }
+
   return (
-    <div className="space-y-8">
-      <EmptyState
-        icon={Microscope}
-        title="Your AI Investment Committee"
-        description="Each candidate goes through a rigorous 6-phase analysis pipeline — four independent analysts, an adversarial debate, and a risk panel — before receiving a conviction rating."
-        mood="info"
+    <div className="relative flex min-h-[420px] flex-col items-center justify-center rounded-2xl border border-border/50 bg-card/30 px-6 py-12 text-center">
+      <div
+        className="pointer-events-none absolute inset-0 rounded-2xl bg-[radial-gradient(ellipse_at_center,var(--bg-secondary)_0%,transparent_70%)] opacity-90"
+        aria-hidden
       />
-
-      <GettingStartedSteps
-        steps={[
-          { label: "Technical", description: "Charts, RS, volume" },
-          { label: "Fundamental", description: "Earnings, margins" },
-          { label: "Sentiment", description: "Options flow, P/C" },
-          { label: "News", description: "Catalysts, filings" },
-          { label: "Debate", description: "Bull vs Bear" },
-          { label: "Risk Panel", description: "3-way verdict" },
-          { label: "Decision", description: "Conviction rating" },
-        ]}
-        currentStep={0}
-      />
-
-      <div className="mx-auto max-w-md text-center space-y-3">
-        <p className="text-sm text-muted-foreground">
-          Type a ticker symbol above to run your first analysis, or let the daily
-          scan find candidates automatically.
+      <div className="relative z-10 max-w-md space-y-4">
+        <Microscope className="mx-auto h-10 w-10 text-muted-foreground" />
+        <h2 className="text-2xl font-bold tracking-tight text-foreground">
+          Put one name in front of the committee
+        </h2>
+        <p className="text-sm leading-relaxed text-muted-foreground">
+          Type a ticker in the search on the left, or open{" "}
+          <Link href="/discover" className="font-medium text-accent hover:underline">
+            Discover
+          </Link>{" "}
+          and use Deep Analyze to arrive with plan context.
         </p>
-        <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
-          <ArrowRight className="h-3 w-3" />
-          <span>Analyses also run automatically from</span>
-          <a href="/discover" className="font-medium text-accent hover:underline">Discovery scans</a>
-        </div>
+        <button
+          type="button"
+          onClick={focusTickerInput}
+          className="inline-flex items-center gap-2 rounded-xl bg-accent px-5 py-2.5 text-sm font-semibold text-accent-foreground shadow-[var(--shadow-sm)] transition-all hover:brightness-110 tap-scale"
+        >
+          <Search className="h-4 w-4" />
+          Analyze a symbol
+        </button>
+        <p className="text-[11px] text-muted-foreground/80">
+          AI proposes conviction. You approve every order.
+        </p>
       </div>
     </div>
   );
@@ -1666,6 +1817,13 @@ function AnalysisPageInner() {
   // Delete state
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; symbol: string } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [draftingPlan, setDraftingPlan] = useState(false);
+
+  const discoverHandoff = useMemo(
+    () => !!(searchParams.get("setup") || searchParams.get("entry")),
+    [searchParams]
+  );
+  const urlSymbol = searchParams.get("symbol")?.toUpperCase() ?? null;
 
   // Auto-select from URL params or first item
   useEffect(() => {
@@ -1890,7 +2048,14 @@ function AnalysisPageInner() {
   /* ── Page ─────────────────────────────────────────────── */
 
   return (
-    <div className="space-y-5">
+    <div className="relative space-y-5">
+      <div
+        className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
+        aria-hidden
+      >
+        <div className="absolute left-1/2 top-[-120px] h-[520px] w-[min(100%,960px)] -translate-x-1/2 bg-[radial-gradient(ellipse_at_center,var(--bg-secondary)_0%,transparent_68%)] opacity-80" />
+      </div>
+
       {/* Header */}
       <div>
         <h1 className="text-2xl font-bold text-foreground">Analysis</h1>
@@ -1934,7 +2099,13 @@ function AnalysisPageInner() {
         </div>
 
         {/* ── Right Panel: Detail View ─────────────────── */}
-        <div className="min-w-0 space-y-5">
+        <div className="relative min-w-0 space-y-5">
+          {selected && !runningSymbol && (
+            <div
+              className="pointer-events-none absolute -inset-x-4 top-0 h-64 bg-[radial-gradient(ellipse_at_top,var(--bg-tertiary)_0%,transparent_75%)] opacity-60 rounded-3xl"
+              aria-hidden
+            />
+          )}
           {/* Running analysis — live experience */}
           {runningSymbol ? (
             <LiveAnalysisPanel
@@ -1943,29 +2114,17 @@ function AnalysisPageInner() {
               onCancel={handleCancelAnalysis}
             />
           ) : selected ? (
-            <>
-              {/* Context strip */}
-              <div className="rounded-xl border border-border/40 bg-muted/20 px-4 py-2 text-xs text-muted-foreground flex flex-wrap gap-x-3 gap-y-1">
-                <span className="font-semibold text-foreground">{selected.symbol}</span>
-                {selected.companyName && <span>{selected.companyName}</span>}
-                {selected.setupType && <span>Setup {selected.setupType}</span>}
-                {selected.convictionRating && (
-                  <span className="text-foreground/80">{selected.convictionRating}</span>
-                )}
-                {selected.proposalId ? (
-                  <span className="text-emerald-600">Proposal linked</span>
-                ) : (
-                  <span>No proposal yet — Draft Plan when BUY/STRONG_BUY</span>
-                )}
-              </div>
+            <div className="relative space-y-5">
+              <AnalysisContextStrip
+                entry={selected}
+                fromDiscover={discoverHandoff && selected.symbol === urlSymbol}
+              />
 
-              {/* Verdict Hero */}
               <VerdictHero
                 entry={selected}
                 onDelete={() => setDeleteTarget({ id: selected.runId, symbol: selected.symbol })}
               />
 
-              {/* Pipeline Journey */}
               {hasAnyAnalysis(selected) && (
                 <PipelineJourney
                   entry={selected}
@@ -1974,14 +2133,12 @@ function AnalysisPageInner() {
                 />
               )}
 
-              {/* Phase Detail (below stepper, one at a time) */}
               {activePhase && hasAnyAnalysis(selected) && (
                 <Card className="p-5">
                   <PhaseDetail entry={selected} phase={activePhase} />
                 </Card>
               )}
 
-              {/* Prompt to select a phase if none selected */}
               {!activePhase && hasAnyAnalysis(selected) && (
                 <div className="rounded-xl border border-border/50 bg-muted/10 p-4 text-center text-sm text-muted-foreground">
                   <Sparkles className="h-4 w-4 inline-block mr-1.5 text-accent" />
@@ -1989,37 +2146,31 @@ function AnalysisPageInner() {
                 </div>
               )}
 
-              {/* Draft Plan on completed buyish runs */}
-              {selected.convictionRating &&
-                ["BUY", "STRONG_BUY"].includes(selected.convictionRating.toUpperCase()) &&
-                !selected.proposalId && (
-                  <div className="flex justify-center">
-                    <button
-                      type="button"
-                      className="inline-flex items-center gap-2 rounded-lg bg-foreground px-4 py-2 text-sm font-medium text-background"
-                      onClick={async () => {
-                        try {
-                          const res = await draftProposalFromRun(selected.runId);
-                          toast.success(
-                            res.alreadyExists ? "Already drafted" : "Draft proposal created",
-                            { description: res.message }
-                          );
-                          mutate();
-                        } catch (err) {
-                          toast.error("Draft Plan blocked", {
-                            description:
-                              err instanceof Error ? err.message : "Could not create proposal",
-                          });
-                        }
-                      }}
-                    >
-                      <ArrowRight className="h-4 w-4" />
-                      Draft Plan
-                    </button>
-                  </div>
-                )}
+              <AnalysisActionsRow
+                entry={selected}
+                rerunDisabled={!!runningSymbol}
+                drafting={draftingPlan}
+                onRerun={() => handleTriggerAnalysis(selected.symbol)}
+                onDraft={async () => {
+                  try {
+                    setDraftingPlan(true);
+                    const res = await draftProposalFromRun(selected.runId);
+                    toast.success(
+                      res.alreadyExists ? "Already drafted" : "Draft proposal created",
+                      { description: res.message }
+                    );
+                    mutate();
+                  } catch (err) {
+                    toast.error("Draft Plan blocked", {
+                      description:
+                        err instanceof Error ? err.message : "Could not create proposal",
+                    });
+                  } finally {
+                    setDraftingPlan(false);
+                  }
+                }}
+              />
 
-              {/* No analysis data */}
               {!hasAnyAnalysis(selected) && (
                 <Card className="p-6 text-center space-y-3">
                   <Brain className="h-8 w-8 text-muted-foreground mx-auto" />
@@ -2036,7 +2187,7 @@ function AnalysisPageInner() {
                   </button>
                 </Card>
               )}
-            </>
+            </div>
           ) : (
             /* Empty state — no analyses at all */
             <AnalysisEmptyState />

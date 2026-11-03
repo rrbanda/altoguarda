@@ -173,3 +173,13 @@ data:
     dashboard:
       title: "Altoguarda LIVE Trading"
       subtitle: "Real-money trading — every order requires authenticated approval"
+    mcp_servers:
+      momentum-mcp:
+        command: /sandbox/momentum-mcp/.venv/bin/python
+        args:
+          - -m
+          - mcp_server.server
+        cwd: /sandbox/momentum-mcp
+        env:
+          MCP_TRANSPORT: stdio
+          SEC_USER_AGENT: "altoguarda-live trading@localhost"

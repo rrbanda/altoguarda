@@ -169,3 +169,15 @@ data:
     dashboard:
       title: "Altoguarda Paper Trading"
       subtitle: "Simulated trading — learn and validate before going live"
+    # Required for Analysis / Discover enrichment (OD-AN / AR-F03).
+    # Without this, hermes mcp list is empty after pod restart and committee runs REVIEW with no tools.
+    mcp_servers:
+      momentum-mcp:
+        command: /sandbox/momentum-mcp/.venv/bin/python
+        args:
+          - -m
+          - mcp_server.server
+        cwd: /sandbox/momentum-mcp
+        env:
+          MCP_TRANSPORT: stdio
+          SEC_USER_AGENT: "altoguarda-paper trading@localhost"

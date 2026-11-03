@@ -184,7 +184,7 @@ Keyboard (target): `/` focus search, ↑↓ history, Tab phases, Esc clear.
 | Draft Plan API | `POST /api/analysis/runs/:runId/draft-proposal` (BUY/STRONG_BUY only) |
 | Live UI | History from `GET /api/analysis/runs`; Deep Analyze → `auto=1` + plan levels; Draft Plan CTA (prototype chrome; UX vision still ahead) |
 | Skill `multi-perspective-analysis` | v0.4.0 — human = PM; JSON artifact; ad-hoc OK in paper |
-| Paper ops | `deploy/openshift/paper-verify-analysis.sh` (`--trigger SYMBOL`); requires `npx drizzle-kit push` so `analysis_runs` exists in paper DB |
+| Paper ops | `deploy/openshift/paper-verify-analysis.sh` (`--trigger SYMBOL`); `analysis_runs` table; Hermes `mcp_servers.momentum-mcp` in paper/live config (stdio) — empty MCP list → REVIEW with no payload |
 
 ### Still open (not blocking first paper slice)
 
