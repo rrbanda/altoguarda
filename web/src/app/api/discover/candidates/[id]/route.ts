@@ -18,10 +18,12 @@ import {
   setAlert,
   markExecuted,
 } from "@/lib/services/candidate-service";
+import { ensureTradePlanOnPromote, parseMoney } from "@/lib/services/candidate-trade-plan";
+import { createProposal } from "@/lib/services/proposal-service";
 
 type Params = { params: Promise<{ id: string }> };
 
-export async function GET(req: NextRequest, { params }: Params) {
+export async function GET(_req: NextRequest, { params }: Params) {
   const { error } = await requireAuth();
   if (error) return error;
 
@@ -45,7 +47,22 @@ export async function POST(req: NextRequest, { params }: Params) {
   try {
     switch (action) {
       case "promote": {
+        const before = await getCandidate(candidateId);
         const updated = await promoteCandidate(candidateId);
+        // B3: when landing on ON_DECK, ensure a trade plan exists
+        if (before?.stage === "WATCHLIST" && updated.stage === "ON_DECK") {
+          try {
+            const { plan, source } = await ensureTradePlanOnPromote(candidateId);
+            const refreshed = await getCandidate(candidateId);
+            return NextResponse.json({
+              ...refreshed,
+              planSource: source,
+              suggestedPlan: plan,
+            });
+          } catch (planErr) {
+            console.warn("[discover/promote] plan draft failed:", planErr);
+          }
+        }
         return NextResponse.json(updated);
       }
       case "demote": {
@@ -53,8 +70,60 @@ export async function POST(req: NextRequest, { params }: Params) {
         return NextResponse.json(updated);
       }
       case "execute": {
+        // Phase E: create linked proposal from plan (human still approves) then mark EXECUTED
+        const candidate = await getCandidate(candidateId);
+        if (!candidate) {
+          return NextResponse.json({ error: "Candidate not found" }, { status: 404 });
+        }
+        if (candidate.stage !== "ACTIONABLE" && candidate.stage !== "ON_DECK") {
+          return NextResponse.json(
+            { error: "Only On Deck / Actionable candidates can execute handoff" },
+            { status: 422 }
+          );
+        }
+
+        const entry =
+          parseMoney(candidate.planEntry) ??
+          (candidate.currentPrice ? parseFloat(candidate.currentPrice) : null);
+        const stop = parseMoney(candidate.planStop);
+        const target = parseMoney(candidate.planTarget);
+        if (!entry || !stop || !target) {
+          return NextResponse.json(
+            { error: "Trade plan entry/stop/target required before execute handoff" },
+            { status: 422 }
+          );
+        }
+
+        const quantity = candidate.planShares && candidate.planShares > 0
+          ? candidate.planShares
+          : 1;
+
+        const proposal = await createProposal({
+          symbol: candidate.symbol,
+          companyName: candidate.companyName ?? undefined,
+          side: "BUY",
+          setupType: candidate.setupType ?? "SEPA",
+          entryPrice: entry,
+          stopPrice: stop,
+          targetPrice: target,
+          quantity,
+          rationale: candidate.explanation ?? undefined,
+          discoverCandidateId: candidateId,
+          analysisMetadata: {
+            source: "discover_execute",
+            candidateId,
+            sepaPassCount: candidate.sepaPassCount,
+            baseScore: candidate.baseScore,
+          },
+        });
+
         const updated = await markExecuted(candidateId);
-        return NextResponse.json(updated);
+        return NextResponse.json({
+          candidate: updated,
+          proposalId: proposal.proposalId,
+          riskGateDecision: proposal.riskGateDecision,
+          reasons: proposal.reasons,
+        });
       }
       case "alert": {
         const body = await req.json().catch(() => ({}));

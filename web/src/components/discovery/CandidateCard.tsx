@@ -42,14 +42,35 @@ export function CandidateCard({
   const days = daysAgo(c.addedAt);
   const rr = c.planRewardRisk ? parseFloat(c.planRewardRisk) : null;
 
-  // Parse score history for sparkline
+  // Prefer 20-day price sparkline; fall back to score history
+  const priceData: number[] = [];
+  if (c.priceHistory) {
+    try {
+      const history = JSON.parse(c.priceHistory) as Array<{ close: number }>;
+      for (const h of history) {
+        if (typeof h.close === "number" && Number.isFinite(h.close)) {
+          priceData.push(h.close);
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+  }
   const scoreData: number[] = [];
-  if (c.scoreHistory) {
+  if (priceData.length < 2 && c.scoreHistory) {
     try {
       const history = JSON.parse(c.scoreHistory) as Array<{ score: number }>;
       for (const h of history) scoreData.push(h.score);
-    } catch {}
+    } catch {
+      /* ignore */
+    }
   }
+  const sparkData = priceData.length >= 2 ? priceData : scoreData;
+  const pivotNum = c.pivotPrice ? parseFloat(c.pivotPrice) : null;
+  const sparkPivot =
+    priceData.length >= 2 && pivotNum != null && Number.isFinite(pivotNum)
+      ? pivotNum
+      : null;
 
   return (
     <div
@@ -79,11 +100,17 @@ export function CandidateCard({
           )}
         </div>
         <div className="flex items-center gap-2">
-          {/* Score */}
+          {sparkData.length >= 2 && (
+            <Sparkline
+              data={sparkData}
+              pivot={sparkPivot}
+              height={16}
+              className="w-14 opacity-80"
+            />
+          )}
           <span className={cn("text-sm font-bold tabular-nums", scoreColor(c.score))}>
             {c.score}
           </span>
-          {/* SEPA fraction */}
           {c.sepaPassCount != null && (
             <span className="text-[10px] tabular-nums text-muted-foreground">
               {c.sepaPassCount}/8
@@ -132,7 +159,7 @@ export function CandidateCard({
         </div>
       )}
 
-      {/* Row 3 alt: Explanation snippet (Watchlist) */}
+      {/* Row 3 alt: Explanation snippet (Qualified stage) */}
       {c.stage === "WATCHLIST" && c.explanation && (
         <p className="mt-1.5 text-[10px] leading-relaxed text-muted-foreground line-clamp-1">
           {c.explanation}

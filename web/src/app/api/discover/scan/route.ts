@@ -24,6 +24,16 @@ import {
   type ScanCandidateInput,
 } from "@/lib/services/discovery-service";
 import {
+  addCandidate,
+  getActiveCandidates,
+  invalidateBrokenCandidates,
+} from "@/lib/services/candidate-service";
+import {
+  evaluateInvalidation,
+  reasonSummary,
+} from "@/lib/services/discover-invalidation";
+import { autoPromoteNearPivot } from "@/lib/services/discover-auto-promote";
+import {
   buildCandidateUniverse,
   SPY_SYMBOL,
 } from "@/lib/services/universe-builder";
@@ -34,6 +44,8 @@ import {
   fundamentalPoints,
   classifyActionQueue,
   classifyVolumeSignal,
+  detectPivot,
+  buildDeterministicExplanation,
   type PreFilterResult,
 } from "@/lib/services/scoring-engine";
 import { getBroker } from "@/lib/broker";
@@ -43,6 +55,17 @@ import {
   createScanStream,
   pushScanEvent,
 } from "@/lib/scan-events";
+import {
+  AGENT_TIMEOUT_CIRCUIT_BREAKER,
+  AgentEnrichmentTimeoutError,
+  EVALUATE_CANDIDATE_SYSTEM_PROMPT,
+  PER_STOCK_TIMEOUT_MS,
+  buildEnrichmentPrompt,
+  isAgentTimeoutError,
+  parseEnrichmentResult,
+  resolveCandidateExplanation,
+  type AgentEnrichmentResult,
+} from "@/lib/services/candidate-enrichment";
 
 function hermesApiUrl() {
   return process.env.HERMES_API_URL ?? "";
@@ -55,7 +78,6 @@ function hermesModel() {
 }
 
 const SCAN_COOLDOWN_MS = 3 * 60 * 1000;
-const PER_STOCK_TIMEOUT_MS = 45_000;
 
 /* ── Route handler ──────────────────────────────────────── */
 
@@ -144,6 +166,25 @@ export async function POST(_req: NextRequest) {
     regimeData: JSON.stringify(regime),
   });
   createScanStream(run.scanId);
+  // Immediate event so UI leaves "Starting…" before universe build finishes
+  pushScanEvent(run.scanId, {
+    event: "scan.phase",
+    data: {
+      phase: "universe",
+      message: marketOpen
+        ? `Regime ${regime.regime.replace("_", " ")} — fetching movers & most-active…`
+        : marketMessage || "Market closed — building fallback universe…",
+      regime: regime.regime,
+      marketOpen,
+      inputs: {
+        movers: true,
+        mostActive: true,
+        existingPipeline: true,
+        sepaTemplate: "8-point",
+        barsLookback: "252d",
+      },
+    },
+  });
 
   // Fire-and-forget: run the pipeline
   runScanPipeline(run.scanId, regime, marketOpen, marketMessage).catch(
@@ -371,8 +412,128 @@ async function runScanPipeline(
     `out of ${preFilterResults.length} analyzed`
   );
 
-  // Raise score threshold in CAUTIOUS regime
+  // ── D1/D4: Invalidate existing pipeline names that broke structure ──
+  let invalidatedCount = 0;
+  try {
+    const active = await getActiveCandidates();
+    const existingSymbols = new Set(active.map((c) => c.symbol.toUpperCase()));
+    const bySymbol = new Map(preFilterResults.map((r) => [r.symbol.toUpperCase(), r]));
+    const toInvalidate: string[] = [];
+    const decisions = [];
+
+    for (const sym of existingSymbols) {
+      const pf = bySymbol.get(sym);
+      if (!pf) continue; // not in this scan universe — leave alone
+      const decision = evaluateInvalidation({
+        symbol: sym,
+        sepaPassCount: pf.sepa.passCount,
+        price: pf.price,
+        sma50: pf.sma50,
+        relativeStrength: pf.relativeStrength,
+        isExistingCandidate: true,
+      });
+      decisions.push(decision);
+      if (decision.invalidate) toInvalidate.push(sym);
+    }
+
+    if (toInvalidate.length > 0) {
+      const rows = await invalidateBrokenCandidates(
+        toInvalidate,
+        reasonSummary(decisions.filter((d) => d.invalidate))
+      );
+      invalidatedCount = rows.length;
+      pushScanEvent(scanId, {
+        event: "scan.phase",
+        data: {
+          phase: "invalidate",
+          message: `Invalidated ${invalidatedCount} broken pipeline candidates`,
+          invalidated: invalidatedCount,
+        },
+      });
+      console.log(
+        `[scan/${scanId}] Invalidated ${invalidatedCount}: ${toInvalidate.join(", ")}`
+      );
+    }
+  } catch (err) {
+    console.warn(`[scan/${scanId}] Invalidation pass failed:`, err);
+  }
+
+  // Raise score threshold in CAUTIOUS regime (used for enrichment ranking only —
+  // SEPA passers always land in the Discover pipeline / Qualified column)
   const minScore = regime.regime === "CAUTIOUS" ? 70 : 50;
+
+  // ── Persist SEPA-qualified stocks into discover_candidates NOW ──
+  // This is the table the Discover board reads. Writing only to scan_results
+  // left the UI empty after the live panel closed.
+  let pipelineAdded = 0;
+  for (const pf of qualified) {
+    const bars = barsMap.get(pf.symbol) ?? [];
+    const universeStock = universe.stocks.find((s) => s.symbol === pf.symbol);
+    const pivot = detectPivot(bars);
+    const volumeSignal = classifyVolumeSignal(bars);
+    const explanation = buildDeterministicExplanation({
+      symbol: pf.symbol,
+      sepaPassCount: pf.sepa.passCount,
+      baseScore: pf.baseScore.totalBaseScore,
+      relativeStrength: pf.relativeStrength,
+      volumeSignal,
+      price: pf.price,
+      sma50: pf.sma50,
+      sma200: pf.sma200,
+      pivotPrice: pivot?.pivotPrice,
+      distanceToPivotPct: pivot?.distanceToPivotPct,
+    });
+    const priceHistory = bars.slice(-20).map((b) => ({
+      date: (b.t ?? "").split("T")[0] || new Date().toISOString().slice(0, 10),
+      close: b.c,
+    }));
+    try {
+      await addCandidate({
+        symbol: pf.symbol,
+        score: pf.baseScore.totalBaseScore,
+        baseScore: pf.baseScore.totalBaseScore,
+        sepaPassCount: pf.sepa.passCount,
+        sepaDetails: JSON.stringify(pf.sepa.criteria),
+        setupType: "SEPA",
+        currentPrice: pf.price,
+        pivotPrice: pivot?.pivotPrice,
+        distanceToPivotPct: pivot?.distanceToPivotPct,
+        volumeSignal,
+        relativeStrength: pf.relativeStrength,
+        explanation,
+        sources: universeStock?.sources,
+        lastScanId: scanId,
+        priceHistory: priceHistory.length >= 2 ? priceHistory : undefined,
+      });
+      pipelineAdded++;
+      pushScanEvent(scanId, {
+        event: "scan.stock_complete",
+        data: {
+          symbol: pf.symbol,
+          progress: pipelineAdded,
+          total: qualified.length,
+          pipeline: true,
+          result: {
+            symbol: pf.symbol,
+            score: pf.baseScore.totalBaseScore,
+            setupType: "SEPA",
+            baseScore: pf.baseScore.totalBaseScore,
+            sepaPassCount: pf.sepa.passCount,
+            trendStatus: `SEPA ${pf.sepa.passCount}/8 — queued for enrichment`,
+          },
+        },
+      });
+    } catch (err) {
+      console.error(`[scan/${scanId}] Failed to add ${pf.symbol} to pipeline:`, err);
+    }
+  }
+  pushScanEvent(scanId, {
+    event: "scan.phase",
+    data: {
+      phase: "pipeline",
+      message: `Added ${pipelineAdded} SEPA-qualified stocks to Qualified. Enriching…`,
+    },
+  });
 
   if (qualified.length === 0) {
     // Build a helpful reason based on what happened
@@ -406,7 +567,12 @@ async function runScanPipeline(
     });
     pushScanEvent(scanId, {
       event: "scan.complete",
-      data: { analyzed: preFilterResults.length, total: universe.stocks.length, qualified: 0 },
+      data: {
+        analyzed: preFilterResults.length,
+        total: universe.stocks.length,
+        qualified: 0,
+        invalidated: invalidatedCount,
+      },
     });
     return;
   }
@@ -422,23 +588,70 @@ async function runScanPipeline(
   // ── STEP 3: Agent enrichment (per qualified candidate) ──
   console.log(`[scan/${scanId}] Step 3: Agent enrichment for ${qualified.length} candidates...`);
   const enrichedCandidates: ScanCandidateInput[] = [];
+  let consecutiveAgentTimeouts = 0;
+  let agentEnrichmentDisabled = false;
 
   for (let i = 0; i < qualified.length; i++) {
     const pf = qualified[i];
     const bars = barsMap.get(pf.symbol) ?? [];
     const universeStock = universe.stocks.find((s) => s.symbol === pf.symbol);
+    const volumeSignal = classifyVolumeSignal(bars);
+    const pivot = detectPivot(bars);
 
     pushScanEvent(scanId, {
       event: "scan.analyzing",
-      data: { symbol: pf.symbol, progress: i, total: qualified.length },
+      data: {
+        symbol: pf.symbol,
+        // completed count so far; UI adds +1 for the in-flight symbol
+        progress: i,
+        total: qualified.length,
+        index: i + 1,
+      },
     });
 
     let agentResult: AgentEnrichmentResult | null = null;
-    if (hermesApiUrl() && hermesApiKey()) {
+    if (
+      !agentEnrichmentDisabled &&
+      hermesApiUrl() &&
+      hermesApiKey()
+    ) {
       try {
-        agentResult = await enrichWithAgent(scanId, pf, regime);
+        agentResult = await enrichWithAgent(scanId, pf, regime, {
+          pivotPrice: pivot?.pivotPrice,
+          distanceToPivotPct: pivot?.distanceToPivotPct,
+          volumeSignal,
+        });
+        consecutiveAgentTimeouts = 0;
       } catch (err) {
-        console.warn(`[scan/${scanId}] Agent enrichment failed for ${pf.symbol}:`, err);
+        if (isAgentTimeoutError(err)) {
+          consecutiveAgentTimeouts += 1;
+          console.warn(
+            `[scan/${scanId}] Agent timeout for ${pf.symbol} ` +
+              `(${consecutiveAgentTimeouts}/${AGENT_TIMEOUT_CIRCUIT_BREAKER})`
+          );
+          if (consecutiveAgentTimeouts >= AGENT_TIMEOUT_CIRCUIT_BREAKER) {
+            agentEnrichmentDisabled = true;
+            console.warn(
+              `[scan/${scanId}] Agent enrichment circuit open after ` +
+                `${AGENT_TIMEOUT_CIRCUIT_BREAKER} consecutive timeouts — ` +
+                `remaining symbols use deterministic fallback only`
+            );
+            pushScanEvent(scanId, {
+              event: "scan.phase",
+              data: {
+                phase: "enrichment",
+                message:
+                  "Agent enrichment timed out repeatedly — finishing with deterministic explanations",
+              },
+            });
+          }
+        } else {
+          consecutiveAgentTimeouts = 0;
+          console.warn(
+            `[scan/${scanId}] Agent enrichment failed for ${pf.symbol}:`,
+            err
+          );
+        }
       }
     }
 
@@ -458,21 +671,13 @@ async function runScanPipeline(
       multiScan
     );
 
-    if (compositeScore < minScore) {
-      pushScanEvent(scanId, {
-        event: "scan.stock_complete",
-        data: {
-          symbol: pf.symbol, index: i, progress: i + 1, total: qualified.length,
-          result: { symbol: pf.symbol, score: compositeScore, setupType: agentResult?.setupType ?? "NONE", trendStatus: "Below score threshold" },
-        },
-      });
-      continue;
-    }
+    const pivotPrice = agentResult?.pivotPrice ?? pivot?.pivotPrice;
+    const distanceToPivot =
+      agentResult?.distanceToPivot ?? pivot?.distanceToPivotPct ?? null;
 
-    const volumeSignal = classifyVolumeSignal(bars);
     const actionQueue = classifyActionQueue({
       score: compositeScore,
-      distanceToPivotPct: agentResult?.distanceToPivot ?? null,
+      distanceToPivotPct: distanceToPivot,
       volumeRatio: pf.volumeRatio,
       rsi: pf.rsi14,
       earningsDays: agentResult?.earningsDays ?? null,
@@ -480,12 +685,32 @@ async function runScanPipeline(
       failedBreakout: false,
     });
 
+    // Always keep SEPA-qualified names in the pipeline; enrichment upgrades the card.
+    // minScore only gates scan_results / "actionable-ready" provenance, not Qualified.
+    const pipelineScore = Math.max(compositeScore, pf.baseScore.totalBaseScore);
+    const deterministicExplanation = buildDeterministicExplanation({
+      symbol: pf.symbol,
+      sepaPassCount: pf.sepa.passCount,
+      baseScore: pf.baseScore.totalBaseScore,
+      relativeStrength: pf.relativeStrength,
+      volumeSignal,
+      price: pf.price,
+      sma50: pf.sma50,
+      sma200: pf.sma200,
+      pivotPrice,
+      distanceToPivotPct: distanceToPivot,
+    });
+    const explanation = resolveCandidateExplanation(
+      agentResult,
+      deterministicExplanation
+    );
+
     const candidate: ScanCandidateInput = {
       symbol: pf.symbol,
       companyName: agentResult?.companyName,
-      score: compositeScore,
+      score: pipelineScore,
       rank: enrichedCandidates.length + 1,
-      setupType: agentResult?.setupType ?? "NONE",
+      setupType: agentResult?.setupType ?? "SEPA",
       currentPrice: pf.price,
       entryZone: agentResult?.entryZone,
       stopArea: agentResult?.stopArea,
@@ -497,17 +722,53 @@ async function runScanPipeline(
       earningsDays: agentResult?.earningsDays,
       scansMatched: universeStock?.sources,
       riskNote: agentResult?.riskNote,
-      trendStatus: agentResult?.trendDescription,
+      trendStatus: agentResult?.trendDescription ?? `SEPA ${pf.sepa.passCount}/8`,
       actionQueue,
       baseScore: pf.baseScore.totalBaseScore,
       sepaPassCount: pf.sepa.passCount,
-      pivotPrice: agentResult?.pivotPrice,
-      distanceToPivot: agentResult?.distanceToPivot,
-      setupReasoning: agentResult?.setupReasoning,
+      pivotPrice,
+      distanceToPivot: distanceToPivot ?? undefined,
+      setupReasoning: explanation,
     };
 
     enrichedCandidates.push(candidate);
-    await insertSingleCandidate(scanId, candidate);
+
+    // Update Discover pipeline card with enrichment (or deterministic fallback)
+    const priceHistory = bars.slice(-20).map((b) => ({
+      date: (b.t ?? "").split("T")[0] || new Date().toISOString().slice(0, 10),
+      close: b.c,
+    }));
+    try {
+      await addCandidate({
+        symbol: candidate.symbol,
+        companyName: candidate.companyName,
+        score: pipelineScore,
+        baseScore: candidate.baseScore,
+        sepaPassCount: candidate.sepaPassCount,
+        sepaDetails: JSON.stringify(pf.sepa.criteria),
+        setupType: candidate.setupType,
+        currentPrice: candidate.currentPrice,
+        pivotPrice: candidate.pivotPrice,
+        distanceToPivotPct: candidate.distanceToPivot,
+        volumeSignal: candidate.volumeSignal,
+        relativeStrength: candidate.relativeStrength,
+        explanation,
+        setupReasoning: candidate.setupReasoning,
+        sector: candidate.sector,
+        earningsDays: candidate.earningsDays,
+        riskNote: candidate.riskNote,
+        sources: universeStock?.sources,
+        lastScanId: scanId,
+        priceHistory: priceHistory.length >= 2 ? priceHistory : undefined,
+      });
+    } catch (err) {
+      console.error(`[scan/${scanId}] Pipeline update failed for ${pf.symbol}:`, err);
+    }
+
+    // scan_results keeps full scan provenance (optional score gate)
+    if (compositeScore >= minScore) {
+      await insertSingleCandidate(scanId, candidate);
+    }
 
     pushScanEvent(scanId, {
       event: "scan.stock_complete",
@@ -516,10 +777,11 @@ async function runScanPipeline(
         index: i,
         progress: i + 1,
         total: qualified.length,
+        pipeline: true,
         result: {
           symbol: pf.symbol,
           companyName: candidate.companyName,
-          score: compositeScore,
+          score: pipelineScore,
           setupType: candidate.setupType,
           currentPrice: candidate.currentPrice,
           entryZone: candidate.entryZone,
@@ -544,17 +806,43 @@ async function runScanPipeline(
   enrichedCandidates.sort((a, b) => b.score - a.score);
   enrichedCandidates.forEach((c, i) => { c.rank = i + 1; });
 
-  // Complete the scan
-  const status = enrichedCandidates.length > 0 ? "COMPLETED" as const : "NO_TRADE" as const;
+  // Auto-promote Qualified → On Deck when within 10% of pivot (deterministic)
+  let autoPromoted = 0;
+  try {
+    const promoted = await autoPromoteNearPivot();
+    autoPromoted = promoted.length;
+    if (autoPromoted > 0) {
+      pushScanEvent(scanId, {
+        event: "scan.phase",
+        data: {
+          phase: "auto-promote",
+          message: `Auto-promoted ${autoPromoted} to On Deck (≤10% of pivot)`,
+          symbols: promoted.map((p) => p.symbol),
+        },
+      });
+      console.log(
+        `[scan/${scanId}] Auto-promoted ${autoPromoted}: ${promoted.map((p) => p.symbol).join(", ")}`
+      );
+    }
+  } catch (err) {
+    console.warn(`[scan/${scanId}] Auto-promote failed:`, err);
+  }
+
+  // Complete the scan — pipeline board uses discover_candidates (pipelineAdded)
+  const landed = Math.max(pipelineAdded, enrichedCandidates.length);
+  const status = landed > 0 ? ("COMPLETED" as const) : ("NO_TRADE" as const);
   await completeScanRun({
     scanId,
     status,
     regime: regime.regime,
     regimeData: JSON.stringify(regime),
-    noTradeReason: status === "NO_TRADE" ? `No candidates scored >= ${minScore}` : undefined,
-    qualifiedCount: qualified.length,
+    noTradeReason:
+      status === "NO_TRADE"
+        ? `No stocks passed SEPA from ${universe.stocks.length} analyzed`
+        : undefined,
+    qualifiedCount: landed,
     scanDurationMs: Date.now() - pipelineStart,
-    candidates: [], // Already inserted individually
+    candidates: [], // Already upserted into discover_candidates
   });
 
   pushScanEvent(scanId, {
@@ -562,44 +850,34 @@ async function runScanPipeline(
     data: {
       analyzed: qualified.length,
       total: universe.stocks.length,
-      qualified: enrichedCandidates.length,
+      pipelineAdded: landed,
+      qualified: landed,
+      invalidated: invalidatedCount,
+      autoPromoted,
     },
   });
 
   console.log(
     `[scan/${scanId}] Pipeline done in ${Date.now() - pipelineStart}ms. ` +
-    `${enrichedCandidates.length} candidates (${enrichedCandidates.filter((c) => c.actionQueue === "ACTIONABLE").length} actionable)`
+    `${landed} in discover_candidates (${enrichedCandidates.length} enriched), ` +
+    `invalidated=${invalidatedCount}, autoPromoted=${autoPromoted}`
   );
 }
 
 /* ── Agent Enrichment (Step 3 — per stock) ─────────────── */
 
-interface AgentEnrichmentResult {
-  tvConsensus?: string;
-  companyName?: string;
-  setupType: string;
-  setupReasoning?: string;
-  entryZone?: string;
-  stopArea?: string;
-  targetArea?: string;
-  rewardToRisk?: number;
-  sector?: string;
-  earningsDays?: number;
-  epsGrowth?: number;
-  revenueGrowth?: number;
-  riskNote?: string;
-  trendDescription?: string;
-  pivotPrice?: number;
-  distanceToPivot?: number;
-}
-
 async function enrichWithAgent(
   scanId: string,
   pf: PreFilterResult,
-  regime: RegimeAssessment
+  regime: RegimeAssessment,
+  pivotCtx: {
+    pivotPrice?: number;
+    distanceToPivotPct?: number | null;
+    volumeSignal?: string;
+  }
 ): Promise<AgentEnrichmentResult | null> {
   const sym = pf.symbol;
-  const prompt = buildEnrichmentPrompt(pf, regime);
+  const prompt = buildEnrichmentPrompt(pf, regime, pivotCtx);
 
   const ac = new AbortController();
   const timeout = AbortSignal.timeout(PER_STOCK_TIMEOUT_MS);
@@ -618,17 +896,7 @@ async function enrichWithAgent(
         messages: [
           {
             role: "system",
-            content: `You are evaluating a pre-qualified swing trade candidate for the Altoguarda system.
-The orchestrator has already computed base scores and SEPA template checks.
-Your job is to ADD qualitative assessment using momentum-mcp tools.
-
-RULES:
-- Call get_tv_analysis for the daily timeframe — report the consensus.
-- Call get_fundamentals — report EPS growth, sector, earnings date.
-- Classify the setup: VCP | PULLBACK | BREAKOUT | RS_LEADER | NONE.
-- Provide entry zone, stop level, and target with reasoning.
-- If a tool fails, continue with available data.
-- Return ONLY a JSON object. No markdown fences, no explanation.`,
+            content: EVALUATE_CANDIDATE_SYSTEM_PROMPT,
           },
           { role: "user", content: prompt },
         ],
@@ -637,13 +905,21 @@ RULES:
       signal: ac.signal,
     });
   } catch (err) {
-    console.error(`[scan/${scanId}] [${sym}] Fetch failed:`, err instanceof Error ? err.message : err);
+    if (isAgentTimeoutError(err)) {
+      throw new AgentEnrichmentTimeoutError(sym, PER_STOCK_TIMEOUT_MS);
+    }
+    console.error(
+      `[scan/${scanId}] [${sym}] Fetch failed:`,
+      err instanceof Error ? err.message : err
+    );
     return null;
   }
 
   if (!resp.ok || !resp.body) {
     const body = await resp.text().catch(() => "");
-    console.error(`[scan/${scanId}] [${sym}] Agent error: ${resp.status} ${body.slice(0, 200)}`);
+    console.error(
+      `[scan/${scanId}] [${sym}] Agent error: ${resp.status} ${body.slice(0, 200)}`
+    );
     return null;
   }
 
@@ -652,6 +928,7 @@ RULES:
   const decoder = new TextDecoder();
   let buf = "";
   let fullText = "";
+  let timedOut = false;
 
   try {
     while (true) {
@@ -702,97 +979,24 @@ RULES:
       }
     }
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes("abort") || msg.includes("timeout")) {
-      console.warn(`[scan/${scanId}] [${sym}] Timed out after ${PER_STOCK_TIMEOUT_MS / 1000}s`);
+    if (isAgentTimeoutError(err)) {
+      timedOut = true;
+      console.warn(
+        `[scan/${scanId}] [${sym}] Timed out after ${PER_STOCK_TIMEOUT_MS / 1000}s`
+      );
     } else {
-      console.error(`[scan/${scanId}] [${sym}] Stream error:`, msg);
+      console.error(
+        `[scan/${scanId}] [${sym}] Stream error:`,
+        err instanceof Error ? err.message : String(err)
+      );
     }
   } finally {
     reader.releaseLock();
   }
 
+  if (timedOut) {
+    throw new AgentEnrichmentTimeoutError(sym, PER_STOCK_TIMEOUT_MS);
+  }
+
   return parseEnrichmentResult(fullText, sym);
-}
-
-function buildEnrichmentPrompt(pf: PreFilterResult, regime: RegimeAssessment): string {
-  const sepaDetail = pf.sepa.criteria
-    .map((c) => `  ${c.passes ? "✅" : "❌"} ${c.label}: ${c.actual} (${c.threshold})`)
-    .join("\n");
-
-  return `Analyze ${pf.symbol} as a swing trade candidate.
-
-PRE-COMPUTED DATA (verified by deterministic scoring):
-  Price: $${pf.price.toFixed(2)}
-  Base Score: ${pf.baseScore.totalBaseScore}/55
-  RSI(14): ${pf.rsi14.toFixed(1)}
-  Relative Strength vs SPY: ${pf.relativeStrength}
-  Volume Ratio (5d/50d): ${pf.volumeRatio.toFixed(2)}x
-  SEPA Template: ${pf.sepa.passCount}/8
-${sepaDetail}
-
-  Market Regime: ${regime.regime} — ${regime.scanGuidance}
-
-YOUR TASKS:
-1. Call get_tv_analysis("${pf.symbol}", "1d") — report the consensus
-2. Call get_fundamentals("${pf.symbol}") — report EPS growth, P/E, sector, earnings date
-3. Classify setup: VCP | PULLBACK | BREAKOUT | RS_LEADER | NONE
-4. Provide entry zone, stop level, target with reasoning
-5. Identify the pivot/breakout price and distance from current price
-
-Return ONLY this JSON:
-{
-  "tvConsensus": "STRONG_BUY|BUY|NEUTRAL|SELL|STRONG_SELL",
-  "companyName": "...",
-  "setupType": "VCP|PULLBACK|BREAKOUT|RS_LEADER|NONE",
-  "setupReasoning": "Why this setup classification",
-  "entryZone": "$X-$Y",
-  "stopArea": "$Z",
-  "targetArea": "$W",
-  "rewardToRisk": 2.5,
-  "sector": "Technology",
-  "earningsDays": 45,
-  "epsGrowth": 25.0,
-  "revenueGrowth": 15.0,
-  "riskNote": "Key risk to watch",
-  "trendDescription": "One-line trend assessment",
-  "pivotPrice": 146.20,
-  "distanceToPivot": -2.7
-}`;
-}
-
-function parseEnrichmentResult(text: string, symbol: string): AgentEnrichmentResult | null {
-  // Try flexible JSON extraction
-  let jsonMatch = text.match(/\{[\s\S]*"setupType"[\s\S]*\}/);
-  if (!jsonMatch) jsonMatch = text.match(/\{[\s\S]*"tvConsensus"[\s\S]*\}/);
-  if (!jsonMatch) jsonMatch = text.match(/\{[\s\S]*"sector"[\s\S]*\}/);
-  if (!jsonMatch) {
-    console.warn(`[scan] [${symbol}] No JSON found in ${text.length} chars of agent response`);
-    return null;
-  }
-
-  try {
-    const data = JSON.parse(jsonMatch[0]);
-    return {
-      tvConsensus: data.tvConsensus,
-      companyName: data.companyName,
-      setupType: data.setupType ?? "NONE",
-      setupReasoning: data.setupReasoning,
-      entryZone: data.entryZone,
-      stopArea: data.stopArea,
-      targetArea: data.targetArea,
-      rewardToRisk: typeof data.rewardToRisk === "number" ? data.rewardToRisk : undefined,
-      sector: data.sector,
-      earningsDays: typeof data.earningsDays === "number" ? data.earningsDays : undefined,
-      epsGrowth: typeof data.epsGrowth === "number" ? data.epsGrowth : undefined,
-      revenueGrowth: typeof data.revenueGrowth === "number" ? data.revenueGrowth : undefined,
-      riskNote: data.riskNote,
-      trendDescription: data.trendDescription,
-      pivotPrice: typeof data.pivotPrice === "number" ? data.pivotPrice : undefined,
-      distanceToPivot: typeof data.distanceToPivot === "number" ? data.distanceToPivot : undefined,
-    };
-  } catch (err) {
-    console.warn(`[scan] [${symbol}] Failed to parse enrichment JSON:`, err);
-    return null;
-  }
 }

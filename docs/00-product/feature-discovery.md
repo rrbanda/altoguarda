@@ -1,9 +1,11 @@
 # Altoguarda — Discover
 
-**Status:** PLAN — implementation redesign pending
-**Date:** 2026-11-02
+**Status:** IMPLEMENTED (Phases A–E)
+**Date:** 2026-11-03
 **PRD ID:** AR-F02 (Universe and Discovery)
 **Decision Refs:** DEC-04, DEC-05, DEC-06
+
+**Shipped vs deferred polish:** Core pipeline, enrichment, briefing, promote→plan, monitoring/alerts, Discover↔proposal funnel, catalysts/news in detail, scan-time auto-promote (≤10% pivot), and 20-day price sparklines with pivot overlay are shipped. Still deferred: live-namespace skill mirror (ops). **E4 learning never auto-tunes strategy/risk caps** (lessons append only — intentional, not a backlog item).
 
 ---
 
@@ -15,7 +17,9 @@ It continuously examines a broad, configurable universe of US stocks to identify
 
 AI agents proactively investigate promising candidates, evaluate supporting and conflicting evidence, explain opportunities, and recommend which stocks deserve the trader's attention.
 
-Discover maintains a persistent, evolving pipeline of opportunities organized into **Watchlist**, **On Deck**, and **Actionable** views. Rather than returning a disposable ranked list, it tracks how individual setups develop over days or weeks, detects improvements and invalidations, and identifies when predefined entry conditions are satisfied.
+Discover maintains a persistent, evolving pipeline of opportunities organized into **Qualified**, **On Deck**, and **Actionable** views. Rather than returning a disposable ranked list, it tracks how individual setups develop over days or weeks, detects improvements and invalidations, and identifies when predefined entry conditions are satisfied.
+
+> **Not the Watchlist tab.** The sidebar **Watchlist** (`/watchlist`, see `feature-alerts.md`) is a separate feature: trader-curated symbols with buy points and proximity alerts. Discover’s first pipeline stage is **Qualified** (internal stage id may still be `WATCHLIST` in the DB). Do not merge these UIs or data models.
 
 The feature provides transparent opportunity rankings, evidence-based explanations, key price levels, setup histories, and timely alerts. It minimizes repetitive manual screening while allowing the trader to review, reject, defer, and prioritize candidates.
 
@@ -35,7 +39,7 @@ When an opportunity becomes actionable, Discover hands the validated setup and s
 
 | Stage | Purpose | Count | Entry Criteria | Exit |
 |-------|---------|-------|----------------|------|
-| **Watchlist** | Track stocks with valid uptrend structure | 20-50 | Passes SEPA template (≥5/8), base score ≥40 | Promote to On Deck, or remove (setup broke) |
+| **Qualified** | Track stocks with valid uptrend structure | 20-50 | Passes SEPA template (≥5/8), base score ≥40 | Promote to On Deck, or remove (setup broke) |
 | **On Deck** | Monitor stocks where a setup is forming | 5-15 | Approaching pivot (within 15%), preliminary trade plan defined | Promote to Actionable, or demote back |
 | **Actionable** | Ready to trade — complete plan, alert set | 1-5 | Within 5% of entry, full trade plan, no blocking catalysts | Execute, expire, or invalidate |
 
@@ -161,11 +165,11 @@ Agent generates a reflection. Tracks which setup types and pipeline stages produ
 │  MORNING BRIEFING (collapsible)                              │
 │  "2 new candidates overnight. NVDA 3% from pivot. ONON      │
 │   has earnings in 5 days — consider reviewing."              │
-│  [Review New] [Check Alerts] [Refresh Watchlist]             │
+│  [Review New] [Check Alerts] [Refresh Pipeline]              │
 ├──────────────────────────────────────────────────────────────┤
 │                                                              │
 │  ┌─────────────┐ ┌─────────────┐ ┌─────────────┐           │
-│  │ WATCHLIST    │ │  ON DECK    │ │ ACTIONABLE  │           │
+│  │ QUALIFIED    │ │  ON DECK    │ │ ACTIONABLE  │           │
 │  │ 23 stocks    │ │  8 stocks   │ │  3 stocks   │           │
 │  │              │ │             │ │             │           │
 │  │ ┌─────────┐ │ │ ┌─────────┐│ │ ┌─────────┐│           │
@@ -218,76 +222,94 @@ Agent generates a reflection. Tracks which setup types and pipeline stages produ
 
 ## 3. Implementation Plan
 
-### Phase A — Data Model + API (no UI changes)
-**Goal:** The three-list pipeline exists in the database and can be operated via API.
+### Phase A — Data Model + API
+**Goal:** The three-list pipeline exists in the database and can be operated via API.  
+**Status:** ✅ Shipped
 
-| Task | Description | Files |
-|------|-------------|-------|
-| A1 | Add `discover_candidates` table: symbol, stage (watchlist/on_deck/actionable), score, sepa data, explanation, trade plan fields, pivot, distance, days tracked, added_at, promoted_at, rejected_at, rejection_reason | `schema.ts` |
-| A2 | Candidate service: promote, demote, reject, update plan, list by stage | `services/candidate-service.ts` |
-| A3 | `GET /api/discover/candidates?stage=watchlist` — list by stage | API route |
-| A4 | `POST /api/discover/candidates/:id/promote` — move to next stage | API route |
-| A5 | `POST /api/discover/candidates/:id/reject` — reject with reason | API route |
-| A6 | `PUT /api/discover/candidates/:id/plan` — set/update trade plan | API route |
-| A7 | Nightly scan writes to `discover_candidates` not `scan_results` | Update scan pipeline |
-| A8 | Re-scan existing candidates nightly: update score, detect invalidation | Update scan pipeline |
+| Task | Description | Status |
+|------|-------------|--------|
+| A1 | `discover_candidates` table | ✅ |
+| A2 | Candidate service: promote, demote, reject, update plan, list by stage | ✅ |
+| A3 | `GET /api/discover/candidates` (+ optional `?stage=`) | ✅ |
+| A4 | `POST /api/discover/candidates/:id?action=promote` | ✅ |
+| A5 | `DELETE /api/discover/candidates/:id` with `{ reason }` | ✅ |
+| A6 | `PUT /api/discover/candidates/:id` trade plan body | ✅ |
+| A7 | Scan writes to `discover_candidates` (`POST /api/discover/scan`) | ✅ |
+| A8 | Re-scan + invalidation on Refresh / rehydrate | ✅ |
 
 ### Phase B — Agent Integration
 **Goal:** Each candidate gets a plain-English explanation; morning briefing works.
 
-| Task | Description |
-|------|-------------|
-| B1 | Agent Job 1: candidate explanation prompt + structured output → stored on candidate record |
-| B2 | Agent Job 2: morning briefing endpoint (`GET /api/discover/briefing`) → returns agent summary |
-| B3 | Agent Job 4: trade plan suggestion prompt → called when promoting to On Deck |
-| B4 | Wire agent explanations into nightly scan: each qualifying stock gets explanation |
+**Ownership (locked):** The **web orchestrator** owns universe build, bars, SEPA, base score, pivot, and `discover_candidates` persistence. Hermes **never** owns bulk universe scoring. Agent Job 1 is **enrichment only** via the `evaluate-candidate` skill. Cron triggers `POST /api/discover/scan` (not bulk `POST /api/discover`). Deterministic explanation/pivot is the hard fallback on agent timeout or null.
+
+| Task | Description | Status |
+|------|-------------|--------|
+| B1 | `evaluate-candidate` enrichment → explanation / pivot / setup | ✅ |
+| B2 | `GET /api/discover/briefing` + morning-briefing Discover section + UI card | ✅ |
+| B3 | Promote → On Deck suggests trade plan (`draft-trade-plan` + deterministic fallback) | ✅ |
+| B4 | Scan enrichment with timeout circuit-breaker | ✅ |
 
 ### Phase C — UI Redesign
-**Goal:** The Discovery page is a three-column pipeline board, not a scan results view.
+**Goal:** Three-column pipeline board (not disposable scan results).  
+**Status:** ✅ Shipped
 
-| Task | Description |
-|------|-------------|
-| C1 | Market context bar component (regime, SPY, VIX, breadth — always visible at top) |
-| C2 | Morning briefing card component (collapsible, shows agent's daily summary) |
-| C3 | Pipeline board layout (three columns: Watchlist, On Deck, Actionable) |
-| C4 | Candidate card component (adapts content per stage — see table above) |
-| C5 | Card actions: promote, demote, reject (with reason modal), plan |
-| C6 | Detail panel redesign: chart + explanation + SEPA + trade plan + history |
-| C7 | "Refresh Watchlist" button (replaces "Run Scan") — triggers nightly pipeline on demand |
-| C8 | Score breakdown tooltip/expandable (shows exactly how score was computed) |
-| C9 | Trade plan editor (entry, stop, target inputs → auto-calc R:R and position size) |
-| C10 | Empty states per column ("No candidates on deck — promote from watchlist") |
+| Task | Description | Status |
+|------|-------------|--------|
+| C1 | Market context bar | ✅ |
+| C2 | Discover briefing card | ✅ |
+| C3 | Qualified / On Deck / Actionable board | ✅ |
+| C4 | Candidate cards + score sparkline | ✅ |
+| C5 | Promote / demote / reject modal / plan | ✅ |
+| C6 | Detail panel: chart, explanation, SEPA, editable plan, history | ✅ |
+| C7 | Refresh Pipeline + live progress | ✅ |
+| C8 | Score breakdown | ✅ |
+| C9 | Trade plan editor with R:R | ✅ |
+| C10 | Per-column empty states | ✅ |
 
 ### Phase D — Monitoring + Alerts
-**Goal:** The system tracks changes and alerts the trader.
+**Goal:** Track changes and alert the trader.  
+**Status:** ✅ Shipped
 
-| Task | Description |
-|------|-------------|
-| D1 | Daily SEPA re-check: flag candidates whose template broke |
-| D2 | Auto-promotion suggestions: "NVDA is now within 10% of pivot" |
-| D3 | Price alerts: set on Actionable candidates, fire via notification system |
-| D4 | Setup invalidation detection: RS declining, volume distribution, MA breakdown |
-| D5 | Candidate history tracking: score changes, list transitions, days in each stage |
+| Task | Description | Status |
+|------|-------------|--------|
+| D1 | SEPA re-check invalidation on scan | ✅ |
+| D2 | `GET /api/discover/suggestions` (10–15% forming band; ≤10% auto-promotes) | ✅ |
+| D2b | Scan-time auto-promote WATCHLIST→ON_DECK when \|dist\| ≤10% + draft plan | ✅ |
+| D3 | Discover alert poller → `alerts` table (`POST /api/discover/alerts/poll`) | ✅ |
+| D4 | Extra invalidation: SEPA &lt;5, price below SMA50, RS cliff (&lt;30) | ✅ |
+| D5 | Score / stage history in detail panel | ✅ |
+| D6 | Detail catalysts: earnings + headlines + ex-div | ✅ |
+| D7 | Card sparkline: 20-day closes + pivot reference (fallback: score history) | ✅ |
+
+**Invalidation thresholds (deterministic):** reject active candidates when re-scan shows SEPA passCount &lt; 5, last close below SMA50, or relative strength &lt; 30.
 
 ### Phase E — Learning + Performance
-**Goal:** The system improves over time.
+**Goal:** Improve over time via linked outcomes.  
+**Status:** ✅ Shipped
 
-| Task | Description |
-|------|-------------|
-| E1 | Track pipeline → execution funnel: how many watchlist stocks became trades |
-| E2 | Post-trade linking: which Discover candidate led to which trade outcome |
-| E3 | Setup type performance: "VCP candidates have 58% win rate over 87 trades" |
-| E4 | Agent learning loop: feed trade outcomes back into explanations |
+**Durable link:** `proposals.discover_candidate_id` (nullable FK-style integer to `discover_candidates.id`). Set on Discover execute / handoff. Positions remain linked via `proposal_id`.
 
-### Sequencing
+| Task | Description | Status |
+|------|-------------|--------|
+| E1 | `GET /api/discover/funnel` — stage counts → executed → linked closed positions | ✅ |
+| E2 | Post-trade linking via `discoverCandidateId` on proposals | ✅ |
+| E3 | Setup-type win rates for Discover-linked executions | ✅ (funnel + performance) |
+| E4 | Reflection create appends lesson note to candidate `stageHistory` / `riskNote` | ✅ |
+| E4b | Autonomous strategy/risk rule changes from learning | ❌ Out of scope (AGENTS.md / fail-closed caps) |
 
-```
-Week 1:  Phase A (data model + API) — foundation
-Week 2:  Phase B (agent integration) — explanations + briefing
-Week 3:  Phase C (UI redesign) — the three-column board
-Week 4:  Phase D (monitoring + alerts) — daily re-checks
-Week 5+: Phase E (learning) — performance tracking
-```
+### API surface (canonical)
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| POST | `/api/discover/scan` | Deterministic pipeline + enrichment |
+| GET | `/api/discover/candidates` | Pipeline board |
+| POST | `/api/discover/candidates/:id?action=promote\|demote\|alert\|execute` | Lifecycle |
+| PUT | `/api/discover/candidates/:id` | Trade plan |
+| DELETE | `/api/discover/candidates/:id` | Reject |
+| GET | `/api/discover/briefing` | Pipeline briefing deltas |
+| GET | `/api/discover/suggestions` | Auto-promote suggestions |
+| POST | `/api/discover/alerts/poll` | Fire Discover price alerts |
+| GET | `/api/discover/funnel` | Funnel + setup stats |
 
 ---
 
@@ -297,8 +319,8 @@ Week 5+: Phase E (learning) — performance tracking
 
 | Agent Job | Existing Skill | Status | Tools Used |
 |-----------|---------------|--------|------------|
-| Job 1: Candidate Explanation | `evaluate-candidate` | ✅ Exists, needs output format update | `get_tv_analysis`, `get_fundamentals`, `get_historical_data` |
-| Job 2: Morning Briefing | `morning-briefing` | ✅ Exists, needs Discover pipeline integration | `assess-market-regime` tools + pipeline state |
+| Job 1: Candidate Enrichment | `evaluate-candidate` | ✅ v2.0 — enrichment-only contract (explanation + pivot) | `get_tv_analysis`, `get_fundamentals`, `get_historical_data` |
+| Job 2: Morning Briefing | `morning-briefing` | ✅ Discover Pipeline Changes section + `GET /api/discover/briefing` | `assess-market-regime` tools + pipeline state |
 | Job 3: Deep Analysis | `multi-perspective-analysis` | ✅ Exists, working | Full momentum-mcp suite |
 | Job 4: Trade Plan Suggestion | `draft-trade-plan` + `evaluate-setup` | ✅ Exists | `get_historical_data`, `analyze_technicals`, `get_fundamentals` |
 | Job 5: Post-Trade Learning | `trade-reflection` | ✅ Exists | Pipeline state + trade outcome data |
@@ -307,21 +329,19 @@ Week 5+: Phase E (learning) — performance tracking
 
 ### Skill Updates Needed
 
-**`evaluate-candidate` (Job 1 update):**
-- Current: returns a JSON score card (score, setupType, entry/stop/target)
-- Needed: add a `explanation` field — one paragraph in plain English explaining why this stock made the list, what to watch for, and what would invalidate it
-- The explanation must reference the pre-computed data (SEPA results, RS, volume) not just repeat tool outputs
-- Add `pivotPrice` and `distanceToPivot` fields
+**`evaluate-candidate` (Job 1 — done in skill v2.0):**
+- Accepts pre-computed SEPA/base/RS/volume/pivot from the web orchestrator (does not re-score base SEPA)
+- Required output: `explanation`, `pivotPrice`, `distanceToPivot`, plus setup/entry/stop/target
+- Tools: `get_tv_analysis`, `get_fundamentals`, optional history
 
-**`morning-briefing` (Job 2 update):**
-- Current: runs pre-market routine checking market, positions, calendar
-- Needed: integrate Discover pipeline state — report new candidates, approaching entries, deteriorating setups, earnings warnings
-- Add section: "Discover Pipeline Changes" with additions, removals, promotions
+**`morning-briefing` (Job 2):**
+- Includes required section **Discover Pipeline Changes** (new Qualified, approaching pivot, deteriorating/invalidated, earnings risk)
+- Web also exposes deterministic `GET /api/discover/briefing` for the Discover UI card
 
-**`dashboard-discovery` (UI skill update):**
-- Full rewrite to describe the three-column board layout
-- Remove references to "Run Scan" / scan results table
-- Describe candidate card components, promote/reject actions, detail panel
+**`dashboard-discovery` (UI skill — done in skill v2.0):**
+- Three-column Qualified / On Deck / Actionable board
+- Refresh Pipeline → web `POST /api/discover/scan`
+- Distinct from Alerts Watchlist tab (`/watchlist`)
 
 ### Momentum-MCP Tools Used by Discover
 

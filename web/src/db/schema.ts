@@ -89,12 +89,14 @@ export const proposals = pgTable("proposals", {
   portfolioContextAtPlan: jsonb("portfolio_context_at_plan"), // holdings snapshot at analysis time
   pastLessonsUsed: jsonb("past_lessons_used"), // reflections injected into analysis
   analysisMetadata: jsonb("analysis_metadata"), // run settings: model, skill version, data sources
+  /** Discover pipeline link (AR-F02 Phase E). Nullable — not all proposals originate in Discover. */
+  discoverCandidateId: integer("discover_candidate_id"),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   status: text("status").notNull().default("PENDING"),
-  // PENDING | APPROVED | REJECTED | EXPIRED | EXECUTED | INVALIDATED
+  // PENDING | APPROVED | REJECTED | EXPIRED | EXECUTED | INVALIDATED | BLOCKED
 });
 
 // ── Approvals ──
@@ -449,6 +451,8 @@ export const discoverCandidates = pgTable(
     // Lifecycle tracking
     sources: text("sources").array(), // Which scan sources flagged this stock
     scoreHistory: text("score_history"), // JSON array: [{date, score}]
+    /** Last ~20 daily closes for card sparklines: [{date, close}] */
+    priceHistory: text("price_history"),
     stageHistory: text("stage_history"), // JSON array: [{date, from, to}]
     lastScanId: uuid("last_scan_id"), // Links to scan_runs for provenance
 

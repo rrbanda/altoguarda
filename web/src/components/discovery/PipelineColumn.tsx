@@ -16,6 +16,9 @@ interface PipelineColumnProps {
   onReject: (id: number) => void;
   onTrade?: (id: number) => void;
   emptyMessage: string;
+  emptyActionLabel?: string;
+  onEmptyAction?: () => void;
+  emptyActionDisabled?: boolean;
   accentClass?: string;
 }
 
@@ -31,6 +34,9 @@ export function PipelineColumn({
   onReject,
   onTrade,
   emptyMessage,
+  emptyActionLabel,
+  onEmptyAction,
+  emptyActionDisabled,
   accentClass,
 }: PipelineColumnProps) {
   return (
@@ -51,12 +57,34 @@ export function PipelineColumn({
       </div>
 
       {/* Scrollable card list */}
-      <div className="flex-1 overflow-y-auto space-y-2 p-2 min-h-[200px]">
+      <div className="flex-1 overflow-y-auto space-y-2 p-2 min-h-[240px]">
         {candidates.length === 0 && (
-          <div className="flex items-center justify-center h-[120px] text-center">
-            <p className="text-xs text-muted-foreground/60 max-w-[180px] leading-relaxed">
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border/60 bg-muted/10 px-4 py-10 text-center">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground/70">
+              {stage === "WATCHLIST"
+                ? "Waiting for scan"
+                : stage === "ON_DECK"
+                  ? "Nothing forming"
+                  : "Nothing ready"}
+            </p>
+            <p className="text-xs text-muted-foreground/80 max-w-[200px] leading-relaxed">
               {emptyMessage}
             </p>
+            {emptyActionLabel && onEmptyAction && (
+              <button
+                type="button"
+                onClick={onEmptyAction}
+                disabled={emptyActionDisabled}
+                className={cn(
+                  "mt-1 inline-flex items-center justify-center rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-accent-foreground transition-all",
+                  emptyActionDisabled
+                    ? "cursor-not-allowed opacity-60"
+                    : "hover:brightness-110 active:scale-[0.98]"
+                )}
+              >
+                {emptyActionLabel}
+              </button>
+            )}
           </div>
         )}
         {candidates.map((c) => (

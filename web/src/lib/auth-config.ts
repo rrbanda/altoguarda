@@ -38,6 +38,10 @@ function getAuthDb() {
   return _authDb;
 }
 
+const githubClientId = process.env.AUTH_GITHUB_ID;
+const githubClientSecret = process.env.AUTH_GITHUB_SECRET;
+const githubConfigured = Boolean(githubClientId && githubClientSecret);
+
 export const { handlers, auth, signIn, signOut } = NextAuth(() => {
   return {
     adapter: DrizzleAdapter(getAuthDb(), {
@@ -47,10 +51,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth(() => {
       verificationTokensTable: authVerificationTokens,
     }),
     providers: [
-      GitHub({
-        clientId: process.env.AUTH_GITHUB_ID,
-        clientSecret: process.env.AUTH_GITHUB_SECRET,
-      }),
+      ...(githubConfigured
+        ? [
+            GitHub({
+              clientId: githubClientId!,
+              clientSecret: githubClientSecret!,
+            }),
+          ]
+        : []),
     ],
     session: {
       strategy: "database",

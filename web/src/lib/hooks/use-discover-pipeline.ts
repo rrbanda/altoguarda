@@ -40,6 +40,8 @@ export interface DiscoverCandidate {
   rejectedAt: string | null;
   sources: string[] | null;
   scoreHistory: string | null;
+  /** JSON: [{date, close}] last ~20 daily closes */
+  priceHistory: string | null;
   stageHistory: string | null;
   lastScanId: string | null;
   addedAt: string;
@@ -58,24 +60,37 @@ interface PipelineResponse {
 
 /* ── Hooks ──────────────────────────────────────────────── */
 
+const EMPTY_LIST: DiscoverCandidate[] = [];
+const EMPTY_COUNTS: Record<string, number> = {
+  WATCHLIST: 0,
+  ON_DECK: 0,
+  ACTIONABLE: 0,
+};
+
 export function useDiscoverPipeline() {
   const swr = useSWR<PipelineResponse>("/api/discover/candidates", fetcher, {
-    refreshInterval: 30_000, // 30s
+    // Manual refresh + scan mutate only — polling remounted the RSC tree under Turbopack
+    refreshInterval: 0,
     keepPreviousData: true,
     revalidateOnFocus: false,
+    revalidateOnReconnect: false,
+    dedupingInterval: 30_000,
   });
 
-  const watchlist = swr.data?.candidates.watchlist ?? [];
-  const onDeck = swr.data?.candidates.onDeck ?? [];
-  const actionable = swr.data?.candidates.actionable ?? [];
-  const counts = swr.data?.counts ?? { WATCHLIST: 0, ON_DECK: 0, ACTIONABLE: 0 };
+  // Stable empty refs — avoid new [] each render (prevents effect thrash / UI flash)
+  const watchlist = swr.data?.candidates.watchlist ?? EMPTY_LIST;
+  const onDeck = swr.data?.candidates.onDeck ?? EMPTY_LIST;
+  const actionable = swr.data?.candidates.actionable ?? EMPTY_LIST;
+  const counts = swr.data?.counts ?? EMPTY_COUNTS;
 
   return {
     watchlist,
     onDeck,
     actionable,
     counts,
-    isLoading: swr.isLoading,
+    // Only true on first load — never flip back during background revalidation
+    isLoading: swr.isLoading && !swr.data,
+    isValidating: swr.isValidating,
     error: swr.error,
     mutate: swr.mutate,
   };
@@ -129,5 +144,31 @@ export function useUpdateTradePlan() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(arg),
       }).then((r) => r.json())
+  );
+}
+
+export function useExecuteCandidate() {
+  return useSWRMutation(
+    "/api/discover/candidates",
+    (_key: string, { arg }: { arg: { id: number } }) =>
+      postAction(`/api/discover/candidates/${arg.id}?action=execute`)
+  );
+}
+
+export function useSetCandidateAlert() {
+  return useSWRMutation(
+    "/api/discover/candidates",
+    async (_key: string, { arg }: { arg: { id: number; price: number | null } }) => {
+      const resp = await fetch(`/api/discover/candidates/${arg.id}?action=alert`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ price: arg.price }),
+      });
+      if (!resp.ok) {
+        const body = await resp.json().catch(() => ({ error: "Alert failed" }));
+        throw new Error(body.error ?? `Failed (${resp.status})`);
+      }
+      return resp.json();
+    }
   );
 }

@@ -135,7 +135,9 @@ For each position:
 
 ### Section 4 — Watchlist Check
 
-Review stocks from the most recent scan-market watchlist.
+Review stocks from the most recent scan-market watchlist **and** the Alerts
+Watchlist tab (`/watchlist`) if present. Do **not** confuse this with Discover
+Qualified (see Section 4b).
 
 1. For each watchlist candidate, get the pre-market or prior close quote
 2. Check if any are now at their entry levels
@@ -147,6 +149,30 @@ Review stocks from the most recent scan-market watchlist.
   [SYMBOL]: Setup invalidated — broke below $48 support yesterday.
   [SYMBOL]: Holding above entry zone. Still valid. Watch today.
 ```
+
+### Section 4b — Discover Pipeline Changes (required)
+
+Pull Discover state via `GET $ALTOGUARDA_API_URL/api/discover/briefing` (header
+`x-api-key: $ALTOGUARDA_API_KEY`) or summarize from `GET /api/discover/candidates`.
+
+Report:
+1. **Counts:** Qualified → On Deck → Actionable
+2. **New Qualified** (last ~48h)
+3. **Approaching pivot** (within 15%)
+4. **Deteriorating / invalidated**
+5. **Earnings risk** (≤7 days) on pipeline names
+
+```
+📡 Discover Pipeline:
+  Qualified N → On Deck M → Actionable K
+  New: [SYMBOL …]
+  Near pivot: [SYMBOL ±X%]
+  Deteriorating: [SYMBOL — reason]
+  Earnings ≤7d: [SYMBOL Nd]
+```
+
+Also call `POST /api/discover/alerts/poll` when market is open to fire any
+Actionable Discover price alerts (idempotent).
 
 ### Section 5 — Quick Regime Update
 

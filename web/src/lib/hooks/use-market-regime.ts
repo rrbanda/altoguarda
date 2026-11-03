@@ -28,7 +28,8 @@ export function useMarketRegime() {
 
   return {
     regime: swr.data ?? null,
-    isLoading: swr.isLoading,
+    // First paint only — never remount the page on background refresh
+    isLoading: swr.isLoading && !swr.data,
     error: swr.error,
     mutate: swr.mutate,
   };
