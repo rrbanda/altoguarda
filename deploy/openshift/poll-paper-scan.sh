@@ -13,6 +13,8 @@ echo "Polling $BASE (expect=${EXPECT_SCAN:-any})"
 for i in $(seq 1 120); do
   LATEST=$(curl -sS -H "x-api-key: ${API_KEY}" "$BASE/api/discover")
   CAND=$(curl -sS -H "x-api-key: ${API_KEY}" "$BASE/api/discover/candidates")
+  # Disable set -e around python: exit 10 means "scan finished" (not a failure).
+  set +e
   python3 - "$i" "$LATEST" "$CAND" "$EXPECT_SCAN" <<'PY'
 import json,sys
 i=int(sys.argv[1]); d=json.loads(sys.argv[2]); c=json.loads(sys.argv[3]); expect=sys.argv[4]
@@ -40,14 +42,18 @@ if done and (not expect or sid==expect or not sid):
   raise SystemExit(10)
 PY
   code=$?
+  set -e
   if [ $code -eq 10 ]; then
     echo DONE; cat /tmp/ar-paper-scan-done.json
     echo "=== paper web pods ==="
     oc get pods -n altoguarda-paper -l app=altoguarda-web
-    echo "=== paper/live agent pods ==="
+    echo "=== paper agent pods ==="
     oc get pods -n altoguarda-paper | head -20
-    oc get pods -n altoguarda-live 2>/dev/null | head -20 || true
     exit 0
+  fi
+  if [ $code -ne 0 ]; then
+    echo "poll helper failed (exit $code)" >&2
+    exit "$code"
   fi
   sleep 10
 done
