@@ -1,5 +1,7 @@
 "use client";
 
+import "./analysis-stage.css";
+
 import { useState, useEffect, useCallback, useRef, useMemo, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -425,10 +427,8 @@ function AnalysisCommandBar({
     <div className="relative">
       <div
         className={cn(
-          "flex items-center gap-2 rounded-xl border px-3 py-2 transition-all duration-300",
-          isRunning
-            ? "border-accent/50 animate-soft-pulse bg-accent/5"
-            : "border-border bg-card hover:border-border/80 focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20"
+          "analysis-command-input",
+          isRunning && "analysis-command-input--running"
         )}
       >
         {isRunning ? (
@@ -517,13 +517,7 @@ function AnalysisCommandBar({
         </div>
       )}
 
-      {/* Running phase indicator */}
-      {isRunning && (
-        <div className="mt-2 flex items-center gap-2 text-[11px] text-accent">
-          <Sparkles className="h-3 w-3" />
-          <span>AI committee is deliberating...</span>
-        </div>
-      )}
+      {/* Running indicator — command bar only; no extra promo line */}
     </div>
   );
 }
@@ -552,45 +546,28 @@ function AnalysisListItem({
 
   return (
     <button
+      type="button"
       onClick={onClick}
       className={cn(
-        "w-full text-left rounded-xl border p-3.5 transition-all duration-200 tap-scale",
-        isActive
-          ? "border-accent/40 bg-accent/5 ring-1 ring-accent/20"
-          : "border-border bg-card hover:border-border/80 hover:shadow-[var(--shadow-sm)]",
-        !hasData && !failed && "opacity-60",
-        failed && "border-loss/30 bg-loss/5"
+        "analysis-history-rail__item tap-scale",
+        isActive && "analysis-history-rail__item--active",
+        !hasData && !failed && "opacity-50",
+        failed && "opacity-90"
       )}
     >
-      {/* Row 1: Symbol + Conviction + run status */}
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-base font-bold text-foreground">{entry.symbol}</span>
-        <div className="flex items-center gap-1.5 shrink-0">
-          {failed && (
-            <span className="inline-flex rounded-full bg-loss/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-loss ring-1 ring-loss/25">
-              Failed
-            </span>
-          )}
-          {!failed && needsReview && (
-            <span className="inline-flex rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-foreground/80 ring-1 ring-border">
-              Review
-            </span>
-          )}
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-sm font-semibold tabular-nums text-foreground">{entry.symbol}</span>
+        <div className="flex items-center gap-2 shrink-0 text-[10px] font-semibold uppercase tracking-wide">
+          {failed && <span className="text-loss">Failed</span>}
+          {!failed && needsReview && <span className="text-muted-foreground">Review</span>}
           {!failed && runStatus === "RUNNING" && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-accent/10 px-2 py-0.5 text-[10px] font-bold text-accent ring-1 ring-accent/25">
+            <span className="inline-flex items-center gap-1 text-accent">
               <Loader2 className="h-2.5 w-2.5 animate-spin" />
-              Running
+              Live
             </span>
           )}
           {conviction.label !== "Pending" && !needsReview && !failed && (
-            <span
-              className={cn(
-                "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ring-1",
-                conviction.bg,
-                conviction.text,
-                conviction.ring
-              )}
-            >
+            <span className={cn("analysis-history-rail__conviction", conviction.text)}>
               {conviction.label}
             </span>
           )}
@@ -598,18 +575,15 @@ function AnalysisListItem({
       </div>
 
       {failed && entry.errorMessage && (
-        <p className="mt-1.5 text-[11px] leading-snug text-loss/90 line-clamp-2">
-          {entry.errorMessage}
-        </p>
+        <p className="mt-1 text-[10px] leading-snug text-loss/90 line-clamp-2">{entry.errorMessage}</p>
       )}
 
-      {/* Row 2: Company, sector, freshness */}
-      <div className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-        {entry.companyName && <span className="truncate max-w-[120px]">{entry.companyName}</span>}
-        {entry.instrumentIdentity?.sector && (
+      <div className="mt-1 flex items-center gap-1.5 text-[10px] text-muted-foreground">
+        {entry.companyName && <span className="truncate max-w-[8rem]">{entry.companyName}</span>}
+        {entry.setupType && (
           <>
-            <span className="text-border">·</span>
-            <span>{entry.instrumentIdentity.sector}</span>
+            <span aria-hidden>·</span>
+            <span>{entry.setupType}</span>
           </>
         )}
         <span className="ml-auto shrink-0">
@@ -617,37 +591,11 @@ function AnalysisListItem({
         </span>
       </div>
 
-      {/* Row 3: Setup + R:R + Pipeline dots */}
-      <div className="mt-2 flex items-center justify-between">
-        <div className="flex items-center gap-2 text-[11px]">
-          <span className="rounded bg-muted/60 px-1.5 py-0.5 font-medium text-muted-foreground">
-            {entry.setupType}
-          </span>
-          {rr && (
-            <span className="text-muted-foreground">
-              R:R <span className="font-semibold text-foreground">{rr}:1</span>
-            </span>
-          )}
-        </div>
-        {/* Pipeline dots */}
-        <div className="flex items-center gap-0.5">
-          {PHASES.map((phase) => {
-            const has = phaseHasData(entry, phase.key);
-            return (
-              <div
-                key={phase.key}
-                className={cn(
-                  "h-2 w-2 rounded-full transition-colors",
-                  has ? phase.bgColor : "bg-muted-foreground/20"
-                )}
-                title={`${phase.shortLabel}: ${has ? "Complete" : "No data"}`}
-              />
-            );
-          })}
-          <span className="ml-1 text-[10px] tabular-nums text-muted-foreground">
-            {completed}/{PHASES.length}
-          </span>
-        </div>
+      <div className="mt-1.5 flex items-center justify-between text-[10px] text-muted-foreground tabular-nums">
+        <span>
+          {completed}/{PHASES.length} phases
+        </span>
+        {rr && <span>R:R {rr}:1</span>}
       </div>
     </button>
   );
@@ -669,7 +617,7 @@ function AnalysisContextStrip({
     entry.entryPrice > 0 || entry.stopPrice > 0 || entry.targetPrice > 0;
 
   return (
-    <div className="rounded-xl border border-border/50 bg-muted/25 px-4 py-2.5 text-xs text-muted-foreground">
+    <div className="analysis-context-strip">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="font-bold text-foreground">{entry.symbol}</span>
         {entry.companyName && (
@@ -750,7 +698,7 @@ function AnalysisActionsRow({
     : "pending or incomplete";
 
   return (
-    <div className="rounded-xl border border-border/50 bg-card/50 px-4 py-4 space-y-3 animate-fade-up">
+    <div className="analysis-actions space-y-2 animate-fade-up">
       <div className="flex flex-wrap items-center gap-2">
         {showDraft && (
           <button
@@ -841,32 +789,20 @@ function VerdictHero({ entry }: { entry: AnalysisEntry }) {
   const sector = entry.instrumentIdentity?.sector ?? entry.instrumentIdentity?.industry;
 
   return (
-    <div
-      className={cn(
-        "rounded-2xl border border-border/60 bg-card/30 p-6 md:p-8 bg-gradient-to-br transition-all duration-300 animate-fade-up",
-        conviction.gradient
-      )}
-    >
+    <section className={cn("analysis-verdict-band", conviction.bg)}>
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0 flex-1 space-y-3">
-          <p
-            className={cn(
-              "text-4xl md:text-6xl font-black uppercase tracking-tight leading-none animate-fade-up",
-              conviction.text
-            )}
-          >
-            {wordmark}
-          </p>
+        <div className="min-w-0 flex-1">
+          <p className={cn("analysis-verdict-band__wordmark", conviction.text)}>{wordmark}</p>
           {(entry.companyName || sector) && (
-            <p className="text-sm text-muted-foreground">
+            <p className="mt-2 text-sm text-muted-foreground">
               {entry.companyName && (
                 <span className="font-medium text-foreground/80">{entry.companyName}</span>
               )}
-              {entry.companyName && sector && <span className="text-border"> · </span>}
+              {entry.companyName && sector && <span> · </span>}
               {sector && <span>{sector}</span>}
               {entry.timeHorizon && (
                 <>
-                  <span className="text-border"> · </span>
+                  <span> · </span>
                   <span className="inline-flex items-center gap-1">
                     <Clock className="h-3 w-3" />
                     {entry.timeHorizon}
@@ -876,87 +812,55 @@ function VerdictHero({ entry }: { entry: AnalysisEntry }) {
             </p>
           )}
           {thesis ? (
-            <p className="max-w-2xl text-base md:text-lg leading-relaxed text-foreground/90">
-              {thesis}
-            </p>
+            <p className="analysis-verdict-band__thesis">{thesis}</p>
           ) : (
-            <p className="text-sm text-muted-foreground">
+            <p className="mt-3 text-sm text-muted-foreground">
               Committee narrative will appear here when analysis completes.
             </p>
           )}
 
-          <div className="pt-1 space-y-1">
-            <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1 text-sm">
-              <span className="text-muted-foreground">
-                Entry{" "}
-                <span className="text-xl font-semibold tabular-nums text-foreground">
-                  {formatCurrency(entry.entryPrice)}
-                </span>
+          <div className="analysis-verdict-band__levels">
+            <span className="text-sm text-muted-foreground">
+              Entry{" "}
+              <span className="analysis-verdict-band__level-value text-foreground">
+                {formatCurrency(entry.entryPrice)}
               </span>
-              <span className="text-muted-foreground">
-                Stop{" "}
-                <span className="text-xl font-semibold tabular-nums text-loss">
-                  {formatCurrency(entry.stopPrice)}
-                </span>
+            </span>
+            <span className="text-sm text-muted-foreground">
+              Stop{" "}
+              <span className="analysis-verdict-band__level-value text-loss">
+                {formatCurrency(entry.stopPrice)}
               </span>
-              <span className="text-muted-foreground">
-                Target{" "}
-                <span className="text-xl font-semibold tabular-nums text-foreground">
-                  {formatCurrency(entry.targetPrice)}
-                </span>
+            </span>
+            <span className="text-sm text-muted-foreground">
+              Target{" "}
+              <span className="analysis-verdict-band__level-value text-foreground">
+                {formatCurrency(entry.targetPrice)}
               </span>
-              {rr && (
-                <span className="text-muted-foreground">
-                  R:R{" "}
-                  <span className="text-lg font-semibold tabular-nums text-foreground">
-                    {rr}:1
-                  </span>
-                </span>
-              )}
-            </div>
-            <p className="text-[11px] text-muted-foreground">
-              Suggested levels — not risk-checked
-            </p>
+            </span>
+            {rr && (
+              <span className="text-sm text-muted-foreground">
+                R:R{" "}
+                <span className="analysis-verdict-band__level-value text-foreground">{rr}:1</span>
+              </span>
+            )}
           </div>
+          <p className="mt-2 text-[11px] text-muted-foreground">
+            Suggested levels — not risk-checked
+          </p>
         </div>
 
         <div className="flex flex-col items-end gap-1.5 text-right shrink-0">
           <FreshnessIndicator timestamp={entry.createdAt} maxAgeSeconds={14400} />
           {entry.confidence && (
-            <span className="text-[11px] text-muted-foreground">
-              {entry.confidence} confidence
-            </span>
+            <span className="text-[11px] text-muted-foreground">{entry.confidence} confidence</span>
+          )}
+          {entry.instrumentIdentity?.exchange && (
+            <span className="text-[10px] text-muted-foreground">{entry.instrumentIdentity.exchange}</span>
           )}
         </div>
       </div>
-
-      {entry.instrumentIdentity && (
-        <div className="mt-4 flex flex-wrap gap-1.5 border-t border-border/40 pt-4">
-          {entry.instrumentIdentity.exchange && (
-            <span className="rounded-md bg-muted/50 px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
-              {entry.instrumentIdentity.exchange}
-            </span>
-          )}
-          {entry.instrumentIdentity.marketCap != null && entry.instrumentIdentity.marketCap > 0 && (
-            <span className="rounded-md bg-muted/50 px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
-              Mkt Cap: ${(entry.instrumentIdentity.marketCap / 1e9).toFixed(1)}B
-            </span>
-          )}
-          <span
-            className={cn(
-              "rounded-md px-2 py-0.5 text-[10px] font-bold uppercase",
-              entry.status === "PENDING"
-                ? "bg-amber-500/15 text-amber-400"
-                : entry.status === "APPROVED"
-                  ? "bg-emerald-500/15 text-emerald-400"
-                  : "bg-muted text-muted-foreground"
-            )}
-          >
-            {entry.status}
-          </span>
-        </div>
-      )}
-    </div>
+    </section>
   );
 }
 
@@ -975,103 +879,49 @@ function PipelineJourney({
   onSelectPhase: (key: PhaseKey) => void;
   runningPhaseIndex?: number;
 }) {
+  const completed = completedPhaseCount(entry);
+  const progressPct = (completed / PHASES.length) * 100;
+
   return (
-    <div className="rounded-xl border border-border bg-card p-4">
-      <div className="flex items-center gap-1.5 mb-4">
-        <Brain className="h-3.5 w-3.5 text-accent" />
+    <div className="analysis-journey-rail">
+      <div className="flex items-center justify-between gap-2 mb-2">
         <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-          Analysis Pipeline
+          Committee evidence
         </span>
-        <span className="ml-auto text-[11px] text-muted-foreground tabular-nums">
-          {completedPhaseCount(entry)}/{PHASES.length} complete
+        <span className="text-[11px] tabular-nums text-muted-foreground">
+          {completed}/{PHASES.length}
         </span>
       </div>
-
-      <div className="flex items-start justify-between gap-1">
+      <div className="analysis-journey-rail__progress" aria-hidden>
+        <div
+          className="analysis-journey-rail__progress-fill"
+          style={{ width: `${progressPct}%` }}
+        />
+      </div>
+      <div className="analysis-magazine__tabs">
         {PHASES.map((phase, i) => {
           const has = phaseHasData(entry, phase.key);
           const isActive = activePhase === phase.key;
           const isRunning = runningPhaseIndex === i;
           const metric = phaseMetric(entry, phase.key);
-          const Icon = phase.icon;
 
           return (
-            <div key={phase.key} className="flex flex-1 flex-col items-center gap-1.5">
-              {/* Node + connector */}
-              <div className="flex w-full items-center">
-                {/* Connector left */}
-                {i > 0 && (
-                  <div className="flex-1 h-[2px] relative">
-                    <div className="absolute inset-0 bg-border/50 rounded-full" />
-                    {phaseHasData(entry, PHASES[i - 1].key) && has && (
-                      <div
-                        className="absolute inset-0 rounded-full progress-gradient-accent animate-progress"
-                      />
-                    )}
-                  </div>
-                )}
-
-                {/* Node circle */}
-                <button
-                  onClick={() => has && onSelectPhase(phase.key)}
-                  disabled={!has}
-                  className={cn(
-                    "relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 transition-all duration-300",
-                    has
-                      ? cn(
-                          "border-current cursor-pointer hover:scale-110",
-                          phase.color,
-                          isActive && "ring-4 ring-current/20 scale-110"
-                        )
-                      : isRunning
-                        ? "border-accent/50 animate-soft-pulse"
-                        : "border-border/50 cursor-default",
-                    "focus-visible:outline-none glow-ring-accent"
-                  )}
-                  title={`${phase.label}: ${has ? "Click to view" : "No data"}`}
-                >
-                  {has ? (
-                    <Icon className={cn("h-4 w-4", phase.color)} />
-                  ) : isRunning ? (
-                    <Loader2 className="h-4 w-4 text-accent animate-spin" />
-                  ) : (
-                    <Circle className="h-4 w-4 text-muted-foreground/30" />
-                  )}
-                </button>
-
-                {/* Connector right */}
-                {i < PHASES.length - 1 && (
-                  <div className="flex-1 h-[2px] relative">
-                    <div className="absolute inset-0 bg-border/50 rounded-full" />
-                    {has && phaseHasData(entry, PHASES[i + 1].key) && (
-                      <div className="absolute inset-0 rounded-full progress-gradient-accent animate-progress" />
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* Label + metric */}
-              <div className="text-center min-w-0">
-                <div
-                  className={cn(
-                    "text-[10px] font-medium truncate",
-                    has ? (isActive ? phase.color : "text-foreground") : "text-muted-foreground/50"
-                  )}
-                >
-                  {phase.shortLabel}
-                </div>
-                {metric && (
-                  <div className={cn("text-[10px] tabular-nums font-semibold", phase.color)}>
-                    {metric}
-                  </div>
-                )}
-                {isRunning && (
-                  <div className="text-[9px] text-accent animate-soft-pulse">
-                    Analyzing...
-                  </div>
-                )}
-              </div>
-            </div>
+            <button
+              key={phase.key}
+              type="button"
+              disabled={!has}
+              onClick={() => has && onSelectPhase(phase.key)}
+              className={cn(
+                "analysis-magazine__tab",
+                isActive && "analysis-magazine__tab--active",
+                !has && "opacity-40 cursor-not-allowed"
+              )}
+              title={phase.description}
+            >
+              {phase.shortLabel}
+              {metric ? ` · ${metric}` : ""}
+              {isRunning && " …"}
+            </button>
           );
         })}
       </div>
