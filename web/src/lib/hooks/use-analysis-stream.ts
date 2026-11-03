@@ -31,6 +31,15 @@ export interface LivePhaseState {
   completedAt?: number;
 }
 
+/** Payload from backend `analysis.complete` (trigger/stream). */
+export interface AnalysisCompleteMeta {
+  runId?: string;
+  convictionRating?: string | null;
+  status?: string;
+  hasResultPayload?: boolean;
+  completedPhases?: string[];
+}
+
 export interface AnalysisStreamState {
   phases: LivePhaseState[];
   currentPhase: PhaseKey | null;
@@ -41,6 +50,8 @@ export interface AnalysisStreamState {
   isComplete: boolean;
   isConnected: boolean;
   error: string | null;
+  /** Set when Hermes finishes and trigger persists the run. */
+  completeMeta: AnalysisCompleteMeta | null;
 }
 
 const ALL_PHASES: PhaseKey[] = ["technical", "fundamental", "sentiment", "news", "debate", "risk"];
@@ -64,6 +75,7 @@ function initState(): AnalysisStreamState {
     isComplete: false,
     isConnected: false,
     error: null,
+    completeMeta: null,
   };
 }
 
@@ -81,7 +93,7 @@ type Action =
   | { type: "CLEAR_THINKING" }
   | { type: "WRITING"; text: string; phase: PhaseKey | null }
   | { type: "TOOL_EVENT"; tool: string; preview: string }
-  | { type: "COMPLETE" }
+  | { type: "COMPLETE"; meta?: AnalysisCompleteMeta }
   | { type: "ERROR"; message: string };
 
 function updatePhase(
@@ -185,14 +197,26 @@ function reducer(state: AnalysisStreamState, action: Action): AnalysisStreamStat
     case "TOOL_EVENT":
       return { ...state, lastToolPreview: action.preview || action.tool };
 
-    case "COMPLETE":
+    case "COMPLETE": {
+      const done = new Set(action.meta?.completedPhases ?? []);
       return {
         ...state,
         isComplete: true,
-        phases: state.phases.map((p) =>
-          p.status === "active" ? { ...p, status: "complete", completedAt: now } : p
-        ),
+        completeMeta: action.meta ?? state.completeMeta,
+        agentThinking: null,
+        agentWriting: null,
+        phases: state.phases.map((p) => {
+          if (p.status === "active" || done.has(p.key)) {
+            return {
+              ...p,
+              status: "complete" as const,
+              completedAt: p.completedAt ?? now,
+            };
+          }
+          return p;
+        }),
       };
+    }
 
     case "ERROR":
       return { ...state, error: action.message };
@@ -277,8 +301,14 @@ export function useAnalysisStream(symbol: string | null): AnalysisStreamState {
       } catch { /* ignore */ }
     });
 
-    es.addEventListener("analysis.complete", () => {
-      dispatch({ type: "COMPLETE" });
+    es.addEventListener("analysis.complete", (e) => {
+      let meta: AnalysisCompleteMeta | undefined;
+      try {
+        meta = JSON.parse(e.data) as AnalysisCompleteMeta;
+      } catch {
+        meta = undefined;
+      }
+      dispatch({ type: "COMPLETE", meta });
       es.close();
     });
 

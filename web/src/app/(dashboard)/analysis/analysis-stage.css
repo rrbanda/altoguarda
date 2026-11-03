@@ -3,6 +3,14 @@
 .analysis-stage {
   position: relative;
   isolation: isolate;
+  min-height: calc(100vh - var(--header-height, 56px) - 3rem);
+  display: flex;
+  flex-direction: column;
+}
+
+.analysis-stage--empty {
+  /* IdleEmpty: one composition — no 2-col ghost rail */
+  justify-content: flex-start;
 }
 
 .analysis-atmosphere {
@@ -95,6 +103,13 @@
     grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
     align-items: start;
   }
+
+  .analysis-stage-layout--solo {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 56rem;
+    margin-inline: auto;
+    width: 100%;
+  }
 }
 
 /* History rail */
@@ -160,42 +175,87 @@
   gap: 1.25rem;
 }
 
-/* Empty hero */
+.analysis-stage-header--empty {
+  margin-bottom: 0;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+/* IdleEmpty — single centered composition (maps to pre-trigger) */
 .analysis-empty-hero {
   position: relative;
+  z-index: 1;
+  flex: 1;
   display: flex;
-  min-height: min(52vh, 28rem);
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 2.5rem 1.5rem;
+  width: 100%;
+  padding: 2rem 1.25rem 3rem;
   text-align: center;
 }
 
+.analysis-empty-hero__inner {
+  width: 100%;
+  max-width: 32rem;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.analysis-empty-hero__eyebrow {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: 0.75rem;
+}
+
 .analysis-empty-hero__headline {
-  font-size: clamp(1.5rem, 4vw, 2rem);
+  font-size: clamp(1.75rem, 4.5vw, 2.375rem);
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
   color: var(--text-primary);
   max-width: 22rem;
 }
 
 .analysis-empty-hero__support {
-  margin-top: 0.75rem;
-  font-size: 0.875rem;
+  margin-top: 0.875rem;
+  font-size: 0.9375rem;
   line-height: 1.6;
   color: var(--text-muted);
+  max-width: 28rem;
+}
+
+.analysis-empty-hero__command {
+  margin-top: 1.75rem;
+  width: 100%;
   max-width: 26rem;
 }
 
-.analysis-empty-hero__cta {
-  margin-top: 1.5rem;
+.analysis-empty-hero__footer {
+  margin-top: 1.75rem;
+  font-size: 0.6875rem;
+  letter-spacing: 0.02em;
+  color: color-mix(in srgb, var(--text-muted) 80%, transparent);
 }
 
-.analysis-empty-hero__footer {
-  margin-top: 2rem;
-  font-size: 0.6875rem;
-  color: color-mix(in srgb, var(--text-muted) 75%, transparent);
+.analysis-command-input--lg {
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
+  box-shadow: var(--shadow-sm);
+}
+
+.analysis-main-stage__idle {
+  display: flex;
+  min-height: 12rem;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 2rem;
 }
 
 /* Verdict band */

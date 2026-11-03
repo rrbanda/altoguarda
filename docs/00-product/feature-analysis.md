@@ -10,6 +10,7 @@
 **Clone study (patterns only, not vendored):** [`feature-analysis-tradingagents-research.md`](feature-analysis-tradingagents-research.md)
 
 **Demo walkthrough:** [`feature-analysis-tell-show-tell.md`](feature-analysis-tell-show-tell.md)  
+**UI ← backend map:** [`feature-analysis-ui-lifecycle.md`](feature-analysis-ui-lifecycle.md)  
 **Target UI/UX + journeys:** [`feature-analysis-ux-journey.md`](feature-analysis-ux-journey.md) (current page is a prototype — vision doc is the bar)
 
 ---

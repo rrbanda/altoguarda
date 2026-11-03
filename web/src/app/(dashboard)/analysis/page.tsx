@@ -342,11 +342,17 @@ function AnalysisCommandBar({
   runningSymbol,
   onTrigger,
   onCancel,
+  size = "default",
+  autoFocus = false,
+  showRecents = true,
 }: {
   proposals: AnalysisEntry[];
   runningSymbol: string | null;
   onTrigger: (symbol: string) => void;
   onCancel?: () => void;
+  size?: "default" | "lg";
+  autoFocus?: boolean;
+  showRecents?: boolean;
 }) {
   const [input, setInput] = useState("");
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -415,20 +421,28 @@ function AnalysisCommandBar({
 
   const isRunning = !!runningSymbol;
 
+  useEffect(() => {
+    if (autoFocus && inputRef.current && !isRunning) {
+      inputRef.current.focus();
+    }
+  }, [autoFocus, isRunning]);
+
   return (
-    <div className="relative">
+    <div className="relative w-full">
       <div
         className={cn(
           "analysis-command-input",
+          size === "lg" && "analysis-command-input--lg",
           isRunning && "analysis-command-input--running"
         )}
       >
         {isRunning ? (
-          <Loader2 className="h-4 w-4 text-accent animate-spin shrink-0" />
+          <Loader2 className={cn("text-accent animate-spin shrink-0", size === "lg" ? "h-5 w-5" : "h-4 w-4")} />
         ) : (
-          <Search className="h-4 w-4 text-muted-foreground shrink-0" />
+          <Search className={cn("text-muted-foreground shrink-0", size === "lg" ? "h-5 w-5" : "h-4 w-4")} />
         )}
         <input
+          id="analysis-ticker-input"
           ref={inputRef}
           type="text"
           value={isRunning ? `Analyzing ${runningSymbol}...` : input}
@@ -440,26 +454,33 @@ function AnalysisCommandBar({
           onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
           onKeyDown={handleKeyDown}
           disabled={isRunning}
-          placeholder="Enter ticker..."
-          className="flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground outline-none disabled:opacity-60"
+          placeholder="Enter ticker (e.g. NVDA)"
+          aria-label="Ticker symbol"
+          className={cn(
+            "flex-1 bg-transparent text-foreground placeholder:text-muted-foreground outline-none disabled:opacity-60",
+            size === "lg" ? "text-base" : "text-sm"
+          )}
         />
         {isRunning && onCancel ? (
           <button
+            type="button"
             onClick={onCancel}
-            className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1 text-xs font-semibold text-red-500 transition-all hover:bg-red-500/20 tap-scale"
+            className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs font-semibold text-red-500 transition-all hover:bg-red-500/20 tap-scale"
           >
             <StopCircle className="h-3 w-3" />
             Stop
           </button>
         ) : (
           <button
+            type="button"
             onClick={handleSubmit}
             disabled={isRunning || !input.trim()}
             className={cn(
-              "rounded-lg px-3 py-1 text-xs font-semibold transition-all tap-scale",
+              "rounded-lg font-semibold transition-all tap-scale shrink-0",
+              size === "lg" ? "px-4 py-2 text-sm" : "px-3 py-1 text-xs",
               isRunning || !input.trim()
                 ? "bg-muted text-muted-foreground cursor-not-allowed"
-                : "bg-accent text-accent-foreground hover:brightness-110 shadow-[var(--shadow-sm)]"
+                : "bg-foreground text-background hover:opacity-90"
             )}
           >
             Analyze
@@ -467,19 +488,19 @@ function AnalysisCommandBar({
         )}
       </div>
 
-      {/* Autocomplete dropdown */}
       {showSuggestions && suggestions.length > 0 && !isRunning && (
-        <div className="absolute z-20 mt-1 w-full rounded-xl border border-border bg-card shadow-[var(--shadow-lg)] overflow-hidden">
+        <div className="absolute z-20 mt-1.5 w-full rounded-xl border border-border bg-card shadow-[var(--shadow-lg)] overflow-hidden text-left">
           {suggestions.map((s) => (
             <button
               key={s.symbol}
+              type="button"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
                 setInput(s.symbol);
                 setShowSuggestions(false);
                 setTimeout(() => handleSubmit(), 0);
               }}
-              className="flex w-full items-center gap-3 px-3 py-2 text-left text-sm transition-colors hover:bg-muted/50"
+              className="flex w-full items-center gap-3 px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted/50"
             >
               <span className="font-bold text-foreground">{s.symbol}</span>
               <span className="text-muted-foreground truncate">{s.name}</span>
@@ -493,23 +514,24 @@ function AnalysisCommandBar({
         </div>
       )}
 
-      {/* Recent chips */}
-      {!isRunning && recentSymbols.length > 0 && !input && (
-        <div className="mt-2 flex items-center gap-1.5">
-          <span className="text-[10px] text-muted-foreground">Recent:</span>
+      {showRecents && !isRunning && recentSymbols.length > 0 && !input && (
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
+          <span className="text-[10px] uppercase tracking-wide text-muted-foreground">Recent</span>
           {recentSymbols.map((s) => (
             <button
               key={s}
-              onClick={() => { setInput(s); onTrigger(s); }}
-              className="rounded-md bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground tap-scale"
+              type="button"
+              onClick={() => {
+                setInput(s);
+                onTrigger(s);
+              }}
+              className="rounded-md border border-border/60 bg-card px-2.5 py-1 text-[11px] font-semibold text-foreground/80 transition-colors hover:bg-muted tap-scale"
             >
               {s}
             </button>
           ))}
         </div>
       )}
-
-      {/* Running indicator — command bar only; no extra promo line */}
     </div>
   );
 }
@@ -1094,13 +1116,52 @@ const LIVE_PHASES = PHASES.filter((p) => p.key !== "lessons");
 
 function LiveAnalysisPanel({
   symbol,
+  runId,
   onCancel,
+  onTerminal,
 }: {
   symbol: string;
   runId?: string | null;
   onCancel?: () => void;
+  /** Fired when backend emits analysis.complete or analysis.error (lifecycle handoff). */
+  onTerminal?: (result: {
+    kind: "complete" | "error";
+    runId?: string | null;
+    convictionRating?: string | null;
+    status?: string;
+    error?: string | null;
+  }) => void;
 }) {
   const stream = useAnalysisStream(symbol);
+  const handedOff = useRef(false);
+
+  useEffect(() => {
+    if (handedOff.current) return;
+    if (stream.isComplete) {
+      handedOff.current = true;
+      onTerminal?.({
+        kind: "complete",
+        runId: stream.completeMeta?.runId ?? runId,
+        convictionRating: stream.completeMeta?.convictionRating,
+        status: stream.completeMeta?.status,
+      });
+      return;
+    }
+    if (stream.error) {
+      handedOff.current = true;
+      onTerminal?.({
+        kind: "error",
+        runId,
+        error: stream.error,
+      });
+    }
+  }, [
+    stream.isComplete,
+    stream.error,
+    stream.completeMeta,
+    runId,
+    onTerminal,
+  ]);
 
   const totalPhases = LIVE_PHASES.length;
   const completedCount = stream.phases.filter((p) => p.status === "complete").length;
@@ -1126,11 +1187,15 @@ function LiveAnalysisPanel({
             {stream.isComplete ? `${symbol} complete` : `Committee on ${symbol}`}
           </h2>
           <p className="text-xs text-muted-foreground">
-            {stream.isComplete
-              ? "Result saved — select this run to read the verdict"
-              : stream.isConnected
-                ? "Streaming live"
-                : "Connecting…"}
+            {stream.error
+              ? "Run failed — see error below"
+              : stream.isComplete
+                ? stream.completeMeta?.status === "REVIEW"
+                  ? "Persisted as REVIEW — incomplete evidence"
+                  : "Persisted — opening verdict…"
+                : stream.isConnected
+                  ? "Hermes streaming · phases update from tool events"
+                  : "Waiting for analysis.started…"}
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -1220,20 +1285,17 @@ function LiveAnalysisPanel({
       </div>
 
       {stream.error && (
-        <div className="rounded-lg border border-loss/20 bg-loss/5 px-4 py-3">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="h-4 w-4 text-loss shrink-0" />
-            <p className="text-xs text-loss">{stream.error}</p>
+        <div className="space-y-2">
+          <div className="rounded-lg border border-loss/20 bg-loss/5 px-4 py-3">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 text-loss shrink-0" />
+              <p className="text-xs text-loss">{stream.error}</p>
+            </div>
           </div>
+          <p className="text-xs text-muted-foreground text-center">
+            Failed runs stay in history — open the run and choose Re-run.
+          </p>
         </div>
-      )}
-
-      {stream.isComplete && (
-        <p className="text-xs text-muted-foreground text-center max-w-lg mx-auto">
-          Creates a proposal for your approval. Does not send an order. Use{" "}
-          <strong className="font-medium text-foreground/80">Draft plan</strong> when conviction is Buy
-          or Strong Buy.
-        </p>
       )}
     </div>
   );
@@ -1243,35 +1305,48 @@ function LiveAnalysisPanel({
    Educational Empty State
    ================================================================ */
 
-function AnalysisEmptyState() {
-  function focusTickerInput() {
-    const input = document.querySelector<HTMLInputElement>('[placeholder="Enter ticker..."]');
-    input?.focus();
-  }
-
+function AnalysisEmptyState({
+  proposals,
+  runningSymbol,
+  onTrigger,
+  onCancel,
+}: {
+  proposals: AnalysisEntry[];
+  runningSymbol: string | null;
+  onTrigger: (symbol: string) => void;
+  onCancel?: () => void;
+}) {
   return (
     <div className="analysis-empty-hero">
-      <h2 className="analysis-empty-hero__headline">Put one name in front of the committee</h2>
-      <p className="analysis-empty-hero__support">
-        Type a ticker above, or open{" "}
-        <Link href="/discover" className="font-medium text-accent hover:underline">
-          Discover
-        </Link>{" "}
-        and use Deep Analyze to arrive with plan context.
-      </p>
-      <div className="analysis-empty-hero__cta">
-        <button
-          type="button"
-          onClick={focusTickerInput}
-          className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-5 py-2.5 text-sm font-semibold text-foreground shadow-[var(--shadow-sm)] transition-colors hover:bg-muted/50 tap-scale"
-        >
-          <Search className="h-4 w-4" />
-          Analyze a symbol
-        </button>
+      <div className="analysis-empty-hero__inner">
+        <p className="analysis-empty-hero__eyebrow">Investment committee</p>
+        <h2 className="analysis-empty-hero__headline">
+          Put one name in front
+          <br />
+          of the committee
+        </h2>
+        <p className="analysis-empty-hero__support">
+          Enter a ticker to start a multi-perspective run, or open{" "}
+          <Link href="/discover" className="font-semibold text-foreground underline-offset-4 hover:underline">
+            Discover
+          </Link>{" "}
+          and use Deep Analyze with plan context.
+        </p>
+        <div className="analysis-empty-hero__command">
+          <AnalysisCommandBar
+            proposals={proposals}
+            runningSymbol={runningSymbol}
+            onTrigger={onTrigger}
+            onCancel={onCancel}
+            size="lg"
+            autoFocus
+            showRecents
+          />
+        </div>
+        <p className="analysis-empty-hero__footer">
+          AI proposes conviction. You approve every order.
+        </p>
       </div>
-      <p className="analysis-empty-hero__footer">
-        AI proposes conviction. You approve every order.
-      </p>
     </div>
   );
 }
@@ -1463,15 +1538,44 @@ function AnalysisPageInner() {
     try {
       await cancelAnalysis({ symbol: runningSymbol });
       setRunningSymbol(null);
+      setActiveRunId(null);
       toast.info("Analysis cancelled", {
         description: `Stopped analysis for ${runningSymbol}.`,
       });
+      mutate();
     } catch {
       toast.error("Cancel failed", {
         description: "Could not cancel the analysis. It may have already completed.",
       });
     }
-  }, [runningSymbol, cancelAnalysis]);
+  }, [runningSymbol, cancelAnalysis, mutate]);
+
+  /** Live → Complete/Failed handoff (mirrors analysis.complete / analysis.error). */
+  const handleLiveTerminal = useCallback(
+    (result: {
+      kind: "complete" | "error";
+      runId?: string | null;
+      convictionRating?: string | null;
+      status?: string;
+      error?: string | null;
+    }) => {
+      const rid = result.runId ?? activeRunId;
+      setRunningSymbol(null);
+      if (rid) setSelectedId(rid);
+      setActiveRunId(rid);
+      void mutate();
+      if (result.kind === "error") {
+        toast.error("Analysis failed", {
+          description: result.error ?? "Committee run ended with an error",
+        });
+      } else if (result.status === "REVIEW" || !result.convictionRating) {
+        toast.message("Analysis needs review", {
+          description: "Incomplete evidence — open the run for details",
+        });
+      }
+    },
+    [activeRunId, mutate]
+  );
 
   // Delete handler
   const handleDeleteConfirm = useCallback(async () => {
@@ -1573,8 +1677,18 @@ function AnalysisPageInner() {
 
   /* ── Page ─────────────────────────────────────────────── */
 
+  // UI modes from feature-analysis-ui-lifecycle.md
+  const showEmptyLanding = !runningSymbol && analyses.length === 0;
+  const showHistoryRail = analyses.length > 0;
+
   return (
-    <div className="analysis-stage">
+    <div
+      className={cn(
+        "analysis-stage",
+        showEmptyLanding && "analysis-stage--empty",
+        runningSymbol && !showHistoryRail && "analysis-stage--live-solo"
+      )}
+    >
       <div
         className={cn(
           "analysis-atmosphere",
@@ -1583,138 +1697,164 @@ function AnalysisPageInner() {
         aria-hidden
       />
 
-      <header className="analysis-stage-header">
+      <header
+        className={cn(
+          "analysis-stage-header",
+          showEmptyLanding && "analysis-stage-header--empty"
+        )}
+      >
         <div className="analysis-stage-header__title-block">
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl font-bold text-foreground">Analysis</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-foreground">Analysis</h1>
             <ModeBadge />
           </div>
-          <p className="mt-1 text-sm text-muted-foreground hidden sm:block">
-            Your AI investment committee
-          </p>
+          {!showEmptyLanding && (
+            <p className="mt-1 text-sm text-muted-foreground hidden sm:block">
+              {runningSymbol
+                ? `Live committee · ${runningSymbol}`
+                : "Your AI investment committee"}
+            </p>
+          )}
         </div>
-        <div className="analysis-stage-header__command">
-          <AnalysisCommandBar
-            proposals={analyses}
-            runningSymbol={runningSymbol}
-            onTrigger={handleTriggerAnalysis}
-            onCancel={handleCancelAnalysis}
-          />
-        </div>
+        {!showEmptyLanding && (
+          <div className="analysis-stage-header__command">
+            <AnalysisCommandBar
+              proposals={analyses}
+              runningSymbol={runningSymbol}
+              onTrigger={handleTriggerAnalysis}
+              onCancel={handleCancelAnalysis}
+              showRecents={false}
+            />
+          </div>
+        )}
       </header>
 
-      <div className="analysis-stage-layout">
-        <aside className="analysis-history-rail">
-          {analyses.length > 0 ? (
-            <>
+      {showEmptyLanding ? (
+        <AnalysisEmptyState
+          proposals={analyses}
+          runningSymbol={runningSymbol}
+          onTrigger={handleTriggerAnalysis}
+          onCancel={handleCancelAnalysis}
+        />
+      ) : (
+        <div
+          className={cn(
+            "analysis-stage-layout",
+            !showHistoryRail && "analysis-stage-layout--solo"
+          )}
+        >
+          {showHistoryRail && (
+            <aside className="analysis-history-rail" aria-label="Recent analysis runs">
               <p className="analysis-history-rail__label">Recent runs</p>
               {analyses.map((entry) => (
                 <AnalysisListItem
                   key={entry.runId}
                   entry={entry}
-                  isActive={selectedId === entry.runId}
+                  isActive={selectedId === entry.runId && !runningSymbol}
                   onClick={() => {
                     setSelectedId(entry.runId);
                     setActivePhase(null);
                   }}
                 />
               ))}
-            </>
-          ) : (
-            <p className="text-xs text-muted-foreground py-4">No runs yet</p>
+            </aside>
           )}
-        </aside>
 
-        <div className="analysis-main-stage">
-          {runningSymbol ? (
-            <LiveAnalysisPanel
-              symbol={runningSymbol}
-              runId={activeRunId}
-              onCancel={handleCancelAnalysis}
-            />
-          ) : selected ? (
-            <>
-              <AnalysisContextStrip
-                entry={selected}
-                fromDiscover={discoverHandoff && selected.symbol === urlSymbol}
+          <div className="analysis-main-stage">
+            {runningSymbol ? (
+              <LiveAnalysisPanel
+                symbol={runningSymbol}
+                runId={activeRunId}
+                onCancel={handleCancelAnalysis}
+                onTerminal={handleLiveTerminal}
               />
-
-              <VerdictHero entry={selected} />
-
-              <AnalysisActionsRow
-                entry={selected}
-                serverTradingMode={serverTradingMode}
-                rerunDisabled={!!runningSymbol}
-                drafting={draftingPlan}
-                onRerun={() => handleTriggerAnalysis(selected.symbol)}
-                onDelete={() =>
-                  setDeleteTarget({ id: selected.runId, symbol: selected.symbol })
-                }
-                onDraft={async () => {
-                  try {
-                    setDraftingPlan(true);
-                    const res = await draftProposalFromRun(selected.runId);
-                    toast.success(
-                      res.alreadyExists ? "Already drafted" : "Draft proposal created",
-                      { description: res.message }
-                    );
-                    mutate();
-                  } catch (err) {
-                    toast.error("Draft Plan blocked", {
-                      description:
-                        err instanceof Error ? err.message : "Could not create proposal",
-                    });
-                  } finally {
-                    setDraftingPlan(false);
-                  }
-                }}
-              />
-
-              {hasAnyAnalysis(selected) && (
-                <PipelineJourney
+            ) : selected ? (
+              <>
+                <AnalysisContextStrip
                   entry={selected}
-                  activePhase={activePhase}
-                  onSelectPhase={setActivePhase}
+                  fromDiscover={discoverHandoff && selected.symbol === urlSymbol}
                 />
-              )}
 
-              {activePhase && hasAnyAnalysis(selected) && (
-                <div key={activePhase} className="analysis-magazine analysis-phase-crossfade">
-                  <div className="analysis-magazine__body">
-                    <PhaseDetail entry={selected} phase={activePhase} />
+                <VerdictHero entry={selected} />
+
+                <AnalysisActionsRow
+                  entry={selected}
+                  serverTradingMode={serverTradingMode}
+                  rerunDisabled={!!runningSymbol}
+                  drafting={draftingPlan}
+                  onRerun={() => handleTriggerAnalysis(selected.symbol)}
+                  onDelete={() =>
+                    setDeleteTarget({ id: selected.runId, symbol: selected.symbol })
+                  }
+                  onDraft={async () => {
+                    try {
+                      setDraftingPlan(true);
+                      const res = await draftProposalFromRun(selected.runId);
+                      toast.success(
+                        res.alreadyExists ? "Already drafted" : "Draft proposal created",
+                        { description: res.message }
+                      );
+                      mutate();
+                    } catch (err) {
+                      toast.error("Draft Plan blocked", {
+                        description:
+                          err instanceof Error ? err.message : "Could not create proposal",
+                      });
+                    } finally {
+                      setDraftingPlan(false);
+                    }
+                  }}
+                />
+
+                {hasAnyAnalysis(selected) && (
+                  <PipelineJourney
+                    entry={selected}
+                    activePhase={activePhase}
+                    onSelectPhase={setActivePhase}
+                  />
+                )}
+
+                {activePhase && hasAnyAnalysis(selected) && (
+                  <div key={activePhase} className="analysis-magazine analysis-phase-crossfade">
+                    <div className="analysis-magazine__body">
+                      <PhaseDetail entry={selected} phase={activePhase} />
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
 
-              {!activePhase && hasAnyAnalysis(selected) && (
-                <p className="text-center text-sm text-muted-foreground py-2">
-                  Select a phase above to read the committee evidence
-                </p>
-              )}
-
-              {!hasAnyAnalysis(selected) && (
-                <div className="py-8 text-center space-y-3">
-                  <p className="text-sm text-muted-foreground">
-                    No committee payload on this run yet — re-run if it failed or timed out.
+                {!activePhase && hasAnyAnalysis(selected) && (
+                  <p className="text-center text-sm text-muted-foreground py-2">
+                    Select a phase above to read the committee evidence
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => handleTriggerAnalysis(selected.symbol)}
-                    disabled={!!runningSymbol}
-                    className="inline-flex items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm font-medium transition-colors hover:bg-muted/40 tap-scale disabled:opacity-50"
-                  >
-                    Re-run {selected.symbol}
-                  </button>
-                </div>
-              )}
-            </>
-          ) : (
-            <AnalysisEmptyState />
-          )}
-        </div>
-      </div>
+                )}
 
-      {/* Delete confirmation dialog */}
+                {!hasAnyAnalysis(selected) && (
+                  <div className="py-8 text-center space-y-3">
+                    <p className="text-sm text-muted-foreground">
+                      No committee payload on this run yet — re-run if it failed or timed out.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => handleTriggerAnalysis(selected.symbol)}
+                      disabled={!!runningSymbol}
+                      className="inline-flex items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm font-medium transition-colors hover:bg-muted/40 tap-scale disabled:opacity-50"
+                    >
+                      Re-run {selected.symbol}
+                    </button>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="analysis-main-stage__idle">
+                <p className="text-sm text-muted-foreground">
+                  Select a run from the left, or enter a ticker above.
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       <Dialog open={!!deleteTarget} onOpenChange={(v) => !v && setDeleteTarget(null)}>
         <DialogContent>
           <DialogHeader>
@@ -1726,15 +1866,21 @@ function AnalysisPageInner() {
           </DialogHeader>
           <div className="mt-4 flex items-center gap-3">
             <button
+              type="button"
               onClick={handleDeleteConfirm}
               disabled={isDeleting}
               className="flex-1 rounded-xl bg-loss/90 px-4 py-2.5 text-sm font-semibold text-white transition-all hover:bg-loss active:scale-[0.98] disabled:opacity-50"
             >
               {isDeleting ? (
-                <span className="flex items-center justify-center gap-2"><Loader2 className="h-4 w-4 animate-spin" /> Deleting...</span>
-              ) : "Delete"}
+                <span className="flex items-center justify-center gap-2">
+                  <Loader2 className="h-4 w-4 animate-spin" /> Deleting...
+                </span>
+              ) : (
+                "Delete"
+              )}
             </button>
             <button
+              type="button"
               onClick={() => setDeleteTarget(null)}
               disabled={isDeleting}
               className="flex-1 rounded-xl bg-muted px-4 py-2.5 text-sm font-semibold text-muted-foreground transition-all hover:bg-muted/80 active:scale-[0.98]"
@@ -1744,14 +1890,6 @@ function AnalysisPageInner() {
           </div>
         </DialogContent>
       </Dialog>
-
-      {/* Keyboard hints (subtle) */}
-      <div className="hidden lg:flex items-center justify-center gap-4 text-[10px] text-muted-foreground/50 pb-2">
-        <span><kbd className="rounded border border-border/50 px-1 py-0.5 text-[9px]">/</kbd> Search</span>
-        <span><kbd className="rounded border border-border/50 px-1 py-0.5 text-[9px]">↑↓</kbd> Navigate</span>
-        <span><kbd className="rounded border border-border/50 px-1 py-0.5 text-[9px]">Tab</kbd> Phases</span>
-        <span><kbd className="rounded border border-border/50 px-1 py-0.5 text-[9px]">Esc</kbd> Back</span>
-      </div>
     </div>
   );
 }
