@@ -1,160 +1,148 @@
 <p align="center">
   <h1 align="center">Altoguarda</h1>
   <p align="center">
-    AI-powered swing trading assistant with human approval for every trade.
+    AI-assisted swing trading with human approval for every order.
   </p>
 </p>
 
 <p align="center">
-  <a href="#capabilities"><strong>Capabilities</strong></a> ·
-  <a href="#how-it-works"><strong>How It Works</strong></a> ·
-  <a href="#tech-stack"><strong>Tech Stack</strong></a> ·
-  <a href="#getting-started"><strong>Get Started</strong></a> ·
-  <a href="#safety-model"><strong>Safety</strong></a>
+  <a href="#what-is-altoguarda"><strong>Product</strong></a> ·
+  <a href="#discover-ar-f02"><strong>Discover</strong></a> ·
+  <a href="#how-it-works"><strong>How it works</strong></a> ·
+  <a href="#getting-started"><strong>Get started</strong></a> ·
+  <a href="#safety-model"><strong>Safety</strong></a> ·
+  <a href="#documentation"><strong>Docs</strong></a>
 </p>
 
 ---
 
-## What Is Altoguarda?
+## What is Altoguarda?
 
-Altoguarda is a **personal AI trading assistant** for US equity swing trades (2–20 day holds). It scans the market, runs multi-perspective analysis through an AI investment committee, and presents you with conviction-rated trade proposals — but **no order reaches a broker without your explicit approval**.
+Altoguarda is a **personal AI trading assistant** for US equity swing trades (about 2–20 day holds). It finds and tracks setups, explains them, drafts plans, and opens trade proposals — but **no order reaches a broker without your explicit approval**.
 
-The AI proposes. You decide. Deterministic code executes.
-
----
-
-## Capabilities
-
-### Discovery
-Scans 20–25 stocks per run using live broker data (market movers, most active) and scores each candidate 0–100 with momentum-mcp tools. Real-time progress streaming shows each stock being analyzed one by one.
-
-### Multi-Perspective Analysis
-Deep-dive evaluation of individual stocks through a 6-phase pipeline: four independent analyst personas (Technical, Fundamental, Sentiment, News), a 2-round adversarial bull/bear debate, a 3-way risk panel, and a final 5-tier conviction rating from STRONG_BUY to SELL.
-
-### Trade Proposals & Approval
-Every trade proposal includes entry, stop-loss, target, position size, and a 12-check risk gate evaluation. Proposals require cryptographic human approval with drift detection — the AI cannot bypass this gate.
-
-### Portfolio Management
-Real-time position tracking with P&L, bracket order management, daily reconciliation against the broker, and automated protective stop monitoring.
-
-### Risk Controls
-Automatic circuit breakers: per-trade risk caps, portfolio heat limits, daily loss limits, drawdown pause and hard stop thresholds. All enforced server-side regardless of what the AI suggests.
-
-### Learning Loop
-Post-trade reflections generate lessons that feed back into future analyses. The system improves its recommendations by recalling what worked and what didn't.
-
-### Agent Chat
-Conversational interface where you can ask the AI to explain its reasoning, run ad-hoc analysis, or draft trade plans — all with full tool access to market data.
+The AI proposes. You decide. Deterministic code sizes risk and executes.
 
 ---
 
-## How It Works
+## Discover (AR-F02)
+
+**Purpose:** cut manual screening. Discover maintains a living pipeline of swing candidates — not a one-shot ranked list.
+
+| Column | Meaning |
+|--------|---------|
+| **Qualified** | Valid SEPA uptrend structure worth tracking |
+| **On Deck** | Setup forming near a pivot |
+| **Actionable** | Near entry with a plan — ready to hand off |
+
+**How you use it:** open Discover → read the briefing → refresh the pipeline when you want a fresh scan → open a card for chart + explanation + trade plan → promote / demote / reject → hand Actionable names into proposals (risk gate → your approval).
+
+**What it helps with:** fewer false positives (price/volume floors), tracking setups over days, clear “why this name,” and a clean path into human-approved execution.
+
+Full trader + engineering guide: [`docs/00-product/feature-discovery.md`](docs/00-product/feature-discovery.md).
+
+---
+
+## Other capabilities
+
+| Area | What it does |
+|------|----------------|
+| **Analysis** | Multi-perspective deep dive (analysts, debate, risk panel, conviction) |
+| **Proposals & approval** | Entry / stop / target / size + 12-check risk gate; cryptographic human approval |
+| **Portfolio** | Positions, P&L, brackets, reconcile, protective stops |
+| **Risk** | Server-side caps, heat, daily loss, drawdown pause — AI cannot override |
+| **Learning** | Post-trade reflections → lessons (does **not** auto-tune risk caps) |
+| **Agent chat** | Ask for explanations, ad-hoc analysis, draft plans |
+
+---
+
+## How it works
 
 ```
-  Discovery              Analysis                   Execution
-  ─────────              ────────                   ─────────
-  Scan market    →    Deep-dive one stock    →    Trade proposal
-  Score 20+ stocks    4 analysts + debate        Risk gate (12 checks)
-  in parallel         3-way risk panel              ↓
-       ↓              Conviction rating        Human approval
-  Scored candidates        ↓                       ↓
-  (click to analyze)  STRONG_BUY / BUY        Broker order
-                       HOLD / SELL             (paper or live)
+  Discover pipeline          Plan & propose              Execute
+  ─────────────────          ──────────────              ───────
+  Universe + SEPA      →   Detail + trade plan    →   Risk gate
+  Quality floors             Briefing / promote         Human approval
+  Qualified / On Deck /           ↓                        ↓
+  Actionable board          Trade proposal           Broker order
+                                                     (paper or live)
 ```
-
-### Architecture
 
 ```
 ┌──────────────────────────────────────────────────┐
-│               AI LAYER (proposals only)           │
-│  Hermes Agent · momentum-mcp · Broker Data APIs  │
+│            AI LAYER (propose & explain only)      │
+│         Hermes agent · product skills             │
 ├──────────────────────────────────────────────────┤
-│           DETERMINISTIC TRUST BOUNDARY            │
-│  Risk Engine  ·  Approval Gate  ·  Execution GW  │
+│         DETERMINISTIC TRUST BOUNDARY              │
+│    Risk engine · Approval gate · Execution GW     │
 ├──────────────────────────────────────────────────┤
-│               BROKER ADAPTERS                     │
-│            Alpaca (paper + live)                   │
+│              BROKER ADAPTERS                      │
+│           Alpaca (paper + live)                   │
 └──────────────────────────────────────────────────┘
 ```
 
-The AI operates above the trust boundary — it can propose trades and analyze data but never holds broker credentials or submits orders directly.
+The AI never holds live order credentials or submits orders directly.
 
 ---
 
-## Tech Stack
+## Tech stack
 
 | Layer | Technology |
-|-------|-----------|
-| **App** | Next.js 16 (App Router, Turbopack), React 19, TypeScript |
-| **Styling** | Tailwind CSS v4, Radix UI primitives, glassmorphism dark theme |
-| **Charts** | TradingView Lightweight Charts v5, Recharts 3 |
-| **Data** | PostgreSQL 16 (Drizzle ORM), Redis 7 |
-| **Agent** | Hermes (OpenAI-compatible streaming), 48 product skills |
-| **Market Data** | momentum-mcp (TradingView analysis, fundamentals, technicals) |
-| **Broker** | Alpaca Trading API (paper + live) |
-| **Infra** | Podman / Docker Compose, OpenShift (production) |
+|-------|------------|
+| App | Next.js (App Router), React, TypeScript |
+| UI | Tailwind CSS, Radix UI |
+| Charts | TradingView Lightweight Charts, Recharts |
+| Data | PostgreSQL (Drizzle), Redis |
+| Agent | Hermes + product skills |
+| Broker | Alpaca (paper + live) |
+| Infra | Podman / Docker Compose, OpenShift |
 
 ---
 
-## Getting Started
+## Getting started
 
-### Prerequisites
-
-- Node.js 20+ and npm
-- Podman or Docker (for PostgreSQL and Redis)
-- Alpaca paper trading account ([free signup](https://app.alpaca.markets/))
-
-### Quick Start
+**Prerequisites:** Node.js 20+, npm, Podman or Docker, [Alpaca paper account](https://app.alpaca.markets/).
 
 ```bash
-# Clone and install
 git clone https://github.com/rrbanda/Altoguarda.git
-cd Altoguarda/web
-npm install
-
-# Start infrastructure (PostgreSQL + Redis)
+cd Altoguarda/web && npm install
 cd .. && podman compose up -d    # or: docker compose up -d
-
-# Configure environment
 cd web && cp ../.env.example .env.local
-# Edit .env.local with your Alpaca keys and session secret
-
-# Run database migration
+# Edit .env.local — Alpaca keys + session secret
 npx drizzle-kit push
-
-# Start dev server
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) and log in with your passphrase.
+Open [http://localhost:3000](http://localhost:3000). Default dev passphrase: `altoguarda`.
 
-> **Default dev passphrase:** `altoguarda`
+**Paper OpenShift Discover ops** (cluster access required):  
+`./deploy/openshift/paper-rollout-discover.sh` · `./deploy/openshift/paper-verify-discover.sh`
 
 ---
 
-## Safety Model
+## Safety model
 
-Altoguarda treats your capital as at risk:
+- Human approval for every live trade  
+- Stop-loss expected on every position (broker-verified; stops do not guarantee fill price)  
+- Risk limits enforced server-side  
+- Paper by default; live needs explicit promotion gates  
+- Reconcile before retry — never blind resubmit on timeout  
+- Kill switch cancels pending entries (protective stops preserved)
 
-- **Human approval required** — every live trade needs cryptographic authorization
-- **Every position has a stop-loss** — verified at the broker, checked daily
-- **Risk limits enforced server-side** — AI suggestions cannot override circuit breakers
-- **Paper trading by default** — live mode requires explicit promotion gates
-- **Reconcile before retry** — never resubmits on timeout; checks broker state first
-- **Kill switch** — one click cancels all pending entries (protective stops preserved)
+Agents follow [`AGENTS.md`](AGENTS.md).
 
 ---
 
 ## Documentation
 
-Detailed specifications live in [`docs/`](docs/):
-
-- **Product** — PRD, feature specs, open decisions
-- **Trading** — Strategy (SEPA/VCP), risk policy, market data policy
-- **Architecture** — System design, threat model, ADRs
-- **Delivery** — Backlog, quality gates, test plan
-
-Agent behavior is defined by **48 product skills** in [`product-skills/`](product-skills/) following the [agentskills.io](https://agentskills.io/specification) format.
+| Start here | Link |
+|------------|------|
+| **Discover** (purpose, how to use, lifecycle) | [`docs/00-product/feature-discovery.md`](docs/00-product/feature-discovery.md) |
+| Doc index | [`docs/README.md`](docs/README.md) |
+| PRD / decisions | [`docs/00-product/`](docs/00-product/) |
+| Strategy & risk | [`docs/01-trading/`](docs/01-trading/) |
+| Architecture & ADRs | [`docs/02-architecture/`](docs/02-architecture/) |
+| Specs (AR-*) | [`specs/`](specs/) |
+| Product skills | [`product-skills/`](product-skills/) |
 
 ---
 
@@ -162,20 +150,20 @@ Agent behavior is defined by **48 product skills** in [`product-skills/`](produc
 
 | Area | Status |
 |------|--------|
-| Web dashboard | ✅ Built — 17 pages, 29 API routes |
-| Discovery scanning | ✅ Built — per-stock sequential analysis with live streaming |
-| Multi-perspective analysis | ✅ Built — 6-phase pipeline with real-time progress |
-| Risk engine & approval gate | ✅ Built — 12-check deterministic risk gate |
-| Paper trading | 🔄 Ready for validation |
-| Live trading | ⬜ Pending paper validation + promotion gates |
+| Discover (AR-F02, phases A–E) | ✅ Implemented — paper-first ops |
+| Analysis / proposals / risk gate | ✅ Implemented |
+| Web dashboard | ✅ Implemented |
+| Paper trading | 🔄 Validation in progress |
+| Live trading | ⬜ After paper validation + promotion gates |
+| Learning auto-tune of risk/strategy | ❌ Out of scope (AGENTS.md) |
 
 ---
 
 ## Disclaimers
 
-> **Personal educational and research use only.** Not financial advice, not a registered investment advisory service, not a recommendation to buy or sell any security. Trading involves substantial risk of loss. The user is solely responsible for all trading decisions.
+> **Personal educational and research use only.** Not financial advice, not a registered investment advisory service, not a recommendation to buy or sell any security. Trading involves substantial risk of loss. You are solely responsible for all trading decisions.
 >
-> Stop-loss orders do not guarantee execution at the stop price. Software can have bugs. Paper trading results may differ significantly from live outcomes.
+> Stop-loss orders do not guarantee execution at the stop price. Software can have bugs. Paper results may differ from live outcomes.
 
 ---
 

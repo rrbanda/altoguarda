@@ -1,35 +1,56 @@
 # Altoguarda — Discover
 
-**Status:** IMPLEMENTED (Phases A–E)
-**Date:** 2026-11-03
-**PRD ID:** AR-F02 (Universe and Discovery)
-**Decision Refs:** DEC-04, DEC-05, DEC-06
-
-**Shipped vs deferred polish:** Core pipeline, enrichment, briefing, promote→plan, monitoring/alerts, Discover↔proposal funnel, catalysts/news in detail, scan-time auto-promote (≤10% pivot), and 20-day price sparklines with pivot overlay are shipped. Detail panel chart sync: live quote (fallback last close → scan), SMA50/SMA200 overlays from the same 252-day bars, Entry/Stop/Target/Pivot lines, plan-freshness warnings + sync-to-live draft, and auto-draft trade plan on detail open when no saved plan (upgrades scan→close→live; never overwrites saved/manual edits until Save). Quality floors: min price $5, min 50d avg volume 200k, drop pivots with \|distance\| > 35%; scan writes deterministic explanation + actionable pivot immediately. **Paper-first ops:** each scan merges active pipeline symbols into the universe, invalidates SEPA/quality failures (incl. insufficient history), and clamps agent pivots to the actionable floor. Ops: `deploy/openshift/paper-rollout-discover.sh`, `paper-verify-discover.sh`, `poll-paper-scan.sh`, `mirror-discover-skills.sh paper`. Live-namespace skill mirror remains deferred. **E4 learning never auto-tunes strategy/risk caps** (lessons append only — intentional, not a backlog item).
+**Status:** IMPLEMENTED (Phases A–E) · **PRD:** AR-F02 · **Decisions:** DEC-04, DEC-05, DEC-06  
+**Audience:** traders (how to use) → product/engineering (lifecycle, APIs, phases below)
 
 ---
 
-## Product Definition
+## Purpose
+
+Discover turns a broad US equity universe into a **small, persistent pipeline** of swing setups worth your attention — instead of a disposable ranked list you re-screen every day.
+
+It answers four questions on one page:
+
+1. Which names still have valid uptrend structure? (**Qualified**)
+2. Which setups are forming near a pivot? (**On Deck**)
+3. What needs attention now? (**Actionable** + briefing)
+4. Why — with SEPA evidence, score, chart levels, and an explanation?
+
+**What it helps with:** less manual screening, fewer penny/illiquid false positives, tracking setups over days/weeks, and handing a vetted plan into Altoguarda’s human-approved trade proposal flow.
+
+**What it does not do:** place broker orders, auto-tune risk caps, or replace the separate **Watchlist** tab (`/watchlist` — your curated buy-point alerts; see `feature-alerts.md`). Discover’s first stage may still be stored as `WATCHLIST` in the DB; the UI label is **Qualified**.
+
+**Governing principle:** fewer, evidence-backed opportunities — not more buy signals.
+
+---
+
+## How to use it (trader)
+
+| Step | What you do | What you get |
+|------|-------------|--------------|
+| 1 | Open **Discover** in the app | Briefing card + three columns: Qualified / On Deck / Actionable |
+| 2 | Click **Refresh Pipeline** (or wait for a scheduled scan) | Live scan: universe → SEPA/quality floors → pipeline upsert → optional agent enrichment |
+| 3 | Skim the **briefing** | Top actions: new qualifiers, near pivot, deteriorating, earnings risk |
+| 4 | Open a **candidate card** | Wide detail: chart (live quote + SMA50/200 + pivot/plan lines), SEPA, explanation, catalysts |
+| 5 | Review / edit the **trade plan** | Auto-draft on open when none saved; sync-to-live if price drifted; Save to keep |
+| 6 | **Promote / demote / reject** | Move through stages, or remove with a reason (logged for learning) |
+| 7 | When **Actionable** and ready | Hand off → trade proposal → risk gate → **your** approval (never LLM order authority) |
+
+**Quality floors (automatic):** price ≥ $5, 50-day avg volume ≥ 200k, actionable pivots only (`|distance| ≤ 35%`). Failed or broken setups are invalidated on re-scan.
+
+**Paper first:** validate on paper (`deploy/openshift/paper-rollout-discover.sh`, `paper-verify-discover.sh`). Live-namespace skill mirror is deferred.
+
+---
+
+## Product Definition (detail)
 
 Discover is an autonomous, agent-assisted swing trading opportunity discovery and lifecycle management feature.
 
-It continuously examines a broad, configurable universe of US stocks to identify high-quality swing trading setups using validated technical indicators, strategy rules, market conditions, volume behavior, and relevant catalysts.
+It examines a configurable universe of US stocks using validated technical indicators, strategy rules, market conditions, volume behavior, and catalysts. Deterministic code owns scores, SEPA eligibility, pivots, and invalidation. Agents enrich with research and plain-language explanations — they do not authorize trades.
 
-AI agents proactively investigate promising candidates, evaluate supporting and conflicting evidence, explain opportunities, and recommend which stocks deserve the trader's attention.
+When a setup is actionable, Discover hands evidence into Altoguarda’s trade planning, risk assessment, and human-approved execution workflow.
 
-Discover maintains a persistent, evolving pipeline of opportunities organized into **Qualified**, **On Deck**, and **Actionable** views. Rather than returning a disposable ranked list, it tracks how individual setups develop over days or weeks, detects improvements and invalidations, and identifies when predefined entry conditions are satisfied.
-
-> **Not the Watchlist tab.** The sidebar **Watchlist** (`/watchlist`, see `feature-alerts.md`) is a separate feature: trader-curated symbols with buy points and proximity alerts. Discover’s first pipeline stage is **Qualified** (internal stage id may still be `WATCHLIST` in the DB). Do not merge these UIs or data models.
-
-The feature provides transparent opportunity rankings, evidence-based explanations, key price levels, setup histories, and timely alerts. It minimizes repetitive manual screening while allowing the trader to review, reject, defer, and prioritize candidates.
-
-Technical calculations, strategy eligibility, and entry triggers are determined by reproducible rules. AI agents provide contextual research, interpretation, and workflow recommendations without independently authorizing trades.
-
-When an opportunity becomes actionable, Discover hands the validated setup and supporting evidence to Altoguarda's trade planning, risk assessment, and human-approved execution workflow.
-
-**Success criterion:** A trader can open Discover and immediately understand which stocks are worth watching, which setups have improved or deteriorated, which opportunities require attention now, and why — without having to manually screen and analyze hundreds of stocks.
-
-**Governing principle:** Discover's objective is not to find the most stocks or generate the most buy signals. It is to reduce thousands of potential stocks into a small number of evidence-backed opportunities that are worth a trader's attention.
+**Success criterion:** open Discover and immediately see what is worth watching, what improved or broke, what needs attention now, and why — without manually screening hundreds of names.
 
 ---
 
@@ -296,6 +317,8 @@ Agent generates a reflection. Tracks which setup types and pipeline stages produ
 | E3 | Setup-type win rates for Discover-linked executions | ✅ (funnel + performance) |
 | E4 | Reflection create appends lesson note to candidate `stageHistory` / `riskNote` | ✅ |
 | E4b | Autonomous strategy/risk rule changes from learning | ❌ Out of scope (AGENTS.md / fail-closed caps) |
+
+**Paper ops:** `deploy/openshift/paper-rollout-discover.sh`, `paper-verify-discover.sh`, `poll-paper-scan.sh`, `mirror-discover-skills.sh paper`. Live-namespace skill mirror deferred.
 
 ### API surface (canonical)
 

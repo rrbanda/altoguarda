@@ -15,6 +15,19 @@
 | [Personas](00-product/personas.md) | DRAFT | Target user and jobs-to-be-done |
 | [UK market expansion](00-product/uk-market-expansion.md) | DRAFT | LSE/UK gap analysis for future expansion |
 
+### Feature specs (`00-product/feature-*.md`)
+
+| Document | Status | Purpose |
+|----------|--------|---------|
+| [**Discover**](00-product/feature-discovery.md) | **IMPLEMENTED** | Purpose, how to use, pipeline, APIs (AR-F02) — start here for Discover |
+| [Analysis](00-product/feature-analysis.md) | DRAFT | Multi-perspective deep dive |
+| [Proposals](00-product/feature-proposals.md) | DRAFT | Trade proposals |
+| [Execution](00-product/feature-execution.md) | DRAFT | Approved execution path |
+| [Alerts](00-product/feature-alerts.md) | DRAFT | Watchlist alerts (not Discover Qualified) |
+| [Performance](00-product/feature-performance.md) | DRAFT | Performance views |
+| [Intelligence](00-product/feature-intelligence.md) | DRAFT | Learning / reflection |
+| [Chat](00-product/feature-chat.md) | DRAFT | Agent chat |
+
 ## Trading (`01-trading/`)
 
 | Document | Status | Purpose |
