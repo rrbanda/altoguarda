@@ -24,6 +24,8 @@ import {
 import {
   runPreFilter,
   classifyVolumeSignal,
+  detectActionablePivot,
+  buildDeterministicExplanation,
   tvConsensusPoints,
   fundamentalPoints,
   computeCompositeScore,
@@ -197,6 +199,20 @@ export async function runPipelineScan(
     const bars = barsMap.get(pf.symbol) ?? [];
     const volSignal = classifyVolumeSignal(bars);
     const universeStock = allSymbols.get(pf.symbol);
+    const pivot = detectActionablePivot(bars);
+    const explanation = buildDeterministicExplanation({
+      symbol: pf.symbol,
+      sepaPassCount: pf.sepa.passCount,
+      baseScore: pf.baseScore.totalBaseScore,
+      relativeStrength: pf.relativeStrength,
+      volumeSignal: volSignal,
+      price: pf.price,
+      sma50: pf.sma50,
+      sma200: pf.sma200,
+      pivotPrice: pivot?.pivotPrice,
+      distanceToPivotPct: pivot?.distanceToPivotPct,
+      disqualificationReasons: pf.disqualification.reasons,
+    });
 
     const candidateInput: CandidateInput = {
       symbol: pf.symbol,
@@ -205,10 +221,11 @@ export async function runPipelineScan(
       sepaPassCount: pf.sepa.passCount,
       sepaDetails: JSON.stringify(pf.sepa.criteria),
       currentPrice: pf.price,
-      pivotPrice: undefined, // Agent will detect pivot
-      distanceToPivotPct: undefined,
+      pivotPrice: pivot?.pivotPrice,
+      distanceToPivotPct: pivot?.distanceToPivotPct,
       volumeSignal: volSignal,
       relativeStrength: pf.relativeStrength,
+      explanation,
       sources: universeStock?.sources,
       lastScanId: run.scanId,
     };

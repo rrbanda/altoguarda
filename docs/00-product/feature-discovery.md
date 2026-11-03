@@ -5,7 +5,7 @@
 **PRD ID:** AR-F02 (Universe and Discovery)
 **Decision Refs:** DEC-04, DEC-05, DEC-06
 
-**Shipped vs deferred polish:** Core pipeline, enrichment, briefing, promote→plan, monitoring/alerts, Discover↔proposal funnel, catalysts/news in detail, scan-time auto-promote (≤10% pivot), and 20-day price sparklines with pivot overlay are shipped. Still deferred: live-namespace skill mirror (ops). **E4 learning never auto-tunes strategy/risk caps** (lessons append only — intentional, not a backlog item).
+**Shipped vs deferred polish:** Core pipeline, enrichment, briefing, promote→plan, monitoring/alerts, Discover↔proposal funnel, catalysts/news in detail, scan-time auto-promote (≤10% pivot), and 20-day price sparklines with pivot overlay are shipped. Detail panel chart sync: live quote (fallback last close → scan), SMA50/SMA200 overlays from the same 252-day bars, Entry/Stop/Target/Pivot lines, plan-freshness warnings + sync-to-live draft, and auto-draft trade plan on detail open when no saved plan (upgrades scan→close→live; never overwrites saved/manual edits until Save). Quality floors: min price $5, min 50d avg volume 200k, drop pivots with \|distance\| > 35%; scan writes deterministic explanation + actionable pivot immediately. Still deferred: live-namespace skill mirror (ops). **E4 learning never auto-tunes strategy/risk caps** (lessons append only — intentional, not a backlog item).
 
 ---
 
@@ -306,7 +306,7 @@ Agent generates a reflection. Tracks which setup types and pipeline stages produ
 | POST | `/api/discover/candidates/:id?action=promote\|demote\|alert\|execute` | Lifecycle |
 | PUT | `/api/discover/candidates/:id` | Trade plan |
 | DELETE | `/api/discover/candidates/:id` | Reject |
-| GET | `/api/discover/briefing` | Pipeline briefing deltas |
+| GET | `/api/discover/briefing` | Ranked Discover attention feed (`headline`, `topActions`, tight buckets) |
 | GET | `/api/discover/suggestions` | Auto-promote suggestions |
 | POST | `/api/discover/alerts/poll` | Fire Discover price alerts |
 | GET | `/api/discover/funnel` | Funnel + setup stats |

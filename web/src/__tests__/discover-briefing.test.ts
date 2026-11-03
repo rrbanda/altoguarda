@@ -1,44 +1,133 @@
 import { describe, it, expect } from "vitest";
-import { getPromoteSuggestions } from "@/lib/services/discover-suggestions";
+import {
+  classifyBriefingItems,
+  buildTopActions,
+  buildBriefingCopy,
+  type BriefingCandidateInput,
+} from "@/lib/services/discover-briefing";
 
-// Suggestions service is thin over DB — unit-test distance filter via pure helper logic mirror
-function filterSuggestions(
-  rows: Array<{ id: number; symbol: string; distanceToPivotPct: string | null; score: number; sepaPassCount: number | null; stage: string }>
-) {
-  const out = [];
-  for (const c of rows) {
-    if (c.distanceToPivotPct == null) continue;
-    const dist = parseFloat(c.distanceToPivotPct);
-    if (!Number.isFinite(dist) || Math.abs(dist) > 15) continue;
-    out.push({
-      id: c.id,
-      symbol: c.symbol,
-      distanceToPivotPct: dist,
-      message:
-        Math.abs(dist) <= 10
-          ? `${c.symbol} is within 10% of pivot`
-          : `${c.symbol} is within 15% of pivot`,
-    });
-  }
-  return out.sort(
-    (a, b) => Math.abs(a.distanceToPivotPct) - Math.abs(b.distanceToPivotPct)
-  );
+function cand(
+  partial: Partial<BriefingCandidateInput> & Pick<BriefingCandidateInput, "id" | "symbol">
+): BriefingCandidateInput {
+  return {
+    stage: "WATCHLIST",
+    score: 60,
+    sepaPassCount: 7,
+    relativeStrength: 55,
+    volumeSignal: "NEUTRAL",
+    setupType: "VCP",
+    distanceToPivotPct: -12,
+    earningsDays: null,
+    planEntry: null,
+    alertActive: false,
+    addedAt: new Date(),
+    ...partial,
+  };
 }
 
-describe("promote suggestion filter (D2)", () => {
-  it("includes only Qualified-distance within 15%", () => {
-    const result = filterSuggestions([
-      { id: 1, symbol: "NEAR", distanceToPivotPct: "-8.0", score: 70, sepaPassCount: 7, stage: "WATCHLIST" },
-      { id: 2, symbol: "FAR", distanceToPivotPct: "-40.0", score: 60, sepaPassCount: 6, stage: "WATCHLIST" },
-      { id: 3, symbol: "EDGE", distanceToPivotPct: "14.5", score: 55, sepaPassCount: 5, stage: "WATCHLIST" },
+describe("classifyBriefingItems", () => {
+  it("ranks near-pivot On Deck with plan as ADVANCE, not fluff promote", () => {
+    const { approachingPivot } = classifyBriefingItems([
+      cand({
+        id: 1,
+        symbol: "AAPL",
+        stage: "ON_DECK",
+        distanceToPivotPct: -1.1,
+        planEntry: "$180-$182",
+      }),
     ]);
-    expect(result.map((r) => r.symbol)).toEqual(["NEAR", "EDGE"]);
-    expect(result[0].message).toContain("10%");
+    expect(approachingPivot[0].action).toBe("ADVANCE");
+    expect(approachingPivot[0].urgency).toBe("NOW");
+    expect(approachingPivot[0].note).toMatch(/advance to Actionable/i);
+  });
+
+  it("excludes far-below-pivot names from New Qualified", () => {
+    const { newQualified } = classifyBriefingItems([
+      cand({
+        id: 2,
+        symbol: "CDT",
+        distanceToPivotPct: -81,
+        sepaPassCount: 5,
+        addedAt: new Date(),
+      }),
+      cand({
+        id: 3,
+        symbol: "NEAR",
+        distanceToPivotPct: -8,
+        sepaPassCount: 7,
+        addedAt: new Date(),
+      }),
+    ]);
+    expect(newQualified.map((x) => x.symbol)).toEqual(["NEAR"]);
+  });
+
+  it("does not call SEPA 6/8 deteriorating", () => {
+    const { deteriorating } = classifyBriefingItems([
+      cand({
+        id: 4,
+        symbol: "JPM",
+        sepaPassCount: 6,
+        relativeStrength: 50,
+        volumeSignal: "NEUTRAL",
+      }),
+    ]);
+    expect(deteriorating).toHaveLength(0);
+  });
+
+  it("flags RS cliff / broken SEPA as structure risk", () => {
+    const { deteriorating } = classifyBriefingItems([
+      cand({
+        id: 5,
+        symbol: "WEAK",
+        sepaPassCount: 3,
+        relativeStrength: 20,
+      }),
+    ]);
+    expect(deteriorating[0].action).toBe("REJECT");
+    expect(deteriorating[0].note).toMatch(/remove/i);
+  });
+
+  it("earnings ≤2d is NOW and drops from near-pivot list", () => {
+    const buckets = classifyBriefingItems([
+      cand({
+        id: 6,
+        symbol: "EARN",
+        stage: "ON_DECK",
+        distanceToPivotPct: -2,
+        earningsDays: 1,
+        planEntry: "$10",
+      }),
+    ]);
+    expect(buckets.earningsRisk[0].urgency).toBe("NOW");
+    expect(buckets.approachingPivot.find((x) => x.id === 6)).toBeUndefined();
   });
 });
 
-describe("getPromoteSuggestions export", () => {
-  it("is a function", () => {
-    expect(typeof getPromoteSuggestions).toBe("function");
+describe("buildTopActions + copy", () => {
+  it("surfaces concrete next moves ahead of quiet watch items", () => {
+    const buckets = classifyBriefingItems([
+      cand({
+        id: 1,
+        symbol: "AAPL",
+        stage: "ON_DECK",
+        distanceToPivotPct: -1,
+        planEntry: "$180",
+      }),
+      cand({
+        id: 2,
+        symbol: "FAR",
+        distanceToPivotPct: -20,
+        addedAt: new Date(),
+      }),
+    ]);
+    const top = buildTopActions(buckets);
+    expect(top[0].symbol).toBe("AAPL");
+    const copy = buildBriefingCopy({
+      topActions: top,
+      counts: { WATCHLIST: 1, ON_DECK: 1, ACTIONABLE: 0 },
+      ...buckets,
+    });
+    expect(copy.headline).toMatch(/AAPL/);
+    expect(copy.summary).not.toMatch(/Qualified →/);
   });
 });

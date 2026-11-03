@@ -8,6 +8,7 @@ import {
   LineStyle,
   CandlestickSeries,
   HistogramSeries,
+  LineSeries,
   type CandlestickData,
   type Time,
 } from "lightweight-charts";
@@ -31,13 +32,26 @@ export interface PriceLine {
   style?: "solid" | "dashed" | "dotted";
 }
 
+/** Continuous overlay (e.g. SMA50 / SMA200) plotted on the same price scale. */
+export interface ChartOverlay {
+  id: string;
+  color: string;
+  data: Array<{ time: string; value: number }>;
+  lineWidth?: number;
+  style?: "solid" | "dashed" | "dotted";
+  title?: string;
+}
+
 interface PriceChartProps {
   data: CandleData[];
   lines?: PriceLine[];
+  overlays?: ChartOverlay[];
   height?: number;
   className?: string;
   showVolume?: boolean;
   mini?: boolean;
+  /** When set, visible window focuses the last N bars while full data still feeds SMAs. */
+  visibleBars?: number;
 }
 
 function getChartColors(isDark: boolean) {
@@ -67,10 +81,12 @@ const lineStyleMap = {
 export const PriceChart = memo(function PriceChart({
   data,
   lines = [],
+  overlays = [],
   height = 300,
   className,
   showVolume = true,
   mini = false,
+  visibleBars,
 }: PriceChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -101,8 +117,18 @@ export const PriceChart = memo(function PriceChart({
       crosshair: mini
         ? { mode: 0 }
         : {
-            vertLine: { color: colors.crosshair, width: 1, style: LineStyle.Dashed, labelVisible: true },
-            horzLine: { color: colors.crosshair, width: 1, style: LineStyle.Dashed, labelVisible: true },
+            vertLine: {
+              color: colors.crosshair,
+              width: 1,
+              style: LineStyle.Dashed,
+              labelVisible: true,
+            },
+            horzLine: {
+              color: colors.crosshair,
+              width: 1,
+              style: LineStyle.Dashed,
+              labelVisible: true,
+            },
           },
       rightPriceScale: {
         borderColor: colors.border,
@@ -119,7 +145,6 @@ export const PriceChart = memo(function PriceChart({
 
     chartRef.current = chart;
 
-    // Candlestick series (v5 API)
     const candleSeries = chart.addSeries(CandlestickSeries, {
       upColor: colors.upColor,
       downColor: colors.downColor,
@@ -138,7 +163,25 @@ export const PriceChart = memo(function PriceChart({
 
     candleSeries.setData(chartData);
 
-    // Price lines (entry, stop, target)
+    for (const overlay of overlays) {
+      if (overlay.data.length === 0) continue;
+      const series = chart.addSeries(LineSeries, {
+        color: overlay.color,
+        lineWidth: (overlay.lineWidth ?? 1) as 1 | 2 | 3 | 4,
+        lineStyle: lineStyleMap[overlay.style ?? "solid"],
+        priceLineVisible: false,
+        lastValueVisible: !mini,
+        title: mini ? "" : (overlay.title ?? overlay.id),
+        crosshairMarkerVisible: false,
+      });
+      series.setData(
+        overlay.data.map((p) => ({
+          time: p.time as Time,
+          value: p.value,
+        }))
+      );
+    }
+
     for (const line of lines) {
       candleSeries.createPriceLine({
         price: line.price,
@@ -150,7 +193,6 @@ export const PriceChart = memo(function PriceChart({
       });
     }
 
-    // Volume
     if (showVolume && !mini) {
       const volumeSeries = chart.addSeries(HistogramSeries, {
         priceFormat: { type: "volume" },
@@ -170,9 +212,15 @@ export const PriceChart = memo(function PriceChart({
       );
     }
 
-    chart.timeScale().fitContent();
+    if (visibleBars && visibleBars > 0 && data.length > visibleBars) {
+      chart.timeScale().setVisibleLogicalRange({
+        from: data.length - visibleBars,
+        to: data.length - 1 + 2,
+      });
+    } else {
+      chart.timeScale().fitContent();
+    }
 
-    // Resize observer
     const ro = new ResizeObserver((entries) => {
       for (const entry of entries) {
         chart.applyOptions({ width: entry.contentRect.width });
@@ -185,7 +233,7 @@ export const PriceChart = memo(function PriceChart({
       chart.remove();
       chartRef.current = null;
     };
-  }, [data, lines, height, showVolume, mini]);
+  }, [data, lines, overlays, height, showVolume, mini, visibleBars]);
 
   return (
     <div

@@ -11,7 +11,7 @@ import type { Bar } from "@/lib/broker/types";
 import {
   runPreFilter,
   classifyVolumeSignal,
-  detectPivot,
+  detectActionablePivot,
   buildDeterministicExplanation,
 } from "./scoring-engine";
 import { SPY_SYMBOL } from "./universe-builder";
@@ -83,7 +83,7 @@ export async function rehydrateActiveCandidates(): Promise<RehydrateResult> {
             return;
           }
 
-          const pivot = detectPivot(bars);
+          const pivot = detectActionablePivot(bars);
           const volumeSignal = classifyVolumeSignal(bars);
           const explanation = buildDeterministicExplanation({
             symbol: c.symbol,
@@ -99,9 +99,14 @@ export async function rehydrateActiveCandidates(): Promise<RehydrateResult> {
             disqualificationReasons: pf.disqualification.reasons,
           });
 
-          // Keep a long agent explanation if present; otherwise fill deterministic text
+          // Prefer fresh deterministic structure text so SMA/pivot match bars;
+          // keep longer agent prose only when it already cites matching SMA50.
+          const smaToken =
+            pf.sma50 > 0 ? `$${pf.sma50.toFixed(2)}` : null;
           const keepAgentText = Boolean(
-            c.explanation && c.explanation.length > 80
+            c.explanation &&
+              c.explanation.length > 80 &&
+              (!smaToken || c.explanation.includes(smaToken))
           );
 
           await addCandidate({

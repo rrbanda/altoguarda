@@ -5,6 +5,7 @@
 
 import type { TradePlan } from "@/lib/services/candidate-service";
 import { updateTradePlan, getCandidate } from "@/lib/services/candidate-service";
+import { suggestPlanFromLive } from "@/lib/chart/sync";
 
 const PLAN_TIMEOUT_MS = 40_000;
 
@@ -29,22 +30,7 @@ export function buildDeterministicTradePlan(params: {
   currentPrice: number;
   pivotPrice?: number | null;
 }): TradePlan {
-  const price = params.currentPrice;
-  const pivot = params.pivotPrice && params.pivotPrice > 0 ? params.pivotPrice : price * 1.02;
-  const entryMid = Math.max(price, pivot * 0.995);
-  const entryLo = entryMid * 0.995;
-  const entryHi = entryMid * 1.01;
-  const stop = Math.min(price, entryMid) * 0.92;
-  const risk = entryMid - stop;
-  const target = entryMid + risk * 2.5;
-  const rewardRisk = risk > 0 ? (target - entryMid) / risk : 2.5;
-
-  return {
-    entry: `$${entryLo.toFixed(2)}-$${entryHi.toFixed(2)}`,
-    stop: `$${stop.toFixed(2)}`,
-    target: `$${target.toFixed(2)}`,
-    rewardRisk: Math.round(rewardRisk * 100) / 100,
-  };
+  return suggestPlanFromLive(params);
 }
 
 function parseAgentPlan(text: string): TradePlan | null {

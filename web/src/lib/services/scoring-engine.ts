@@ -216,6 +216,12 @@ export function checkSepaTemplate(bars: Bar[]): SepaCheckResult {
 
 /* ── Disqualification Filters ──────────────────────────── */
 
+/** Swing-trading floors — reject penny / illiquid names from Discover. */
+export const MIN_SWING_PRICE = 5;
+export const MIN_AVG_VOLUME_50 = 200_000;
+/** Pivot further than this from price is not actionable structure. */
+export const MAX_ABS_PIVOT_DISTANCE_PCT = 35;
+
 export function checkDisqualifications(
   bars: Bar[],
   rsi: number,
@@ -229,9 +235,25 @@ export function checkDisqualifications(
   }
 
   const closes = bars.map((b) => b.c);
+  const volumes = bars.map((b) => b.v);
   const sma200 = mean(closes.slice(-200));
   const sma200_1mo = mean(closes.slice(-220, -200));
   const price = closes[closes.length - 1];
+  const avgVol50 = mean(volumes.slice(-50));
+
+  // Penny / micro-price names are not swing pipeline material
+  if (price > 0 && price < MIN_SWING_PRICE) {
+    reasons.push(
+      `Price $${price.toFixed(2)} below $${MIN_SWING_PRICE} swing minimum`
+    );
+  }
+
+  // Illiquid — cannot trust volume signals or fills
+  if (avgVol50 > 0 && avgVol50 < MIN_AVG_VOLUME_50) {
+    reasons.push(
+      `Avg volume ${Math.round(avgVol50).toLocaleString()} < ${MIN_AVG_VOLUME_50.toLocaleString()} (thin)`
+    );
+  }
 
   // Below falling 200 SMA — downtrend
   if (price < sma200 && sma200 < sma200_1mo) {
@@ -508,6 +530,22 @@ export function detectPivot(bars: Bar[], lookback = 40): PivotResult | null {
     distanceToPivotPct: Math.round(distanceToPivotPct * 100) / 100,
     lookbackBars: window,
   };
+}
+
+/**
+ * Same as detectPivot, but drops pivots that are absurdly far from price
+ * (e.g. collapsed microcaps referencing a stale high).
+ */
+export function detectActionablePivot(
+  bars: Bar[],
+  lookback = 40
+): PivotResult | null {
+  const pivot = detectPivot(bars, lookback);
+  if (!pivot) return null;
+  if (Math.abs(pivot.distanceToPivotPct) > MAX_ABS_PIVOT_DISTANCE_PCT) {
+    return null;
+  }
+  return pivot;
 }
 
 /* ── Deterministic Explanation ─────────────────────────── */

@@ -18,8 +18,11 @@ import {
   classifyActionQueue,
   classifyVolumeSignal,
   detectPivot,
+  detectActionablePivot,
   buildDeterministicExplanation,
   runPreFilter,
+  MIN_SWING_PRICE,
+  MAX_ABS_PIVOT_DISTANCE_PCT,
 } from "@/lib/services/scoring-engine";
 
 /* ── Test data helpers ─────────────────────────────────── */
@@ -288,6 +291,33 @@ describe("detectPivot", () => {
     expect(a).toEqual(b);
     expect(a!.pivotPrice).toBe(200);
     expect(a!.distanceToPivotPct).toBeLessThan(0);
+  });
+
+  it("drops absurd pivots from actionable detection", () => {
+    const bars = makeFlatBars(60, 0.3);
+    bars[bars.length - 10].h = 5.2;
+    const raw = detectPivot(bars, 40);
+    expect(raw).not.toBeNull();
+    expect(Math.abs(raw!.distanceToPivotPct)).toBeGreaterThan(
+      MAX_ABS_PIVOT_DISTANCE_PCT
+    );
+    expect(detectActionablePivot(bars, 40)).toBeNull();
+  });
+});
+
+describe("checkDisqualifications liquidity floors", () => {
+  it(`rejects prices below $${MIN_SWING_PRICE}`, () => {
+    const bars = makeFlatBars(220, 0.3);
+    const r = checkDisqualifications(bars, 50, null);
+    expect(r.disqualified).toBe(true);
+    expect(r.reasons.some((x) => x.includes("swing minimum"))).toBe(true);
+  });
+
+  it("rejects thin average volume", () => {
+    const bars = makeFlatBars(220, 50).map((b) => ({ ...b, v: 10_000 }));
+    const r = checkDisqualifications(bars, 50, null);
+    expect(r.disqualified).toBe(true);
+    expect(r.reasons.some((x) => x.includes("thin"))).toBe(true);
   });
 });
 

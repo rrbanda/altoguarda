@@ -201,7 +201,10 @@ export default function DiscoverPage() {
     <div className="space-y-3 p-4 md:p-6">
       <MarketContextBar regime={regime} />
 
-      <DiscoverBriefingCard />
+      <DiscoverBriefingCard
+        onPromote={handlePromote}
+        onSelect={(id) => setSelectedId(id)}
+      />
 
       <FunnelStrip />
 
