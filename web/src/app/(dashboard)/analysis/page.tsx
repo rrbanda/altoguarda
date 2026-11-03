@@ -44,6 +44,7 @@ import {
   useTriggerAnalysis,
   useCancelAnalysis,
   useAnalysisRuns,
+  draftProposalFromRun,
   type AnalysisRun,
 } from "@/lib/hooks/use-analysis";
 import { useAnalysisStream } from "@/lib/hooks/use-analysis-stream";
@@ -1305,8 +1306,17 @@ function PersonaAvatar({
 
 /* ── Live Analysis Panel (Real Agent Events) ─────────────── */
 
-function LiveAnalysisPanel({ symbol, onCancel }: { symbol: string; onCancel?: () => void }) {
+function LiveAnalysisPanel({
+  symbol,
+  runId,
+  onCancel,
+}: {
+  symbol: string;
+  runId?: string | null;
+  onCancel?: () => void;
+}) {
   const stream = useAnalysisStream(symbol);
+  const [drafting, setDrafting] = useState(false);
 
   const totalPhases = LIVE_PHASES.length;
   const completedCount = stream.phases.filter((p) => p.status === "complete").length;
@@ -1519,13 +1529,50 @@ function LiveAnalysisPanel({ symbol, onCancel }: { symbol: string; onCancel?: ()
         </div>
       )}
 
-      {/* All done — waiting for proposal */}
+      {/* All done — analysis artifact only (OD-AN-01: no silent proposal) */}
       {stream.isComplete && (
-        <div className="flex items-center justify-center gap-3 rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-4 py-3 text-sm">
-          <Loader2 className="h-4 w-4 text-emerald-500 animate-spin" />
-          <span className="text-muted-foreground">
-            Writing proposal with conviction rating and trade parameters...
+        <div className="flex flex-col items-center gap-3 rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-4 py-3 text-sm text-center">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+            <span className="text-foreground/80">
+              Committee finished — result saved on the analysis run
+            </span>
+          </div>
+          <span className="text-xs text-muted-foreground">
+            Draft Plan creates a proposal for your approval only when conviction
+            is BUY / STRONG_BUY. It does not send a broker order.
           </span>
+          {runId && (
+            <button
+              type="button"
+              disabled={drafting}
+              onClick={async () => {
+                try {
+                  setDrafting(true);
+                  const res = await draftProposalFromRun(runId);
+                  toast.success(
+                    res.alreadyExists ? "Proposal already linked" : "Draft proposal created",
+                    { description: res.message }
+                  );
+                } catch (err) {
+                  toast.error("Draft Plan blocked", {
+                    description:
+                      err instanceof Error ? err.message : "Could not create proposal",
+                  });
+                } finally {
+                  setDrafting(false);
+                }
+              }}
+              className="inline-flex items-center gap-2 rounded-lg bg-foreground px-3 py-1.5 text-xs font-medium text-background disabled:opacity-50"
+            >
+              {drafting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <ArrowRight className="h-3.5 w-3.5" />
+              )}
+              Draft Plan
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -1635,6 +1682,7 @@ function AnalysisPageInner() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [activePhase, setActivePhase] = useState<PhaseKey | null>(null);
   const [runningSymbol, setRunningSymbol] = useState<string | null>(null);
+  const [activeRunId, setActiveRunId] = useState<string | null>(null);
 
   // Delete state
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; symbol: string } | null>(null);
@@ -1672,9 +1720,11 @@ function AnalysisPageInner() {
     async (symbol: string) => {
       try {
         setRunningSymbol(symbol);
-        await triggerAnalysis({ symbol });
+        const res = await triggerAnalysis({ symbol });
+        if (res?.runId) setActiveRunId(res.runId);
       } catch (err: unknown) {
         setRunningSymbol(null);
+        setActiveRunId(null);
         const message = err instanceof Error ? err.message : "Analysis trigger failed";
 
         if (message.includes("not found")) {
@@ -1863,7 +1913,11 @@ function AnalysisPageInner() {
         <div className="min-w-0 space-y-5">
           {/* Running analysis — live experience */}
           {runningSymbol && !selected ? (
-            <LiveAnalysisPanel symbol={runningSymbol} onCancel={handleCancelAnalysis} />
+            <LiveAnalysisPanel
+              symbol={runningSymbol}
+              runId={activeRunId}
+              onCancel={handleCancelAnalysis}
+            />
           ) : selected ? (
             <>
               {/* Verdict Hero */}

@@ -23,6 +23,13 @@ import {
   inferPhaseFromText,
   type PhaseKey,
 } from "@/lib/analysis-events";
+import {
+  createAnalysisRun,
+  updateAnalysisRun,
+  extractAnalysisResultJson,
+  normalizeConviction,
+  listAnalysisRuns,
+} from "@/lib/services/analysis-run-service";
 
 /* Read at request time — not module scope — so runtime env is used */
 function hermesApiUrl() {
@@ -72,15 +79,18 @@ function buildAnalysisPrompt(
     "5. Run the 3-way risk debate (Aggressive, Conservative, Neutral)",
     "6. Issue a 5-tier conviction decision (STRONG_BUY / BUY / HOLD / UNDERWEIGHT / SELL)",
     "",
-    "After completing all phases, POST the full results as a proposal to the web dashboard.",
-    "Use the ALTOGUARDA_API_URL and ALTOGUARDA_API_KEY environment variables.",
-    "POST to /api/proposals with all analysis fields populated:",
+    "OD-AN-01 — Do NOT POST to /api/proposals and do NOT create trade proposals or place orders.",
+    "The human drafts a proposal later via the web UI if they agree with BUY/STRONG_BUY.",
+    "When finished, end with a single fenced JSON block (```json ... ```) containing:",
     "- analystReports (technical, fundamental, sentiment, news — each with summary, signals[], score)",
     "- bullCase, bearCase, debateSummary",
     "- riskAssessment (aggressive, conservative, neutral perspectives + consensus)",
     "- convictionRating, confidence, timeHorizon",
     "- instrumentIdentity (companyName, sector, industry, exchange)",
     "- pastLessonsUsed (if any recalled from below)",
+    "- entryPrice, stopPrice, targetPrice as absolute numbers when you can state levels (else omit)",
+    "- setupType when known",
+    "If evidence is too incomplete for a rating, set convictionRating to REVIEW.",
   ];
 
   if (setupType) context.push(`\nSetup type context: ${setupType}`);
@@ -178,7 +188,7 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // Create run record + event stream
+  // Create run record + event stream (memory + DB — OD-AN-03)
   const run: AnalysisRun = {
     runId: generateRunId(),
     symbol,
@@ -188,6 +198,18 @@ export async function POST(req: NextRequest) {
   };
   activeRuns.set(symbol, run);
   createStream(symbol);
+  try {
+    await createAnalysisRun({
+      runId: run.runId,
+      symbol,
+      setupType: body.setupType,
+      entryPriceHint: body.entryPrice,
+      stopPriceHint: body.stopPrice,
+      targetPriceHint: body.targetPrice,
+    });
+  } catch (err) {
+    console.error(`[analysis/trigger] Failed to persist run ${run.runId}:`, err);
+  }
 
   // Fire-and-forget: stream analysis from Hermes, publish events to bus
   triggerAgentAnalysis(
@@ -197,15 +219,25 @@ export async function POST(req: NextRequest) {
     body.entryPrice,
     body.stopPrice,
     body.targetPrice
-  ).catch((err) => {
+  ).catch(async (err) => {
     console.error(`[analysis/trigger] Agent trigger failed for ${symbol}:`, err);
     const r = activeRuns.get(symbol);
     if (r && r.runId === run.runId) {
       r.status = "FAILED";
     }
+    const message = err instanceof Error ? err.message : "Agent trigger failed";
+    try {
+      await updateAnalysisRun(run.runId, {
+        status: "FAILED",
+        errorMessage: message,
+        completedAt: new Date(),
+      });
+    } catch (dbErr) {
+      console.error(`[analysis/trigger] Failed to mark run failed:`, dbErr);
+    }
     pushEvent(symbol, {
       event: "analysis.error",
-      data: { message: err instanceof Error ? err.message : "Agent trigger failed" },
+      data: { message },
     });
   });
 
@@ -227,6 +259,23 @@ export async function GET(req: NextRequest) {
   if (error) return error;
 
   const symbol = req.nextUrl.searchParams.get("symbol")?.toUpperCase();
+  const persist = req.nextUrl.searchParams.get("persist") === "1";
+
+  if (persist) {
+    try {
+      const rows = await listAnalysisRuns({
+        symbol: symbol || undefined,
+        limit: 50,
+      });
+      return NextResponse.json({ runs: rows });
+    } catch (err) {
+      console.error("[analysis/trigger] list persisted runs failed:", err);
+      return NextResponse.json(
+        { error: "Failed to list analysis runs" },
+        { status: 500 }
+      );
+    }
+  }
 
   if (symbol) {
     const run = activeRuns.get(symbol);
@@ -266,6 +315,15 @@ export async function DELETE(req: NextRequest) {
   if (ctrl) {
     ctrl.abort();
     abortControllers.delete(symbol);
+  }
+  try {
+    await updateAnalysisRun(run.runId, {
+      status: "CANCELLED",
+      errorMessage: "Analysis cancelled by user",
+      completedAt: new Date(),
+    });
+  } catch (err) {
+    console.warn(`[analysis/trigger] Cancel persist failed:`, err);
   }
   pushEvent(symbol, {
     event: "analysis.error",
@@ -317,8 +375,49 @@ async function triggerAgentAnalysis(
 
   let currentPhase: PhaseKey | null = null;
   const completedPhases = new Set<PhaseKey>();
-  let textBuffer = "";
+  let textBuffer = ""; // rolling window for phase inference
+  let fullText = ""; // full assistant text for OD-AN-01 JSON extract
   let chunkCount = 0;
+
+  async function finalizeRun(finishReason: string) {
+    if (currentPhase && !completedPhases.has(currentPhase)) {
+      completedPhases.add(currentPhase);
+      pushEvent(symbol, { event: "phase.complete", data: { phase: currentPhase } });
+    }
+    const phases = Array.from(completedPhases);
+    const extracted = extractAnalysisResultJson(fullText);
+    const conviction = normalizeConviction(extracted?.convictionRating);
+    const status =
+      !extracted || !conviction
+        ? "REVIEW"
+        : conviction === "REVIEW"
+          ? "REVIEW"
+          : "COMPLETED";
+    run.status = status === "REVIEW" ? "COMPLETED" : "COMPLETED";
+    try {
+      await updateAnalysisRun(run.runId, {
+        status,
+        convictionRating: conviction,
+        resultPayload: extracted,
+        transcriptExcerpt: fullText.slice(-8000) || null,
+        completedPhases: phases,
+        completedAt: new Date(),
+      });
+    } catch (err) {
+      console.error(`[analysis/${symbol}] Persist complete failed:`, err);
+    }
+    pushEvent(symbol, {
+      event: "analysis.complete",
+      data: {
+        completedPhases: phases,
+        finishReason,
+        runId: run.runId,
+        convictionRating: conviction,
+        status,
+        hasResultPayload: Boolean(extracted),
+      },
+    });
+  }
 
   try {
     const resp = await fetch(`${hermesApiUrl()}/chat/completions`, {
@@ -456,6 +555,7 @@ async function triggerAgentAnalysis(
           const delta = chunk.choices?.[0]?.delta?.content;
           if (delta) {
             textBuffer += delta;
+            fullText += delta;
 
             const inferred = inferPhaseFromText(textBuffer);
             if (inferred && inferred !== currentPhase) {
@@ -494,15 +594,7 @@ async function triggerAgentAnalysis(
           // Finish
           const finish = chunk.choices?.[0]?.finish_reason;
           if (finish) {
-            if (currentPhase && !completedPhases.has(currentPhase)) {
-              completedPhases.add(currentPhase);
-              pushEvent(symbol, { event: "phase.complete", data: { phase: currentPhase } });
-            }
-            pushEvent(symbol, {
-              event: "analysis.complete",
-              data: { completedPhases: Array.from(completedPhases), finishReason: finish },
-            });
-            run.status = "COMPLETED";
+            await finalizeRun(finish);
           }
         } catch {
           // Skip unparseable lines
@@ -513,19 +605,21 @@ async function triggerAgentAnalysis(
     // Stream ended
     console.log(`[analysis/${symbol}] Stream ended. chunks=${chunkCount} phases=${Array.from(completedPhases).join(",") || "none"} status=${run.status}`);
     if (run.status === "RUNNING") {
-      if (currentPhase && !completedPhases.has(currentPhase)) {
-        completedPhases.add(currentPhase);
-        pushEvent(symbol, { event: "phase.complete", data: { phase: currentPhase } });
-      }
-      pushEvent(symbol, {
-        event: "analysis.complete",
-        data: { completedPhases: Array.from(completedPhases), finishReason: "stop" },
-      });
-      run.status = "COMPLETED";
+      await finalizeRun("stop");
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : "Stream error";
     if (!message.includes("aborted") && !message.includes("cancelled")) {
+      try {
+        await updateAnalysisRun(run.runId, {
+          status: "FAILED",
+          errorMessage: message,
+          transcriptExcerpt: fullText.slice(-8000) || null,
+          completedAt: new Date(),
+        });
+      } catch (dbErr) {
+        console.warn(`[analysis/${symbol}] Failed persist on error:`, dbErr);
+      }
       pushEvent(symbol, { event: "analysis.error", data: { message } });
     }
     throw err;

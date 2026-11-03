@@ -395,6 +395,41 @@ export const scanRuns = pgTable("scan_runs", {
   completedAt: timestamp("completed_at", { withTimezone: true }),
 });
 
+// ── Analysis runs (AR-F03/F05 — OD-AN-03 persistence) ──
+// Committee deliberation artifacts. Proposals are created only on user Draft Plan (OD-AN-01).
+
+export const analysisRuns = pgTable(
+  "analysis_runs",
+  {
+    runId: text("run_id").primaryKey(),
+    symbol: text("symbol").notNull(),
+    status: text("status").notNull().default("RUNNING"),
+    // RUNNING | COMPLETED | FAILED | CANCELLED | REVIEW
+    setupType: text("setup_type"),
+    entryPriceHint: numeric("entry_price_hint", { precision: 12, scale: 4 }),
+    stopPriceHint: numeric("stop_price_hint", { precision: 12, scale: 4 }),
+    targetPriceHint: numeric("target_price_hint", { precision: 12, scale: 4 }),
+    convictionRating: text("conviction_rating"),
+    // STRONG_BUY | BUY | HOLD | UNDERWEIGHT | SELL | REVIEW
+    resultPayload: jsonb("result_payload"),
+    transcriptExcerpt: text("transcript_excerpt"),
+    completedPhases: text("completed_phases").array(),
+    errorMessage: text("error_message"),
+    proposalId: uuid("proposal_id"),
+    startedAt: timestamp("started_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    index("analysis_runs_symbol_idx").on(t.symbol),
+    index("analysis_runs_started_idx").on(t.startedAt),
+  ]
+);
+
 // ── Discover Pipeline Candidates ──
 // The persistent three-stage pipeline: WATCHLIST → ON_DECK → ACTIONABLE
 

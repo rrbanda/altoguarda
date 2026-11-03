@@ -121,3 +121,20 @@ export function useAnalysisRunStatus(symbol: string | null) {
     { refreshInterval: 3_000 }
   );
 }
+
+/** OD-AN-01 — create proposal from persisted analysis run (user-gated). */
+export async function draftProposalFromRun(runId: string): Promise<{
+  proposalId: string;
+  alreadyExists?: boolean;
+  message?: string;
+  error?: string;
+}> {
+  const resp = await fetch(`/api/analysis/runs/${runId}/draft-proposal`, {
+    method: "POST",
+  });
+  const body = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw new Error(body.error ?? `Draft proposal failed (${resp.status})`);
+  }
+  return body;
+}

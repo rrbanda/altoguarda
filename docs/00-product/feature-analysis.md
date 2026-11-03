@@ -1,6 +1,6 @@
 # Altoguarda — Analysis (Multi-Perspective Evaluation)
 
-**Status:** DEFINED (docs-ready; implementation hardening gated on owner decisions below)  
+**Status:** DEFINED → IMPLEMENTING (OD-AN-01…05 approved 2026-11-03)  
 **Date:** 2026-11-03  
 **PRD IDs:** AR-F03 (Strategy evaluation), AR-F05 (Opportunity ranking / conviction)  
 **Related:** AR-F02 Discover · AR-F06 Trade proposal · AR-F07 Risk gateway · AR-F08 Human approval  
@@ -175,39 +175,38 @@ Keyboard (target): `/` focus search, ↑↓ history, Tab phases, Esc clear.
 
 ## Implementation inventory (honest)
 
-### Present in repo (prototype / partial)
+### Present in repo (after OD-AN approvals)
 
 | Area | Notes |
 |------|--------|
-| Trigger / stream / cancel API | Exists; fire-and-forget Hermes stream |
-| Live UI + verdict / pipeline components | Exists on Analysis page |
-| Past lessons injection | Trigger fetches reflections into prompt |
-| Skill `multi-perspective-analysis` | Detailed; still says evaluate-setup GO prerequisite and agent POST `/api/proposals` |
+| Trigger / stream / cancel API | Hermes stream; prompt forbids proposal POST (OD-AN-01) |
+| `analysis_runs` table + persist | OD-AN-03 — run lifecycle + result JSON |
+| Draft Plan API | `POST /api/analysis/runs/:runId/draft-proposal` (BUY/STRONG_BUY only) |
+| Live UI | Complete state + Draft Plan CTA (prototype chrome; UX vision still ahead) |
+| Skill `multi-perspective-analysis` | v0.4.0 — human = PM; JSON artifact; ad-hoc OK in paper |
 
-### Gaps / misalignments to fix **after** OD decisions (not before)
+### Still open (not blocking first paper slice)
 
-| Gap | Why it matters |
-|-----|----------------|
-| Agent auto-POST `/api/proposals` | Blurs Analysis vs AR-F06; zombie/partial proposals; harder audit |
-| In-memory-only runs | Pod restart loses RUNNING/history |
-| Skill prerequisites vs UI | Skill wants evaluate-setup GO; UI allows any ticker |
-| Stale “score 23 stocks” Discover copy | Fixed in this rewrite; skill/README still need sync |
-| Auto-analysis cron | Explicitly deferred (noise + cost) |
-| Live conviction gates | Deferred until paper AN-P* pass |
+| Gap | Notes |
+|-----|--------|
+| History rail still lists proposals | Next: prefer `analysis_runs` list (`?persist=1`) |
+| Full UX redesign | See `feature-analysis-ux-journey.md` |
+| Auto-analysis cron | Deferred |
+| Live conviction gates | OD-AN-05 — after paper AN-P* |
 
 ---
 
-## Owner decisions required before more implementation
+## Owner decisions (APPROVED 2026-11-03)
 
-| ID | Question | Recommendation | Blocks |
-|----|----------|----------------|--------|
-| **OD-AN-01** | Who creates the proposal row after Analysis? | **Web creates draft proposal only when user clicks Draft Plan**, using structured analysis JSON (agent returns JSON to web; web writes). Agent must not silently POST proposals. | Proposal integrity, AN-P7 |
-| **OD-AN-02** | Is Analysis mandatory before every proposal? | **No for paper.** Strongly encouraged from Discover; optional ad-hoc. Revisit for live. | Product funnel |
-| **OD-AN-03** | Persist analysis runs to DB? | **Yes for paper hardening** (run id, symbol, status, phases payload, timestamps). | Reload, ops, AN-P2 after restart |
-| **OD-AN-04** | Ad-hoc ticker without Discover plan? | **Allowed in paper** with broker validate; prefer Discover context when available. | Skill prerequisite rewrite |
-| **OD-AN-05** | Map Research Manager Buy/Overweight → conviction tiers | Keep 5-tier table in § Pipeline; document that HOLD+ stops Draft Plan CTA in **live** only until paper proves UX. | Live gates |
+| ID | Decision | Status |
+|----|----------|--------|
+| **OD-AN-01** | Web creates draft proposal **only** when user clicks Draft Plan (structured analysis JSON → web write). Agent must **not** silently POST `/api/proposals`. | ✅ Approved |
+| **OD-AN-02** | Analysis **not** mandatory before every proposal in paper; strongly encouraged from Discover. | ✅ Approved |
+| **OD-AN-03** | Persist analysis runs to DB (run id, symbol, status, phases/payload, timestamps). | ✅ Approved |
+| **OD-AN-04** | Ad-hoc ticker allowed in paper (broker-validated); prefer Discover context when present. | ✅ Approved |
+| **OD-AN-05** | Keep 5-tier conviction; block Draft Plan on HOLD/UNDERWEIGHT/SELL in **live** only after paper AN-P* pass. | ✅ Approved |
 
-Until OD-AN-01 and OD-AN-03 are decided, treat further Analysis coding as **spec-blocked** except documentation and bugfixes that don’t expand scope.
+Implementation may proceed against these decisions and paper acceptance AN-P1–P9 / AN-UX*.
 
 ---
 

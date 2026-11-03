@@ -8,7 +8,7 @@ description: >
   final 5-tier conviction decision. Produces structured output for the
   proposal enrichment fields (analystReports, bullCase, bearCase, debateSummary,
   riskAssessment, convictionRating). Does NOT submit orders or approve trades.
-version: 0.3.0
+version: 0.4.0
 license: Apache-2.0
 metadata:
   hermes:
@@ -18,23 +18,25 @@ metadata:
 
 # Multi-Perspective Trade Analysis
 
-Execute a structured multi-phase analysis pipeline before drafting a trade
-plan. This skill runs you through 6 sequential phases, each adopting a
-distinct persona with specific tools and producing structured output.
+Execute a structured multi-phase analysis pipeline that produces a
+**conviction-rated research artifact**. This skill does **not** create
+proposals, approve trades, or submit orders (OD-AN-01 / ADR-0001). The web
+app persists the result; the human may click **Draft Plan** later.
 
 **Architecture**: TradingAgents uses 12 separate LLM calls in a LangGraph
 DAG. Hermes executes the same pipeline sequentially within one skill run,
 adopting each persona in turn. Each phase MUST complete with structured
-output before the next phase begins.
+output before the next phase begins. The human trader is the portfolio
+manager — not this skill.
 
 ## Prerequisites
 
-1. A candidate symbol identified by `scan-market` or `watchlist-alerts`
-2. `assess-market-regime` -- current market regime (required context)
-3. `evaluate-setup` -- GO verdict with exact entry, stop, and target levels
-
-Only run this skill if evaluate-setup returned GO. For WAIT, keep monitoring.
-For NO_GO, skip entirely.
+1. A broker-validated symbol (from **Discover Deep Analyze**, ad-hoc Analysis
+   UI, or chat) — OD-AN-04 allows ad-hoc tickers in paper.
+2. Prefer Discover plan context (setup / entry / stop / target) when present.
+3. `evaluate-setup` GO is **optional** for paper Analysis UI runs; when chat
+   runs this skill alone, still prefer GO before spending a full committee pass.
+4. Regime context helps but is not a hard gate here (web may pass it).
 
 ---
 
@@ -405,10 +407,9 @@ Write a 1-sentence consensus.
 
 ## Phase 5 -- Final Decision (5-Tier Conviction Rating)
 
-> "You are now the **Portfolio Manager**. You have the full analysis:
-> 4 analyst reports, 2-round bull/bear debate, research synthesis,
-> 2-round risk debate, risk verdict, and past lessons. Produce the
-> final conviction rating."
+> "You are now the **Conviction Officer** (advisory only). You have the full
+> analysis. Produce the conviction rating. You do **not** approve capital or
+> submit orders — the human trader is the portfolio manager."
 
 **Rating scale** (use exactly one):
 
@@ -419,12 +420,14 @@ Write a 1-sentence consensus.
 | HOLD | Genuinely balanced after weighing -- conflict alone is NOT Hold |
 | UNDERWEIGHT | Bear case has meaningful points, 1/3 PROCEED, reduced size only |
 | SELL | Bear case dominant, avoid entry or exit existing position |
+| REVIEW | Incomplete evidence / tool failures — do **not** fake HOLD |
 
 ---
 
-## Phase 6 -- Assemble Output and Persist
+## Phase 6 -- Assemble Output (no proposal writeback)
 
-Package all analysis into the structured format for the proposal API:
+End with a single fenced ```json``` block for the web orchestrator to persist
+(OD-AN-03). **Do not** `POST /api/proposals`. **Do not** place orders.
 
 ```json
 {
@@ -439,8 +442,12 @@ Package all analysis into the structured format for the proposal API:
     "news": {"summary": "...", "signals": [...], "score": N}
   },
   "confidence": "HIGH | MEDIUM | LOW",
-  "convictionRating": "STRONG_BUY | BUY | HOLD | UNDERWEIGHT | SELL",
+  "convictionRating": "STRONG_BUY | BUY | HOLD | UNDERWEIGHT | SELL | REVIEW",
   "timeHorizon": "N-M trading days",
+  "entryPrice": 0,
+  "stopPrice": 0,
+  "targetPrice": 0,
+  "setupType": "VCP | PULLBACK | BREAKOUT | SEPA",
   "instrumentIdentity": {
     "companyName": "...", "sector": "...", "industry": "...",
     "exchange": "...", "marketCap": N
@@ -448,7 +455,7 @@ Package all analysis into the structured format for the proposal API:
   "portfolioContextAtPlan": {"equity": N, "cash": N, "positions": [...]},
   "pastLessonsUsed": [{...}],
   "analysisMetadata": {
-    "skillVersion": "0.3.0",
+    "skillVersion": "0.4.0",
     "dataSourcesUsed": ["momentum-mcp"],
     "analysisDate": "YYYY-MM-DD",
     "debateRounds": 2,
@@ -457,46 +464,27 @@ Package all analysis into the structured format for the proposal API:
 }
 ```
 
-This data is passed to `draft-trade-plan` which includes it in the
-`POST /api/proposals` request body.
+Omit `entryPrice` / `stopPrice` / `targetPrice` when you cannot state absolute
+levels (never invent). Prefer Discover-provided levels when present.
 
-## Persistence / Writeback
+Optional informational alert only (not a proposal):
 
-If the conviction is STRONG_BUY or BUY, create an alert:
-
-**Endpoint:** `POST $ALTOGUARDA_API_URL/api/alerts`
-**Auth:** `x-api-key: $ALTOGUARDA_API_KEY`
-
-```json
-{
-  "severity": "INFO",
-  "category": "TRADE",
-  "title": "Analysis Complete: SYMBOL (CONVICTION_RATING)",
-  "message": "Multi-perspective analysis for SYMBOL: conviction RATING. Bull/bear debate (2 rounds) and 3-way risk assessment complete. Consensus: X/3 PROCEED.",
-  "symbol": "TICKER",
-  "actionLabel": "View Analysis",
-  "actionHref": "/proposals"
-}
-```
+**Endpoint:** `POST $ALTOGUARDA_API_URL/api/alerts`  
+**Auth:** `x-api-key: $ALTOGUARDA_API_KEY`  
+`actionHref` should be `/analysis` (not `/proposals`).
 
 ---
 
 ## Pipeline Integration
 
 ```
-scan-market
-  -> evaluate-setup (GO/WAIT/NO_GO)
+Discover Deep Analyze OR Analysis UI (ad-hoc ticker)
+  -> POST /api/analysis/trigger (web)
   -> multi-perspective-analysis (this skill)
-       Phase 0: Context (identity + portfolio + lessons)
-       Phase 1: 4 Analyst Reports (sequential, tool-backed)
-       Phase 2: Bull/Bear Debate (2 rounds)
-       Phase 3: Research Synthesis (recommendation + refined cases)
-       Phase 4: 3-Way Risk Debate (2 rounds + verdict)
-       Phase 5: Final Decision (5-tier conviction)
-       Phase 6: Assemble Output
-  -> risk-sizing (position size calculation)
-  -> draft-trade-plan (complete proposal with all enrichment)
-  -> POST /api/proposals
+       Phase 0–6 → JSON artifact
+  -> web persists analysis_runs (OD-AN-03)
+  -> human Draft Plan (optional, BUY/STRONG_BUY only) → POST proposal (OD-AN-01)
+  -> risk gate → human approval → execution gateway
 ```
 
 ## What This Skill Does NOT Do
