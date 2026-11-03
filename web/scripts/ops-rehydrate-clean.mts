@@ -3,7 +3,7 @@
  * Usage (from web/): npx tsx scripts/ops-rehydrate-clean.mts
  */
 import { Client } from "pg";
-import { rehydrateActiveCandidates } from "../src/lib/services/candidate-rehydrate.ts";
+import { rehydrateActiveCandidates } from "../src/lib/services/candidate-rehydrate";
 
 async function main() {
   const url = process.env.DATABASE_URL;
