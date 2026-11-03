@@ -47,7 +47,7 @@ Demo script (Tell · Show · Tell): [`docs/00-product/feature-discovery-tell-sho
 
 | Area | What it does |
 |------|----------------|
-| **Analysis** | Multi-perspective deep dive (analysts, debate, risk panel, conviction) |
+| **Analysis** | Multi-perspective deep dive (analysts, debate, risk panel, conviction) — [definition](docs/00-product/feature-analysis.md) · [tell-show-tell](docs/00-product/feature-analysis-tell-show-tell.md) |
 | **Proposals & approval** | Entry / stop / target / size + 12-check risk gate; cryptographic human approval |
 | **Portfolio** | Positions, P&L, brackets, reconcile, protective stops |
 | **Risk** | Server-side caps, heat, daily loss, drawdown pause — AI cannot override |
