@@ -39,15 +39,20 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/Dialog";
-import { useProposals } from "@/lib/hooks/use-proposals";
 import {
   useTriggerAnalysis,
   useCancelAnalysis,
   useAnalysisRuns,
+  usePersistedAnalysisRuns,
   draftProposalFromRun,
   type AnalysisRun,
 } from "@/lib/hooks/use-analysis";
 import { useAnalysisStream } from "@/lib/hooks/use-analysis-stream";
+import {
+  runToAnalysisEntry,
+  hasAnalysisContent,
+  type AnalysisViewEntry,
+} from "@/lib/analysis/run-to-entry";
 
 /* ================================================================
    Types
@@ -96,29 +101,8 @@ interface InstrumentIdentity {
   marketCap?: number;
 }
 
-interface AnalysisEntry {
-  proposalId: string;
-  symbol: string;
-  companyName?: string;
-  side: string;
-  setupType: string;
-  entryPrice: number;
-  stopPrice: number;
-  targetPrice: number;
-  convictionRating?: string;
-  confidence?: string;
-  timeHorizon?: string;
-  rationale?: string;
-  bullCase?: string;
-  bearCase?: string;
-  debateSummary?: string;
-  riskAssessment?: RiskAssessment;
-  analystReports?: AnalystReports;
-  instrumentIdentity?: InstrumentIdentity;
-  pastLessonsUsed?: PastLesson[];
-  status: string;
-  createdAt: string;
-}
+/** View model for list/detail — backed by analysis_runs (OD-AN-03). */
+type AnalysisEntry = AnalysisViewEntry;
 
 /* ================================================================
    Pipeline Phase Definitions
@@ -301,7 +285,7 @@ function completedPhaseCount(entry: AnalysisEntry): number {
 }
 
 function hasAnyAnalysis(entry: AnalysisEntry): boolean {
-  return completedPhaseCount(entry) > 0;
+  return hasAnalysisContent(entry) || completedPhaseCount(entry) > 0;
 }
 
 function phaseMetric(entry: AnalysisEntry, key: PhaseKey): string {
@@ -1657,32 +1641,27 @@ function AnalysisPageSkeleton() {
 
 function AnalysisPageInner() {
   const searchParams = useSearchParams();
-  const { data, isLoading, mutate } = useProposals({ limit: 50 });
+  const { data, isLoading, mutate } = usePersistedAnalysisRuns();
   const { trigger: triggerAnalysis, isMutating: isTriggering } = useTriggerAnalysis();
   const { trigger: cancelAnalysis } = useCancelAnalysis();
   const { data: runsData } = useAnalysisRuns();
 
-  const proposals = useMemo(
-    () => (data?.proposals ?? []) as unknown as AnalysisEntry[],
-    [data]
-  );
-
-  // Filter and sort — analyzed first, then by date
   const analyses = useMemo(() => {
-    const sorted = [...proposals].sort((a, b) => {
+    const rows = (data?.runs ?? []).map(runToAnalysisEntry);
+    return [...rows].sort((a, b) => {
       const aHas = hasAnyAnalysis(a);
       const bHas = hasAnyAnalysis(b);
       if (aHas !== bHas) return aHas ? -1 : 1;
       return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
     });
-    return sorted;
-  }, [proposals]);
+  }, [data]);
 
-  // Selection state
+  // Selection state (runId)
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [activePhase, setActivePhase] = useState<PhaseKey | null>(null);
   const [runningSymbol, setRunningSymbol] = useState<string | null>(null);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const autoTriggered = useRef(false);
 
   // Delete state
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; symbol: string } | null>(null);
@@ -1694,12 +1673,53 @@ function AnalysisPageInner() {
     if (urlSymbol && analyses.length > 0) {
       const match = analyses.find((a) => a.symbol === urlSymbol.toUpperCase());
       // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing from URL
-      if (match) setSelectedId(match.proposalId);
+      if (match) setSelectedId(match.runId);
     } else if (!selectedId && analyses.length > 0) {
       const firstWithAnalysis = analyses.find(hasAnyAnalysis);
-      if (firstWithAnalysis) setSelectedId(firstWithAnalysis.proposalId);
+      if (firstWithAnalysis) setSelectedId(firstWithAnalysis.runId);
     }
   }, [analyses, searchParams, selectedId]);
+
+  // Deep-link: /analysis?symbol=X&auto=1&entry=&stop=&target=&setup= triggers once
+  useEffect(() => {
+    const urlSymbol = searchParams.get("symbol")?.toUpperCase();
+    const shouldAuto =
+      searchParams.get("auto") === "1" || searchParams.get("run") === "1";
+    if (!urlSymbol || !shouldAuto || autoTriggered.current || isTriggering || runningSymbol)
+      return;
+    autoTriggered.current = true;
+    const entryPrice = searchParams.get("entry")
+      ? parseFloat(searchParams.get("entry")!)
+      : undefined;
+    const stopPrice = searchParams.get("stop")
+      ? parseFloat(searchParams.get("stop")!)
+      : undefined;
+    const targetPrice = searchParams.get("target")
+      ? parseFloat(searchParams.get("target")!)
+      : undefined;
+    const setupType = searchParams.get("setup") ?? undefined;
+    void (async () => {
+      try {
+        setRunningSymbol(urlSymbol);
+        const res = await triggerAnalysis({
+          symbol: urlSymbol,
+          setupType: setupType || undefined,
+          entryPrice: Number.isFinite(entryPrice) ? entryPrice : undefined,
+          stopPrice: Number.isFinite(stopPrice) ? stopPrice : undefined,
+          targetPrice: Number.isFinite(targetPrice) ? targetPrice : undefined,
+        });
+        if (res?.runId) {
+          setActiveRunId(res.runId);
+          setSelectedId(res.runId);
+        }
+      } catch (err) {
+        setRunningSymbol(null);
+        toast.error("Analysis failed", {
+          description: err instanceof Error ? err.message : "Trigger failed",
+        });
+      }
+    })();
+  }, [searchParams, isTriggering, runningSymbol, triggerAnalysis]);
 
   // Track running analyses
   useEffect(() => {
@@ -1707,13 +1727,14 @@ function AnalysisPageInner() {
     if (activeRun) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing from poll
       setRunningSymbol(activeRun.symbol);
+      setActiveRunId(activeRun.runId);
     } else if (runningSymbol && !isTriggering) {
       setRunningSymbol(null);
       mutate();
     }
   }, [runsData, isTriggering, runningSymbol, mutate]);
 
-  const selected = analyses.find((a) => a.proposalId === selectedId) ?? null;
+  const selected = analyses.find((a) => a.runId === selectedId) ?? null;
 
   // Trigger handler — validates ticker and shows proper error messages
   const handleTriggerAnalysis = useCallback(
@@ -1721,7 +1742,10 @@ function AnalysisPageInner() {
       try {
         setRunningSymbol(symbol);
         const res = await triggerAnalysis({ symbol });
-        if (res?.runId) setActiveRunId(res.runId);
+        if (res?.runId) {
+          setActiveRunId(res.runId);
+          setSelectedId(res.runId);
+        }
       } catch (err: unknown) {
         setRunningSymbol(null);
         setActiveRunId(null);
@@ -1770,7 +1794,7 @@ function AnalysisPageInner() {
     if (!deleteTarget) return;
     setIsDeleting(true);
     try {
-      const res = await fetch(`/api/proposals/${deleteTarget.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/analysis/runs/${deleteTarget.id}`, { method: "DELETE" });
       if (res.ok) {
         toast.success("Analysis deleted", { description: `${deleteTarget.symbol} removed` });
         if (selectedId === deleteTarget.id) {
@@ -1778,8 +1802,8 @@ function AnalysisPageInner() {
           setActivePhase(null);
         }
       } else {
-        const data = await res.json().catch(() => ({}));
-        toast.error("Delete failed", { description: data.error ?? "Unknown error" });
+        const body = await res.json().catch(() => ({}));
+        toast.error("Delete failed", { description: body.error ?? "Unknown error" });
       }
     } catch {
       toast.error("Delete failed", { description: "Network error" });
@@ -1804,14 +1828,14 @@ function AnalysisPageInner() {
 
       // Arrow keys for list navigation
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        const idx = analyses.findIndex((a) => a.proposalId === selectedId);
+        const idx = analyses.findIndex((a) => a.runId === selectedId);
         if (e.key === "ArrowDown" && idx < analyses.length - 1) {
           e.preventDefault();
-          setSelectedId(analyses[idx + 1].proposalId);
+          setSelectedId(analyses[idx + 1].runId);
           setActivePhase(null);
         } else if (e.key === "ArrowUp" && idx > 0) {
           e.preventDefault();
-          setSelectedId(analyses[idx - 1].proposalId);
+          setSelectedId(analyses[idx - 1].runId);
           setActivePhase(null);
         }
       }
@@ -1881,7 +1905,7 @@ function AnalysisPageInner() {
         <div className="space-y-3 lg:max-h-[calc(100vh-180px)] lg:overflow-y-auto lg:pr-1">
           {/* Command bar */}
           <AnalysisCommandBar
-            proposals={proposals}
+            proposals={analyses}
             runningSymbol={runningSymbol}
             onTrigger={handleTriggerAnalysis}
             onCancel={handleCancelAnalysis}
@@ -1892,11 +1916,11 @@ function AnalysisPageInner() {
             <div className="space-y-2 stagger-children">
               {analyses.map((entry) => (
                 <AnalysisListItem
-                  key={entry.proposalId}
+                  key={entry.runId}
                   entry={entry}
-                  isActive={selectedId === entry.proposalId}
+                  isActive={selectedId === entry.runId}
                   onClick={() => {
-                    setSelectedId(entry.proposalId);
+                    setSelectedId(entry.runId);
                     setActivePhase(null);
                   }}
                 />
@@ -1904,7 +1928,7 @@ function AnalysisPageInner() {
             </div>
           ) : (
             <div className="py-8 text-center text-sm text-muted-foreground">
-              No proposals yet
+              No analysis runs yet — enter a ticker or open Deep Analyze from Discover
             </div>
           )}
         </div>
@@ -1912,7 +1936,7 @@ function AnalysisPageInner() {
         {/* ── Right Panel: Detail View ─────────────────── */}
         <div className="min-w-0 space-y-5">
           {/* Running analysis — live experience */}
-          {runningSymbol && !selected ? (
+          {runningSymbol ? (
             <LiveAnalysisPanel
               symbol={runningSymbol}
               runId={activeRunId}
@@ -1920,10 +1944,25 @@ function AnalysisPageInner() {
             />
           ) : selected ? (
             <>
+              {/* Context strip */}
+              <div className="rounded-xl border border-border/40 bg-muted/20 px-4 py-2 text-xs text-muted-foreground flex flex-wrap gap-x-3 gap-y-1">
+                <span className="font-semibold text-foreground">{selected.symbol}</span>
+                {selected.companyName && <span>{selected.companyName}</span>}
+                {selected.setupType && <span>Setup {selected.setupType}</span>}
+                {selected.convictionRating && (
+                  <span className="text-foreground/80">{selected.convictionRating}</span>
+                )}
+                {selected.proposalId ? (
+                  <span className="text-emerald-600">Proposal linked</span>
+                ) : (
+                  <span>No proposal yet — Draft Plan when BUY/STRONG_BUY</span>
+                )}
+              </div>
+
               {/* Verdict Hero */}
               <VerdictHero
                 entry={selected}
-                onDelete={() => setDeleteTarget({ id: selected.proposalId, symbol: selected.symbol })}
+                onDelete={() => setDeleteTarget({ id: selected.runId, symbol: selected.symbol })}
               />
 
               {/* Pipeline Journey */}
@@ -1950,12 +1989,42 @@ function AnalysisPageInner() {
                 </div>
               )}
 
+              {/* Draft Plan on completed buyish runs */}
+              {selected.convictionRating &&
+                ["BUY", "STRONG_BUY"].includes(selected.convictionRating.toUpperCase()) &&
+                !selected.proposalId && (
+                  <div className="flex justify-center">
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-2 rounded-lg bg-foreground px-4 py-2 text-sm font-medium text-background"
+                      onClick={async () => {
+                        try {
+                          const res = await draftProposalFromRun(selected.runId);
+                          toast.success(
+                            res.alreadyExists ? "Already drafted" : "Draft proposal created",
+                            { description: res.message }
+                          );
+                          mutate();
+                        } catch (err) {
+                          toast.error("Draft Plan blocked", {
+                            description:
+                              err instanceof Error ? err.message : "Could not create proposal",
+                          });
+                        }
+                      }}
+                    >
+                      <ArrowRight className="h-4 w-4" />
+                      Draft Plan
+                    </button>
+                  </div>
+                )}
+
               {/* No analysis data */}
               {!hasAnyAnalysis(selected) && (
                 <Card className="p-6 text-center space-y-3">
                   <Brain className="h-8 w-8 text-muted-foreground mx-auto" />
                   <p className="text-sm text-muted-foreground">
-                    No multi-perspective analysis available for this proposal.
+                    No multi-perspective payload on this run yet — re-run analysis if it failed.
                   </p>
                   <button
                     onClick={() => handleTriggerAnalysis(selected.symbol)}
@@ -1981,8 +2050,8 @@ function AnalysisPageInner() {
           <DialogHeader>
             <DialogTitle>Delete Analysis</DialogTitle>
             <DialogDescription>
-              Delete the analysis for <strong>{deleteTarget?.symbol}</strong>?
-              This removes the proposal and all its analysis data. This cannot be undone.
+              Delete the analysis run for <strong>{deleteTarget?.symbol}</strong>?
+              This removes the saved committee result from history. Linked proposals are not deleted. This cannot be undone.
             </DialogDescription>
           </DialogHeader>
           <div className="mt-4 flex items-center gap-3">

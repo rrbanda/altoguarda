@@ -11,7 +11,6 @@ import { PriceChart, type ChartOverlay, type PriceLine } from "@/components/ui/P
 import { Sparkline } from "@/components/ui/Sparkline";
 import { useChartData } from "@/lib/hooks/use-chart-data";
 import { useQuote } from "@/lib/hooks/use-quotes";
-import { useTriggerAnalysis } from "@/lib/hooks/use-analysis";
 import {
   useUpdateTradePlan,
   useSetCandidateAlert,
@@ -31,6 +30,7 @@ import {
   suggestPlanFromLive,
   type PriceSource,
 } from "@/lib/chart/sync";
+import { parsePlanEntryMid, parsePlanPrice } from "@/lib/chart/plan-levels";
 
 function scoreColor(score: number): string {
   if (score >= 80) return "text-profit";
@@ -44,11 +44,6 @@ function daysAgo(dateStr: string): string {
   if (d === 0) return "today";
   if (d === 1) return "1 day";
   return `${d} days`;
-}
-
-function parsePlanNum(text: string): number | null {
-  const m = text.replace(/,/g, "").match(/(\d+(\.\d+)?)/);
-  return m ? parseFloat(m[1]) : null;
 }
 
 interface Props {
@@ -72,7 +67,6 @@ export function CandidateDetailPanel({
   const { candles, isLoading: chartLoading } = useChartData(c.symbol, 252);
   const { data: quote } = useQuote(c.symbol);
   const router = useRouter();
-  const { trigger: triggerAnalysis } = useTriggerAnalysis();
   const { trigger: savePlan, isMutating: savingPlan } = useUpdateTradePlan();
   const { trigger: setAlert, isMutating: savingAlert } = useSetCandidateAlert();
   const { trigger: executeHandoff, isMutating: executing } = useExecuteCandidate();
@@ -189,9 +183,9 @@ export function CandidateDetailPanel({
     setPlanIsAutoDraft(false);
   }
 
-  const entryNum = parsePlanNum(entry);
-  const stopNum = parsePlanNum(stop);
-  const targetNum = parsePlanNum(target);
+  const entryNum = parsePlanPrice(entry);
+  const stopNum = parsePlanPrice(stop);
+  const targetNum = parsePlanPrice(target);
 
   const autoRr = useMemo(() => {
     if (!entryNum || !stopNum || !targetNum || entryNum === stopNum) return null;
@@ -326,9 +320,19 @@ export function CandidateDetailPanel({
   async function handleAnalyze() {
     setAnalyzing(true);
     try {
-      await triggerAnalysis({ symbol: c.symbol });
-      router.push(`/analysis?symbol=${c.symbol}`);
+      const entryPrice = parsePlanEntryMid(entry) ?? undefined;
+      const stopPrice = parsePlanPrice(stop) ?? undefined;
+      const targetPrice = parsePlanPrice(target) ?? undefined;
+      // Navigate with plan levels + auto=1; Analysis page triggers once (OD-AN-03).
+      const q = new URLSearchParams({ symbol: c.symbol, auto: "1" });
+      if (c.setupType) q.set("setup", c.setupType);
+      if (entryPrice != null) q.set("entry", String(entryPrice));
+      if (stopPrice != null) q.set("stop", String(stopPrice));
+      if (targetPrice != null) q.set("target", String(targetPrice));
+      router.push(`/analysis?${q.toString()}`);
     } catch {
+      setAnalyzing(false);
+    } finally {
       setAnalyzing(false);
     }
   }
@@ -355,7 +359,7 @@ export function CandidateDetailPanel({
 
   async function handleAlert() {
     const px =
-      parsePlanNum(entry) ??
+      parsePlanPrice(entry) ??
       (c.pivotPrice ? parseFloat(c.pivotPrice) : null) ??
       price;
     await setAlert({ id: c.id, price: px });

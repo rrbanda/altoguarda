@@ -112,6 +112,31 @@ export function useAnalysisRuns(enabled = true) {
   );
 }
 
+export interface PersistedAnalysisRun {
+  runId: string;
+  symbol: string;
+  status: string;
+  setupType?: string | null;
+  entryPriceHint?: string | null;
+  stopPriceHint?: string | null;
+  targetPriceHint?: string | null;
+  convictionRating?: string | null;
+  resultPayload?: Record<string, unknown> | null;
+  completedPhases?: string[] | null;
+  errorMessage?: string | null;
+  proposalId?: string | null;
+  startedAt: string;
+  completedAt?: string | null;
+}
+
+export function usePersistedAnalysisRuns(enabled = true) {
+  return useSWR<{ runs: PersistedAnalysisRun[] }>(
+    enabled ? "/api/analysis/runs?limit=50" : null,
+    fetcher,
+    { refreshInterval: 5_000 }
+  );
+}
+
 /* ── Single symbol run status ───────────────────────────── */
 
 export function useAnalysisRunStatus(symbol: string | null) {

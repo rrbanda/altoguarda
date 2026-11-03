@@ -39,8 +39,8 @@ Use Discover daily; use Analysis when you are about to risk attention or capital
 We only analyze broker-valid symbols, with a short cooldown so we don’t spam the agent.
 
 ### Show
-1. Enter a liquid ticker (or arrive from Discover with context).  
-2. Trigger analysis.  
+1. Enter a liquid ticker, or from Discover click **Deep Analyze** (lands on `/analysis?symbol=…&auto=1` with plan entry/stop/target when set).  
+2. Confirm the left rail lists **analysis runs** (not only old proposals).  
 3. Confirm live phases move (Technical → … → Risk) or a clear error.
 
 ### Tell

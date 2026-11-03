@@ -182,15 +182,15 @@ Keyboard (target): `/` focus search, ↑↓ history, Tab phases, Esc clear.
 | Trigger / stream / cancel API | Hermes stream; prompt forbids proposal POST (OD-AN-01) |
 | `analysis_runs` table + persist | OD-AN-03 — run lifecycle + result JSON |
 | Draft Plan API | `POST /api/analysis/runs/:runId/draft-proposal` (BUY/STRONG_BUY only) |
-| Live UI | Complete state + Draft Plan CTA (prototype chrome; UX vision still ahead) |
+| Live UI | History from `GET /api/analysis/runs`; Deep Analyze → `auto=1` + plan levels; Draft Plan CTA (prototype chrome; UX vision still ahead) |
 | Skill `multi-perspective-analysis` | v0.4.0 — human = PM; JSON artifact; ad-hoc OK in paper |
+| Paper ops | `deploy/openshift/paper-verify-analysis.sh` (`--trigger SYMBOL`); requires `npx drizzle-kit push` so `analysis_runs` exists in paper DB |
 
 ### Still open (not blocking first paper slice)
 
 | Gap | Notes |
 |-----|--------|
-| History rail still lists proposals | Next: prefer `analysis_runs` list (`?persist=1`) |
-| Full UX redesign | See `feature-analysis-ux-journey.md` |
+| Full UX redesign | See `feature-analysis-ux-journey.md` (history rail now uses `analysis_runs`) |
 | Auto-analysis cron | Deferred |
 | Live conviction gates | OD-AN-05 — after paper AN-P* |
 
