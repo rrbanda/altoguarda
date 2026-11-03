@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -42,6 +42,7 @@ import {
 } from "./phases";
 
 export function AnalysisBriefPage() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const { data: serverModeData } = useSWR<{ mode: string }>("/api/settings/mode", fetcher);
   const serverTradingMode: TradingMode =
@@ -406,9 +407,21 @@ export function AnalysisBriefPage() {
                       const res = await draftProposalFromRun(selected.runId);
                       toast.success(
                         res.alreadyExists ? "Already drafted" : "Draft proposal created",
-                        { description: res.message }
+                        {
+                          description:
+                            res.message ??
+                            "Creates a proposal for your approval. Does not send an order.",
+                          action: {
+                            label: "Open",
+                            onClick: () =>
+                              router.push(
+                                `/proposals?id=${encodeURIComponent(res.proposalId)}`
+                              ),
+                          },
+                        }
                       );
                       mutate();
+                      router.push(`/proposals?id=${encodeURIComponent(res.proposalId)}`);
                     } catch (err) {
                       toast.error("Draft Plan blocked", {
                         description:

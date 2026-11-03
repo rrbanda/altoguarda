@@ -283,11 +283,13 @@ function ProposalCard({
   onApprove,
   onReject,
   onDelete,
+  highlighted,
 }: {
   proposal: Proposal;
   onApprove: (id: string) => void;
   onReject: (id: string) => void;
   onDelete: (id: string, symbol: string) => void;
+  highlighted?: boolean;
 }) {
   const riskDisplay = formatCurrency(proposal.riskAmount);
   const isPending = proposal.status === "PENDING";
@@ -295,8 +297,13 @@ function ProposalCard({
 
   return (
     <Card
+      id={`proposal-${proposal.proposalId}`}
       variant="glass"
-      className={cn("space-y-4 border-l-4", badge.border)}
+      className={cn(
+        "space-y-4 border-l-4 scroll-mt-24",
+        badge.border,
+        highlighted && "ring-2 ring-accent/40"
+      )}
     >
       {/* Header: Symbol + Setup + Status */}
       <div className="flex items-start justify-between">
@@ -636,11 +643,38 @@ function ProposalsPageInner() {
 
   // Tab from URL or default to pending
   const urlTab = searchParams.get("tab") as TabKey | null;
+  const highlightId = searchParams.get("id");
   const [activeTab, setActiveTab] = useState<TabKey>(urlTab ?? "pending");
 
   const proposals: Proposal[] = (data?.proposals ?? []).map(
     (p) => mapDbProposal(p as unknown as DbProposal),
   );
+
+  // Deep-link from Analysis Draft Plan: /proposals?id=…
+  useEffect(() => {
+    if (!highlightId || !data?.proposals?.length) return;
+    const raw = data.proposals.find(
+      (p: { proposalId?: string }) => p.proposalId === highlightId
+    ) as DbProposal | undefined;
+    if (!raw) return;
+    const status = raw.status;
+    const tab: TabKey =
+      status === "PENDING"
+        ? "pending"
+        : ["APPROVED", "EXECUTED"].includes(status)
+          ? "approved"
+          : ["REJECTED", "EXPIRED", "INVALIDATED", "BLOCKED"].includes(status)
+            ? "rejected"
+            : "all";
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- URL deep-link tab sync
+    setActiveTab(tab);
+    const t = window.setTimeout(() => {
+      document
+        .getElementById(`proposal-${highlightId}`)
+        ?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }, 50);
+    return () => window.clearTimeout(t);
+  }, [highlightId, data?.proposals]);
 
   // Counts
   const pendingCount = proposals.filter((p) => p.status === "PENDING").length;
@@ -794,6 +828,7 @@ function ProposalsPageInner() {
             <ProposalCard
               key={p.proposalId}
               proposal={p}
+              highlighted={highlightId === p.proposalId}
               onApprove={handleApprove}
               onReject={handleReject}
               onDelete={(id, symbol) => setDeleteTarget({ id, symbol })}

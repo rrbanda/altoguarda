@@ -65,8 +65,8 @@ Evidence tabs (below fold): Tech | Fund | Sent | News | Debate | Risk | Lessons
 | 1 | Deep Analyze on a card | `/analysis?symbol=…&auto=1&entry=&stop=&target=&setup=` |
 | 2 | Auto-trigger | Live progress strip; PAPER steady; Discover context preserved |
 | 3 | Completes | Verdict hero + thesis + levels + actions above the fold |
-| 4 | Draft plan (if BUYISH) | Copy: “Creates a proposal for your approval. Does not send an order.” |
-| 5 | Leaves | Archive chip shows conviction |
+| 4 | Draft plan (if BUYISH) | Copy: “Creates a proposal for your approval. Does not send an order.” → navigates to `/proposals?id=…` |
+| 5 | Leaves | Archive chip shows conviction; brief shows **Open proposal** when linked |
 
 **Success:** “I opened a brief on the name I already cared about.”
 

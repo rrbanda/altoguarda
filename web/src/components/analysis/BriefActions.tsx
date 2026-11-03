@@ -79,7 +79,13 @@ export function BriefActions({
           </span>
         )}
         {entry.proposalId && (
-          <span className="text-sm text-muted-foreground">Proposal already linked</span>
+          <Link
+            href={`/proposals?id=${encodeURIComponent(entry.proposalId)}`}
+            className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-2 text-sm font-medium text-foreground shadow-[var(--shadow-sm)] transition-colors hover:bg-muted/60"
+          >
+            Open proposal
+            <ArrowRight className="h-4 w-4 text-muted-foreground" />
+          </Link>
         )}
         <button
           type="button"
