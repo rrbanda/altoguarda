@@ -319,6 +319,13 @@ describe("checkDisqualifications liquidity floors", () => {
     expect(r.disqualified).toBe(true);
     expect(r.reasons.some((x) => x.includes("thin"))).toBe(true);
   });
+
+  it("rejects zero/missing average volume", () => {
+    const bars = makeFlatBars(220, 50).map((b) => ({ ...b, v: 0 }));
+    const r = checkDisqualifications(bars, 50, null);
+    expect(r.disqualified).toBe(true);
+    expect(r.reasons.some((x) => x.includes("thin"))).toBe(true);
+  });
 });
 
 describe("buildDeterministicExplanation", () => {

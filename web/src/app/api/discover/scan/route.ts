@@ -44,7 +44,8 @@ import {
   fundamentalPoints,
   classifyActionQueue,
   classifyVolumeSignal,
-  detectPivot,
+  detectActionablePivot,
+  MAX_ABS_PIVOT_DISTANCE_PCT,
   buildDeterministicExplanation,
   type PreFilterResult,
 } from "@/lib/services/scoring-engine";
@@ -308,6 +309,24 @@ async function runScanPipeline(
   });
 
   const universe = await buildCandidateUniverse();
+  // Re-score every active pipeline name (not only today's movers) so quality
+  // floors and SEPA breaks can invalidate stuck junk like pennies / absurd pivots.
+  try {
+    const activePipeline = await getActiveCandidates();
+    const seen = new Set(universe.stocks.map((s) => s.symbol.toUpperCase()));
+    for (const c of activePipeline) {
+      const sym = c.symbol.toUpperCase();
+      if (seen.has(sym)) continue;
+      seen.add(sym);
+      universe.stocks.push({
+        symbol: sym,
+        source: "existing",
+        sources: ["existing"],
+      });
+    }
+  } catch (err) {
+    console.warn(`[scan/${scanId}] Could not merge active pipeline into universe:`, err);
+  }
   console.log(
     `[scan/${scanId}] Universe: ${universe.stocks.length} candidates ` +
     `(movers: ${universe.meta.moversCount}, active: ${universe.meta.activeCount}, ` +
@@ -450,18 +469,35 @@ async function runScanPipeline(
     `out of ${preFilterResults.length} analyzed`
   );
 
-  // ── D1/D4: Invalidate existing pipeline names that broke structure ──
+  // ── D1/D4: Invalidate existing pipeline names that broke structure / floors ──
   let invalidatedCount = 0;
   try {
     const active = await getActiveCandidates();
     const existingSymbols = new Set(active.map((c) => c.symbol.toUpperCase()));
-    const bySymbol = new Map(preFilterResults.map((r) => [r.symbol.toUpperCase(), r]));
+    const bySymbol = new Map(
+      preFilterResults.map((r) => [r.symbol.toUpperCase(), r])
+    );
     const toInvalidate: string[] = [];
     const decisions = [];
 
     for (const sym of existingSymbols) {
       const pf = bySymbol.get(sym);
-      if (!pf) continue; // not in this scan universe — leave alone
+      const bars = barsMap.get(sym) ?? [];
+      if (!pf || bars.length < 50) {
+        const decision = evaluateInvalidation({
+          symbol: sym,
+          sepaPassCount: pf?.sepa.passCount ?? 0,
+          price: pf?.price ?? 0,
+          sma50: pf?.sma50 ?? 0,
+          relativeStrength: pf?.relativeStrength ?? 0,
+          isExistingCandidate: true,
+          preFilterPassed: false,
+          insufficientHistory: !pf || bars.length < 50,
+        });
+        decisions.push(decision);
+        if (decision.invalidate) toInvalidate.push(sym);
+        continue;
+      }
       const decision = evaluateInvalidation({
         symbol: sym,
         sepaPassCount: pf.sepa.passCount,
@@ -469,6 +505,7 @@ async function runScanPipeline(
         sma50: pf.sma50,
         relativeStrength: pf.relativeStrength,
         isExistingCandidate: true,
+        preFilterPassed: pf.passes,
       });
       decisions.push(decision);
       if (decision.invalidate) toInvalidate.push(sym);
@@ -507,7 +544,7 @@ async function runScanPipeline(
   for (const pf of qualified) {
     const bars = barsMap.get(pf.symbol) ?? [];
     const universeStock = universe.stocks.find((s) => s.symbol === pf.symbol);
-    const pivot = detectPivot(bars);
+    const pivot = detectActionablePivot(bars);
     const volumeSignal = classifyVolumeSignal(bars);
     const explanation = buildDeterministicExplanation({
       symbol: pf.symbol,
@@ -634,7 +671,7 @@ async function runScanPipeline(
     const bars = barsMap.get(pf.symbol) ?? [];
     const universeStock = universe.stocks.find((s) => s.symbol === pf.symbol);
     const volumeSignal = classifyVolumeSignal(bars);
-    const pivot = detectPivot(bars);
+    const pivot = detectActionablePivot(bars);
 
     pushScanEvent(scanId, {
       event: "scan.analyzing",
@@ -709,9 +746,20 @@ async function runScanPipeline(
       multiScan
     );
 
-    const pivotPrice = agentResult?.pivotPrice ?? pivot?.pivotPrice;
-    const distanceToPivot =
-      agentResult?.distanceToPivot ?? pivot?.distanceToPivotPct ?? null;
+    // Prefer agent pivot only when within the actionable distance floor;
+    // otherwise keep deterministic actionable pivot (or clear).
+    const agentDist = agentResult?.distanceToPivot;
+    const agentPivotOk =
+      agentResult?.pivotPrice != null &&
+      agentDist != null &&
+      Number.isFinite(agentDist) &&
+      Math.abs(agentDist) <= MAX_ABS_PIVOT_DISTANCE_PCT;
+    const pivotPrice = agentPivotOk
+      ? agentResult!.pivotPrice
+      : pivot?.pivotPrice;
+    const distanceToPivot = agentPivotOk
+      ? agentDist!
+      : (pivot?.distanceToPivotPct ?? null);
 
     const actionQueue = classifyActionQueue({
       score: compositeScore,

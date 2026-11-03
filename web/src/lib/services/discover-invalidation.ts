@@ -3,6 +3,11 @@
  * Thresholds documented in feature-discovery.md Phase D.
  */
 
+import {
+  MIN_AVG_VOLUME_50,
+  MIN_SWING_PRICE,
+} from "@/lib/services/scoring-engine";
+
 export const SEPA_INVALID_MAX = 4; // passCount < 5
 export const RS_CLIFF = 30;
 
@@ -14,6 +19,12 @@ export interface InvalidationInput {
   relativeStrength: number;
   /** True if this symbol already exists as an active pipeline candidate */
   isExistingCandidate: boolean;
+  /** When false, SEPA/quality pre-filter failed — always drop existing names */
+  preFilterPassed?: boolean;
+  /** 50-day average volume when known (quality floor) */
+  avgVolume50?: number | null;
+  /** Insufficient bars to re-score an existing pipeline name */
+  insufficientHistory?: boolean;
 }
 
 export interface InvalidationDecision {
@@ -28,6 +39,12 @@ export function evaluateInvalidation(input: InvalidationInput): InvalidationDeci
     return { symbol: input.symbol, invalidate: false, reasons };
   }
 
+  if (input.insufficientHistory) {
+    reasons.push("insufficient price history on re-scan");
+  }
+  if (input.preFilterPassed === false) {
+    reasons.push("failed SEPA/quality pre-filter");
+  }
   if (input.sepaPassCount < 5) {
     reasons.push(`SEPA ${input.sepaPassCount}/8 (<5)`);
   }
@@ -36,6 +53,17 @@ export function evaluateInvalidation(input: InvalidationInput): InvalidationDeci
   }
   if (input.relativeStrength < RS_CLIFF) {
     reasons.push(`RS cliff ${input.relativeStrength} (<${RS_CLIFF})`);
+  }
+  if (!(input.price >= MIN_SWING_PRICE)) {
+    reasons.push(`price $${input.price.toFixed(2)} below $${MIN_SWING_PRICE} floor`);
+  }
+  if (
+    input.avgVolume50 != null &&
+    !(input.avgVolume50 >= MIN_AVG_VOLUME_50)
+  ) {
+    reasons.push(
+      `avg volume ${Math.round(input.avgVolume50).toLocaleString()} < ${MIN_AVG_VOLUME_50.toLocaleString()}`
+    );
   }
 
   return {

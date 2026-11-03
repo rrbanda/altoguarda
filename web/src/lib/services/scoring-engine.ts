@@ -242,14 +242,14 @@ export function checkDisqualifications(
   const avgVol50 = mean(volumes.slice(-50));
 
   // Penny / micro-price names are not swing pipeline material
-  if (price > 0 && price < MIN_SWING_PRICE) {
+  if (!(price >= MIN_SWING_PRICE)) {
     reasons.push(
       `Price $${price.toFixed(2)} below $${MIN_SWING_PRICE} swing minimum`
     );
   }
 
-  // Illiquid — cannot trust volume signals or fills
-  if (avgVol50 > 0 && avgVol50 < MIN_AVG_VOLUME_50) {
+  // Illiquid — cannot trust volume signals or fills (incl. missing volume)
+  if (!(avgVol50 >= MIN_AVG_VOLUME_50)) {
     reasons.push(
       `Avg volume ${Math.round(avgVol50).toLocaleString()} < ${MIN_AVG_VOLUME_50.toLocaleString()} (thin)`
     );

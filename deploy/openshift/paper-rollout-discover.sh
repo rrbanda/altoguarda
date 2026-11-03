@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Paper-only Discover rollout (AR-F02). Live namespace is intentionally skipped.
 # After: gh auth refresh + oc login to qn6c5 sandbox
 # Usage: ./paper-rollout-discover.sh
 set -euo pipefail
@@ -28,21 +29,8 @@ echo "== rollout paper web =="
 oc rollout restart deployment/altoguarda-web -n altoguarda-paper
 oc rollout status deployment/altoguarda-web -n altoguarda-paper --timeout=300s
 
-echo "== mirror skills =="
+echo "== mirror skills (paper only) =="
 "$ROOT/mirror-discover-skills.sh" paper
-"$ROOT/mirror-discover-skills.sh" live
 
-echo "== paper re-scan =="
-WEB_URL=$(oc get route altoguarda-web -n altoguarda-paper -o jsonpath='{.spec.host}' 2>/dev/null || true)
-API_KEY=$(oc get secret altoguarda-web-secrets -n altoguarda-paper -o jsonpath='{.data.AGENT_API_KEY}' 2>/dev/null | base64 -d || true)
-if [ -z "${WEB_URL:-}" ] || [ -z "${API_KEY:-}" ]; then
-  echo "Could not resolve route/API key — trigger scan manually against paper web." >&2
-  exit 0
-fi
-echo "POST https://${WEB_URL}/api/discover/scan"
-curl -sS -X POST "https://${WEB_URL}/api/discover/scan" \
-  -H "Content-Type: application/json" \
-  -H "x-api-key: ${API_KEY}" \
-  -d '{}'
-echo
-echo "Done. Poll Discover UI / GET /api/discover until COMPLETED."
+echo "== paper re-scan + verify =="
+"$ROOT/paper-verify-discover.sh" --rescan

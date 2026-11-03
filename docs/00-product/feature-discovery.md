@@ -5,7 +5,7 @@
 **PRD ID:** AR-F02 (Universe and Discovery)
 **Decision Refs:** DEC-04, DEC-05, DEC-06
 
-**Shipped vs deferred polish:** Core pipeline, enrichment, briefing, promote→plan, monitoring/alerts, Discover↔proposal funnel, catalysts/news in detail, scan-time auto-promote (≤10% pivot), and 20-day price sparklines with pivot overlay are shipped. Detail panel chart sync: live quote (fallback last close → scan), SMA50/SMA200 overlays from the same 252-day bars, Entry/Stop/Target/Pivot lines, plan-freshness warnings + sync-to-live draft, and auto-draft trade plan on detail open when no saved plan (upgrades scan→close→live; never overwrites saved/manual edits until Save). Quality floors: min price $5, min 50d avg volume 200k, drop pivots with \|distance\| > 35%; scan writes deterministic explanation + actionable pivot immediately. Still deferred: live-namespace skill mirror (ops). **E4 learning never auto-tunes strategy/risk caps** (lessons append only — intentional, not a backlog item).
+**Shipped vs deferred polish:** Core pipeline, enrichment, briefing, promote→plan, monitoring/alerts, Discover↔proposal funnel, catalysts/news in detail, scan-time auto-promote (≤10% pivot), and 20-day price sparklines with pivot overlay are shipped. Detail panel chart sync: live quote (fallback last close → scan), SMA50/SMA200 overlays from the same 252-day bars, Entry/Stop/Target/Pivot lines, plan-freshness warnings + sync-to-live draft, and auto-draft trade plan on detail open when no saved plan (upgrades scan→close→live; never overwrites saved/manual edits until Save). Quality floors: min price $5, min 50d avg volume 200k, drop pivots with \|distance\| > 35%; scan writes deterministic explanation + actionable pivot immediately. **Paper-first ops:** each scan merges active pipeline symbols into the universe, invalidates SEPA/quality failures (incl. insufficient history), and clamps agent pivots to the actionable floor. Ops: `deploy/openshift/paper-rollout-discover.sh`, `paper-verify-discover.sh`, `poll-paper-scan.sh`, `mirror-discover-skills.sh paper`. Live-namespace skill mirror remains deferred. **E4 learning never auto-tunes strategy/risk caps** (lessons append only — intentional, not a backlog item).
 
 ---
 
@@ -276,12 +276,12 @@ Agent generates a reflection. Tracks which setup types and pipeline stages produ
 | D2 | `GET /api/discover/suggestions` (10–15% forming band; ≤10% auto-promotes) | ✅ |
 | D2b | Scan-time auto-promote WATCHLIST→ON_DECK when \|dist\| ≤10% + draft plan | ✅ |
 | D3 | Discover alert poller → `alerts` table (`POST /api/discover/alerts/poll`) | ✅ |
-| D4 | Extra invalidation: SEPA &lt;5, price below SMA50, RS cliff (&lt;30) | ✅ |
+| D4 | Extra invalidation: SEPA &lt;5, price below SMA50, RS cliff (&lt;30), quality floors, failed pre-filter, insufficient history | ✅ |
 | D5 | Score / stage history in detail panel | ✅ |
 | D6 | Detail catalysts: earnings + headlines + ex-div | ✅ |
 | D7 | Card sparkline: 20-day closes + pivot reference (fallback: score history) | ✅ |
 
-**Invalidation thresholds (deterministic):** reject active candidates when re-scan shows SEPA passCount &lt; 5, last close below SMA50, or relative strength &lt; 30.
+**Invalidation thresholds (deterministic):** reject active candidates when re-scan shows SEPA passCount &lt; 5, last close below SMA50, relative strength &lt; 30, price &lt; $5, 50d avg volume &lt; 200k, failed SEPA/quality pre-filter, or insufficient history (&lt;50 bars). Active pipeline symbols are always merged into the scan universe so stuck junk cannot skip re-check.
 
 ### Phase E — Learning + Performance
 **Goal:** Improve over time via linked outcomes.  

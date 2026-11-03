@@ -16,14 +16,24 @@ echo "Mirroring skills → namespace=$NS categories=${CATS[*]}"
 
 "$ROOT/base/skills-configmaps.sh" "$NS" "${CATS[@]}" | oc apply -f -
 
-POD=$(oc get pods -n "$NS" -l app=altoguarda -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
-if [ -n "${POD:-}" ]; then
-  echo "Restarting agent pod $POD so mounts refresh..."
-  oc delete pod -n "$NS" "$POD" --wait=false
+# Prefer deployment restart (works even if label selector differs)
+DEPLOY=$(oc get deploy -n "$NS" -o name 2>/dev/null | grep -E 'altoguarda-(paper|live)|hermes|agent' | head -1 || true)
+if [ -z "${DEPLOY:-}" ]; then
+  DEPLOY=$(oc get deploy -n "$NS" -o name 2>/dev/null | head -1 || true)
+fi
+if [ -n "${DEPLOY:-}" ]; then
+  echo "Restarting $DEPLOY so skill mounts refresh..."
+  oc rollout restart -n "$NS" "$DEPLOY" || true
 else
-  echo "No agent pod found in $NS — ConfigMaps applied; restart manually when pod exists."
+  POD=$(oc get pods -n "$NS" --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
+  if [ -n "${POD:-}" ]; then
+    echo "Restarting agent pod $POD so mounts refresh..."
+    oc delete pod -n "$NS" "$POD" --wait=false
+  else
+    echo "No agent deploy/pod in $NS — ConfigMaps applied; restart when workload exists."
+  fi
 fi
 
 echo "Done. Verify with:"
-echo "  oc exec -n $NS deploy/altoguarda-$ENV -- ls /sandbox/.hermes/skills | head"
+echo "  oc get pods -n $NS"
 echo "  oc exec -n $NS deploy/altoguarda-$ENV -- grep -n 'Discover Pipeline Changes' /sandbox/.hermes/skills/morning-briefing/SKILL.md | head"

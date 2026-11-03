@@ -41,8 +41,40 @@ describe("evaluateInvalidation (D1/D4)", () => {
       sma50: 180,
       relativeStrength: 70,
       isExistingCandidate: true,
+      preFilterPassed: true,
     });
     expect(d.invalidate).toBe(false);
+  });
+
+  it("invalidates existing names that fail quality/SEPA pre-filter", () => {
+    const d = evaluateInvalidation({
+      symbol: "INLF",
+      sepaPassCount: 6,
+      price: 0.4,
+      sma50: 0.3,
+      relativeStrength: 80,
+      isExistingCandidate: true,
+      preFilterPassed: false,
+    });
+    expect(d.invalidate).toBe(true);
+    expect(d.reasons.some((r) => r.includes("pre-filter") || r.includes("floor"))).toBe(
+      true
+    );
+  });
+
+  it("invalidates existing names with insufficient history", () => {
+    const d = evaluateInvalidation({
+      symbol: "EHGO",
+      sepaPassCount: 0,
+      price: 0,
+      sma50: 0,
+      relativeStrength: 0,
+      isExistingCandidate: true,
+      insufficientHistory: true,
+      preFilterPassed: false,
+    });
+    expect(d.invalidate).toBe(true);
+    expect(d.reasons.some((r) => r.includes("insufficient"))).toBe(true);
   });
 });
 

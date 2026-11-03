@@ -162,7 +162,12 @@ export async function runPipelineScan(
 
   for (const sym of symbols) {
     const bars = barsMap.get(sym) ?? [];
-    if (bars.length < 50) continue;
+    // Existing pipeline names with no usable history must be removed —
+    // skipping left junk (pennies / broken pivots) stuck forever.
+    if (bars.length < 50) {
+      if (existingSymbols.has(sym)) failedSymbols.push(sym);
+      continue;
+    }
 
     const result = runPreFilter(sym, bars, spyBars, null);
     if (result.passes) {
