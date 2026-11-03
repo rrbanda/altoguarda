@@ -42,17 +42,19 @@ Analysis should feel like **opening a research brief and deciding**—clear enou
 ## 3. Information architecture
 
 ```
-Header: Analysis · PAPER · [command when not empty]
-Archive chips (when runs exist; not on empty/live-solo)
-Context: SYMBOL · company · From Discover | Manual · setup · plan levels
-──── Live ────
-Symbol · calm 6-step progress · active label · one ticker line · Stop
-──── Complete / Failed ────
-VERDICT (display type) — or calm failure
-Thesis + levels (“suggested — not risk-checked”)
-Actions: Draft plan (gated) | Re-run | Open Discover | Delete
-Evidence tabs (below fold): Tech | Fund | Sent | News | Debate | Risk | Lessons
+Header: Analysis · PAPER · compact ticker command
+┌─ Runs (slim rail) ─┬─ Decision panel ──────────┬─ Evidence panel ──────────┐
+│ SYMBOL  Buy   4h   │ SYMBOL · Manual · setup   │ Tabs Tech…Lessons         │
+│ SPY     Hold  4h   │ BUY (display)             │ Magazine body fills       │
+│ …                  │ Thesis                    │ horizontal estate         │
+│                    │ Entry/Stop/Target/R:R     │                           │
+│                    │ Draft / Open proposal …   │                           │
+└────────────────────┴───────────────────────────┴───────────────────────────┘
+Live: progress strip replaces the split until complete.
+Empty: centered one-composition (no rail).
 ```
+
+No wrapping Recent chip soup. No centered 52rem column that wastes the right half of the screen.
 
 ---
 

@@ -2,11 +2,16 @@
 
 import { Clock } from "lucide-react";
 import { cn, formatCurrency } from "@/lib/utils";
-import { FreshnessIndicator } from "@/components/ui/FreshnessIndicator";
 import { formatRatingWordmark, getConviction } from "./conviction";
 import { rewardToRisk, type AnalysisEntry } from "./phases";
 
-export function BriefVerdict({ entry }: { entry: AnalysisEntry }) {
+export function BriefVerdict({
+  entry,
+  fromDiscover,
+}: {
+  entry: AnalysisEntry;
+  fromDiscover?: boolean;
+}) {
   const conviction = getConviction(entry.convictionRating);
   const rr = rewardToRisk(entry);
   const thesis =
@@ -16,102 +21,106 @@ export function BriefVerdict({ entry }: { entry: AnalysisEntry }) {
   const sector = entry.instrumentIdentity?.sector ?? entry.instrumentIdentity?.industry;
   const failed = (entry.runStatus ?? "").toUpperCase() === "FAILED";
   const cancelled = (entry.runStatus ?? "").toUpperCase() === "CANCELLED";
+  const ageMs = Date.now() - new Date(entry.createdAt).getTime();
+  const ageHrs = Math.floor(ageMs / 3_600_000);
+  const ageLabel =
+    ageHrs < 1
+      ? `${Math.max(1, Math.floor(ageMs / 60_000))}m ago`
+      : ageHrs < 48
+        ? `${ageHrs}h ago`
+        : `${Math.floor(ageHrs / 24)}d ago`;
 
   if (failed || cancelled) {
     return (
-      <section className="analysis-verdict-band analysis-verdict-band--failed">
-        <p className="analysis-verdict-band__wordmark text-loss">
-          {cancelled ? "CANCELLED" : "FAILED"}
-        </p>
-        <p className="analysis-verdict-band__thesis text-muted-foreground">
+      <section className="analysis-decision analysis-decision--failed">
+        <div className="analysis-decision__identity">
+          <p className="analysis-decision__symbol">{entry.symbol}</p>
+          <p className="analysis-decision__wordmark text-loss">
+            {cancelled ? "CANCELLED" : "FAILED"}
+          </p>
+        </div>
+        <p className="analysis-decision__thesis">
           {entry.errorMessage ||
             "This run did not finish with a conviction. Retry when ready."}
         </p>
-        <div className="mt-3">
-          <FreshnessIndicator timestamp={entry.createdAt} maxAgeSeconds={14400} />
-        </div>
       </section>
     );
   }
 
   return (
-    <section className={cn("analysis-verdict-band", conviction.bg)}>
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0 flex-1">
-          <p className={cn("analysis-verdict-band__wordmark", conviction.text)}>{wordmark}</p>
-          {(entry.companyName || sector) && (
-            <p className="mt-2 text-sm text-muted-foreground">
-              {entry.companyName && (
-                <span className="font-medium text-foreground/80">{entry.companyName}</span>
+    <section className={cn("analysis-decision", conviction.bg)}>
+      <div className="analysis-decision__top">
+        <div className="analysis-decision__identity">
+          <div className="analysis-decision__symbol-row">
+            <p className="analysis-decision__symbol">{entry.symbol}</p>
+            <span
+              className={cn(
+                "analysis-decision__source",
+                fromDiscover ? "analysis-decision__source--discover" : ""
               )}
-              {entry.companyName && sector && <span> · </span>}
-              {sector && <span>{sector}</span>}
-              {entry.timeHorizon && (
-                <>
-                  <span> · </span>
-                  <span className="inline-flex items-center gap-1">
-                    <Clock className="h-3 w-3" />
-                    {entry.timeHorizon}
-                  </span>
-                </>
-              )}
-            </p>
-          )}
-          {thesis ? (
-            <p className="analysis-verdict-band__thesis">{thesis}</p>
-          ) : (
-            <p className="mt-3 text-sm text-muted-foreground">
-              Thesis will appear here when the brief completes.
-            </p>
-          )}
-
-          <div className="analysis-verdict-band__levels">
-            <span className="text-sm text-muted-foreground">
-              Entry{" "}
-              <span className="analysis-verdict-band__level-value text-foreground">
-                {formatCurrency(entry.entryPrice)}
-              </span>
+            >
+              {fromDiscover ? "Discover" : "Manual"}
             </span>
-            <span className="text-sm text-muted-foreground">
-              Stop{" "}
-              <span className="analysis-verdict-band__level-value text-loss">
-                {formatCurrency(entry.stopPrice)}
-              </span>
-            </span>
-            <span className="text-sm text-muted-foreground">
-              Target{" "}
-              <span className="analysis-verdict-band__level-value text-foreground">
-                {formatCurrency(entry.targetPrice)}
-              </span>
-            </span>
-            {rr && (
-              <span className="text-sm text-muted-foreground">
-                R:R{" "}
-                <span className="analysis-verdict-band__level-value text-foreground">
-                  {rr}:1
-                </span>
-              </span>
+            {entry.setupType && (
+              <span className="analysis-decision__source">{entry.setupType}</span>
             )}
           </div>
-          <p className="mt-2 text-[11px] text-muted-foreground">
-            Suggested levels — not risk-checked
-          </p>
-        </div>
-
-        <div className="flex flex-col items-end gap-1.5 text-right shrink-0">
-          <FreshnessIndicator timestamp={entry.createdAt} maxAgeSeconds={14400} />
-          {entry.confidence && (
-            <span className="text-[11px] text-muted-foreground">
-              {entry.confidence} confidence
-            </span>
+          <p className={cn("analysis-decision__wordmark", conviction.text)}>{wordmark}</p>
+          {(entry.companyName || sector) && (
+            <p className="analysis-decision__company">
+              {entry.companyName}
+              {entry.companyName && sector ? " · " : ""}
+              {sector}
+              {entry.timeHorizon ? ` · ${entry.timeHorizon}` : ""}
+            </p>
           )}
-          {entry.instrumentIdentity?.exchange && (
-            <span className="text-[10px] text-muted-foreground">
-              {entry.instrumentIdentity.exchange}
-            </span>
+        </div>
+        <div className="analysis-decision__aside">
+          <span className="analysis-decision__age">
+            <Clock className="h-3 w-3" />
+            {ageLabel}
+          </span>
+          {entry.confidence && (
+            <span className="analysis-decision__confidence">{entry.confidence}</span>
           )}
         </div>
       </div>
+
+      {thesis ? (
+        <p className="analysis-decision__thesis">{thesis}</p>
+      ) : (
+        <p className="analysis-decision__thesis analysis-decision__thesis--muted">
+          Thesis appears when the brief completes.
+        </p>
+      )}
+
+      <div className="analysis-decision__levels" aria-label="Suggested levels">
+        <div className="analysis-decision__level">
+          <span className="analysis-decision__level-label">Entry</span>
+          <span className="analysis-decision__level-value">
+            {formatCurrency(entry.entryPrice)}
+          </span>
+        </div>
+        <div className="analysis-decision__level">
+          <span className="analysis-decision__level-label">Stop</span>
+          <span className="analysis-decision__level-value text-loss">
+            {formatCurrency(entry.stopPrice)}
+          </span>
+        </div>
+        <div className="analysis-decision__level">
+          <span className="analysis-decision__level-label">Target</span>
+          <span className="analysis-decision__level-value">
+            {formatCurrency(entry.targetPrice)}
+          </span>
+        </div>
+        {rr && (
+          <div className="analysis-decision__level">
+            <span className="analysis-decision__level-label">R:R</span>
+            <span className="analysis-decision__level-value">{rr}:1</span>
+          </div>
+        )}
+      </div>
+      <p className="analysis-decision__disclaimer">Suggested levels — not risk-checked</p>
     </section>
   );
 }

@@ -32,7 +32,6 @@ import { BriefVerdict } from "./BriefVerdict";
 import { BriefEvidence } from "./BriefEvidence";
 import { BriefArchive } from "./BriefArchive";
 import { BriefActions } from "./BriefActions";
-import { BriefContext } from "./BriefContext";
 import {
   PHASES,
   firstFilledPhase,
@@ -364,7 +363,12 @@ export function AnalysisBriefPage() {
           onCancel={handleCancelAnalysis}
         />
       ) : (
-        <div className="analysis-brief-layout">
+        <div
+          className={cn(
+            "analysis-brief-layout",
+            showArchive && "analysis-brief-layout--with-archive"
+          )}
+        >
           {showArchive && (
             <BriefArchive
               entries={analyses}
@@ -386,78 +390,81 @@ export function AnalysisBriefPage() {
                 onTerminal={handleLiveTerminal}
               />
             ) : selected ? (
-              <>
-                <BriefContext
-                  entry={selected}
-                  fromDiscover={discoverHandoff && selected.symbol === urlSymbol}
-                />
-                <BriefVerdict entry={selected} />
-                <BriefActions
-                  entry={selected}
-                  serverTradingMode={serverTradingMode}
-                  rerunDisabled={!!runningSymbol}
-                  drafting={draftingPlan}
-                  onRerun={() => handleTriggerAnalysis(selected.symbol)}
-                  onDelete={() =>
-                    setDeleteTarget({ id: selected.runId, symbol: selected.symbol })
-                  }
-                  onDraft={async () => {
-                    try {
-                      setDraftingPlan(true);
-                      const res = await draftProposalFromRun(selected.runId);
-                      toast.success(
-                        res.alreadyExists ? "Already drafted" : "Draft proposal created",
-                        {
-                          description:
-                            res.message ??
-                            "Creates a proposal for your approval. Does not send an order.",
-                          action: {
-                            label: "Open",
-                            onClick: () =>
-                              router.push(
-                                `/proposals?id=${encodeURIComponent(res.proposalId)}`
-                              ),
-                          },
-                        }
-                      );
-                      mutate();
-                      router.push(`/proposals?id=${encodeURIComponent(res.proposalId)}`);
-                    } catch (err) {
-                      toast.error("Draft Plan blocked", {
-                        description:
-                          err instanceof Error ? err.message : "Could not create proposal",
-                      });
-                    } finally {
-                      setDraftingPlan(false);
-                    }
-                  }}
-                />
-                {hasAnyAnalysis(selected) ? (
-                  <BriefEvidence
+              <div className="analysis-brief-split">
+                <div className="analysis-brief-split__decision">
+                  <BriefVerdict
                     entry={selected}
-                    activePhase={activePhase}
-                    onSelectPhase={setActivePhase}
+                    fromDiscover={discoverHandoff && selected.symbol === urlSymbol}
                   />
-                ) : (
-                  <div className="py-8 text-center space-y-3">
-                    <p className="text-sm text-muted-foreground">
-                      No evidence payload on this run yet — re-run if it failed or timed out.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => handleTriggerAnalysis(selected.symbol)}
-                      disabled={!!runningSymbol}
-                      className="inline-flex items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm font-medium transition-colors hover:bg-muted/40 tap-scale disabled:opacity-50"
-                    >
-                      Re-run {selected.symbol}
-                    </button>
-                  </div>
-                )}
-              </>
+                  <BriefActions
+                    entry={selected}
+                    serverTradingMode={serverTradingMode}
+                    rerunDisabled={!!runningSymbol}
+                    drafting={draftingPlan}
+                    onRerun={() => handleTriggerAnalysis(selected.symbol)}
+                    onDelete={() =>
+                      setDeleteTarget({ id: selected.runId, symbol: selected.symbol })
+                    }
+                    onDraft={async () => {
+                      try {
+                        setDraftingPlan(true);
+                        const res = await draftProposalFromRun(selected.runId);
+                        toast.success(
+                          res.alreadyExists ? "Already drafted" : "Draft proposal created",
+                          {
+                            description:
+                              res.message ??
+                              "Creates a proposal for your approval. Does not send an order.",
+                            action: {
+                              label: "Open",
+                              onClick: () =>
+                                router.push(
+                                  `/proposals?id=${encodeURIComponent(res.proposalId)}`
+                                ),
+                            },
+                          }
+                        );
+                        mutate();
+                        router.push(`/proposals?id=${encodeURIComponent(res.proposalId)}`);
+                      } catch (err) {
+                        toast.error("Draft Plan blocked", {
+                          description:
+                            err instanceof Error ? err.message : "Could not create proposal",
+                        });
+                      } finally {
+                        setDraftingPlan(false);
+                      }
+                    }}
+                  />
+                </div>
+                <div className="analysis-brief-split__evidence">
+                  {hasAnyAnalysis(selected) ? (
+                    <BriefEvidence
+                      entry={selected}
+                      activePhase={activePhase}
+                      onSelectPhase={setActivePhase}
+                    />
+                  ) : (
+                    <div className="analysis-evidence-empty">
+                      <p className="text-sm text-muted-foreground">
+                        No evidence payload yet — re-run if this failed or timed out.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => handleTriggerAnalysis(selected.symbol)}
+                        disabled={!!runningSymbol}
+                        className="mt-3 inline-flex items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm font-medium transition-colors hover:bg-muted/40 tap-scale disabled:opacity-50"
+                      >
+                        Re-run {selected.symbol}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
             ) : (
               <div className="analysis-main-stage__idle">
                 <p className="text-sm text-muted-foreground">
-                  Select a recent run, or enter a ticker above.
+                  Select a run from the left, or enter a ticker above.
                 </p>
               </div>
             )}
