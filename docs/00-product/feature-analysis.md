@@ -185,7 +185,7 @@ Evidence: `deploy/openshift/paper-anp-acceptance.sh` + manual/UI notes. Updated 
 | `analysis_runs` table + persist | OD-AN-03 — run lifecycle + result JSON |
 | Draft Plan API | `POST /api/analysis/runs/:runId/draft-proposal` (BUY/STRONG_BUY only; `LIVE_CONVICTION_BLOCKED` in LIVE) |
 | Live conviction gates (OD-AN-05) | UI + API block Draft Plan unless BUY/STRONG_BUY when `TRADING_MODE=LIVE`; PAPER uses same conviction rule with `CONVICTION_BLOCKED` |
-| Live UI | History from `GET /api/analysis/runs`; Deep Analyze → `auto=1` + plan levels; Draft Plan CTA (prototype chrome; UX vision still ahead) |
+| Live UI | Desk theater: `analysis-stage.css` atmosphere, journey rail, verdict band, magazine phases; Deep Analyze `auto=1`; Draft Plan CTA |
 | Skill `multi-perspective-analysis` | v0.4.0 — human = PM; JSON artifact; ad-hoc OK in paper |
 | Paper ops | `paper-verify-analysis.sh` + `paper-anp-acceptance.sh`; `analysis_runs`; Hermes `mcp_servers.momentum-mcp` (stdio) |
 
@@ -193,7 +193,7 @@ Evidence: `deploy/openshift/paper-anp-acceptance.sh` + manual/UI notes. Updated 
 
 | Gap | Notes |
 |-----|--------|
-| Full UX redesign (journey magazine polish) | Incremental polish landed; full vision in `feature-analysis-ux-journey.md` |
+| Further UX (mobile history drawer, persona faces) | Core desk theater shipped (`b42430f`); optional polish in `feature-analysis-ux-journey.md` |
 | Auto-analysis cron | Deferred |
 
 ---

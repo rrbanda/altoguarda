@@ -1,8 +1,8 @@
 # Analysis — Target UI/UX & User Journeys
 
-**Status:** TARGET VISION (docs before redesign)  
+**Status:** MOSTLY SHIPPED (desk theater on `main` — `b42430f`) · remaining: mobile history drawer, optional persona faces  
 **Feature:** AR-F03 / AR-F05 · [`feature-analysis.md`](feature-analysis.md)  
-**Honesty:** Current Analysis page is a **functional prototype** — dense but visually flat, card-heavy, and easy to read as “another AI dashboard.” This doc defines the **intended** ultra-rich experience. Do **not** treat today’s UI as the product bar.
+**Honesty:** Analysis uses scoped `analysis-stage.css` (atmosphere, journey rail, verdict band, magazine canvas). Treat gaps below as polish, not “still a flat prototype.”
 
 **Design constraints (repo + brand):**
 - Stay inside Altoguarda’s existing shell (nav, PAPER badge, typography tokens) — elevate Analysis, don’t invent a second product.
