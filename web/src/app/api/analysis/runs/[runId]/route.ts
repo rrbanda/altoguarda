@@ -6,7 +6,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { requireAuth } from "@/lib/api/auth-guard";
-import { db } from "@/db";
+import { db } from "@/lib/db";
 import { analysisRuns } from "@/db/schema";
 import { getAnalysisRun } from "@/lib/services/analysis-run-service";
 

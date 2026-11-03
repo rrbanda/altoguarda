@@ -3,7 +3,7 @@
  */
 
 import { desc, eq } from "drizzle-orm";
-import { db } from "@/db";
+import { db } from "@/lib/db";
 import { analysisRuns } from "@/db/schema";
 import { createProposal } from "@/lib/services/proposal-service";
 import {
