@@ -152,6 +152,7 @@ export async function draftProposalFromRun(runId: string): Promise<{
   proposalId: string;
   alreadyExists?: boolean;
   message?: string;
+  tradingMode?: string;
   error?: string;
 }> {
   const resp = await fetch(`/api/analysis/runs/${runId}/draft-proposal`, {
@@ -159,7 +160,12 @@ export async function draftProposalFromRun(runId: string): Promise<{
   });
   const body = await resp.json().catch(() => ({}));
   if (!resp.ok) {
-    throw new Error(body.error ?? `Draft proposal failed (${resp.status})`);
+    const err = new Error(
+      body.error ?? `Draft proposal failed (${resp.status})`
+    ) as Error & { code?: string; tradingMode?: string };
+    err.code = body.code;
+    err.tradingMode = body.tradingMode;
+    throw err;
   }
   return body;
 }

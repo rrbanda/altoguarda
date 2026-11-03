@@ -42,6 +42,13 @@ WEB=$(oc get route altoguarda-web -n "$NS" -o jsonpath='{.spec.host}')
 API_KEY=$(oc get secret altoguarda-web-secrets -n "$NS" -o jsonpath='{.data.AGENT_API_KEY}' | base64 -d)
 BASE="https://${WEB}"
 
+echo "== paper MCP (momentum-mcp) =="
+MCP_OUT=$(oc exec -n "$NS" altoguarda-paper -- hermes mcp list 2>&1 || true)
+echo "$MCP_OUT" | tail -8
+if ! echo "$MCP_OUT" | grep -q "momentum-mcp"; then
+  echo "WARNING: momentum-mcp not listed — committee will fail closed / REVIEW" >&2
+fi
+
 echo "== paper web pods =="
 oc get pods -n "$NS" -l app=altoguarda-web
 IMG=$(oc get deploy altoguarda-web -n "$NS" -o jsonpath='{.spec.template.spec.containers[0].image}')

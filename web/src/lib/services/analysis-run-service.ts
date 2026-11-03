@@ -6,6 +6,8 @@ import { desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { analysisRuns } from "@/db/schema";
 import { createProposal } from "@/lib/services/proposal-service";
+import { getDraftPlanConvictionBlock } from "@/lib/analysis/draft-plan-gate";
+import { getServerTradingMode } from "@/lib/server/trading-mode";
 import {
   type AnalysisResultPayload,
   extractAnalysisResultJson,
@@ -21,8 +23,6 @@ export type AnalysisRunStatus =
   | "FAILED"
   | "CANCELLED"
   | "REVIEW";
-
-const BUYISH = new Set(["STRONG_BUY", "BUY"]);
 
 export async function createAnalysisRun(input: {
   runId: string;
@@ -144,15 +144,24 @@ export async function draftProposalFromAnalysisRun(runId: string) {
   }
 
   const payload = (run.resultPayload ?? {}) as AnalysisResultPayload;
+  const convictionRaw =
+    run.convictionRating ?? payload.convictionRating ?? null;
+  const tradingMode = getServerTradingMode();
+  const convictionGate = getDraftPlanConvictionBlock({
+    convictionRaw,
+    tradingMode,
+  });
+  if (convictionGate.blocked) {
+    const err = new Error(convictionGate.message);
+    (err as Error & { code?: string }).code = convictionGate.code;
+    throw err;
+  }
   const conviction =
-    normalizeConviction(run.convictionRating) ??
-    normalizeConviction(payload.convictionRating);
-
-  if (!conviction || !BUYISH.has(conviction)) {
-    const err = new Error(
-      `Draft Plan requires BUY or STRONG_BUY (got ${conviction ?? "none"})`
-    );
-    (err as Error & { code?: string }).code = "CONVICTION_BLOCKED";
+    normalizeConviction(convictionRaw) ?? normalizeConviction(payload.convictionRating);
+  if (!conviction) {
+    const err = new Error("Draft Plan requires BUY or STRONG_BUY (got none)");
+    (err as Error & { code?: string }).code =
+      tradingMode === "LIVE" ? "LIVE_CONVICTION_BLOCKED" : "CONVICTION_BLOCKED";
     throw err;
   }
 

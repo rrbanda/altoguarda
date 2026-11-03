@@ -48,7 +48,7 @@ Where **Discover** narrows the universe into a living pipeline, **Analysis** put
 | 6 | Proposal → risk gate → **your approval** | Same safety path as any other proposal — Analysis never bypasses it |
 
 **Paper scope (current):** ad-hoc ticker + Discover handoff; stream + verdict UI; no live-mode conviction locks required yet.  
-**Live scope (later):** stale-analysis warnings, block Draft Plan on HOLD/UNDERWEIGHT/SELL, stricter risk-panel consensus — see § Owner decisions.
+**Live scope (later):** stale-analysis warnings, stricter risk-panel consensus — see § Owner decisions. Draft Plan conviction gates in LIVE are implemented (OD-AN-05).
 
 ---
 
@@ -159,17 +159,19 @@ Keyboard (target): `/` focus search, ↑↓ history, Tab phases, Esc clear.
 
 ## Acceptance criteria (paper) — definition of done for “Analysis works”
 
-| ID | Criterion |
-|----|-----------|
-| AN-P1 | Broker-invalid ticker rejected before agent call |
-| AN-P2 | Valid trigger returns 202 and SSE shows phase progress then `analysis.complete` or clean `analysis.error` |
-| AN-P3 | Completed UI shows conviction + at least analyst + debate + risk sections when agent returns them |
-| AN-P4 | Cancel stops an in-flight run (status FAILED/cancelled; no silent continue) |
-| AN-P5 | Cooldown prevents duplicate hammering same symbol |
-| AN-P6 | Discover **Deep Analyze** opens Analysis with symbol (+ plan fields when present) |
-| AN-P7 | BUY/STRONG_BUY exposes **user-driven** path to draft proposal; HOLD/SELL does not auto-create an executable proposal |
-| AN-P8 | Creating a proposal still requires later human approval before any broker order |
-| AN-P9 | Docs: this file + tell-show-tell match the shipped paper behavior (no “LLM portfolio manager”) |
+Evidence: `deploy/openshift/paper-anp-acceptance.sh` + manual/UI notes. Updated 2026-11-03.
+
+| ID | Criterion | Paper evidence |
+|----|-----------|----------------|
+| AN-P1 | Broker-invalid ticker rejected before agent call | ✅ script (HTTP 400) |
+| AN-P2 | Valid trigger returns 202 and SSE shows phase progress then `analysis.complete` or clean `analysis.error` | ✅ SOXL COMPLETED via `paper-verify-analysis.sh`; SSE used by LiveAnalysisPanel |
+| AN-P3 | Completed UI shows conviction + at least analyst + debate + risk sections when agent returns them | ✅ SOXL SELL payload + script payload check |
+| AN-P4 | Cancel stops an in-flight run (status FAILED/cancelled; no silent continue) | ✅ QQQ cancel → CANCELLED / FAILED aborted |
+| AN-P5 | Cooldown prevents duplicate hammering same symbol | ✅ script (HTTP 409) |
+| AN-P6 | Discover **Deep Analyze** opens Analysis with symbol (+ plan fields when present) | ✅ code: `/analysis?symbol=&auto=1&entry=&stop=&target=` |
+| AN-P7 | BUY/STRONG_BUY exposes **user-driven** path to draft proposal; HOLD/SELL does not auto-create an executable proposal | ✅ SELL 422 + BUY fixture → proposal |
+| AN-P8 | Creating a proposal still requires later human approval before any broker order | ✅ draft response + ADR-0001 path |
+| AN-P9 | Docs: this file + tell-show-tell match the shipped paper behavior (no “LLM portfolio manager”) | ✅ |
 
 ---
 
@@ -181,18 +183,18 @@ Keyboard (target): `/` focus search, ↑↓ history, Tab phases, Esc clear.
 |------|--------|
 | Trigger / stream / cancel API | Hermes stream; prompt forbids proposal POST (OD-AN-01) |
 | `analysis_runs` table + persist | OD-AN-03 — run lifecycle + result JSON |
-| Draft Plan API | `POST /api/analysis/runs/:runId/draft-proposal` (BUY/STRONG_BUY only) |
+| Draft Plan API | `POST /api/analysis/runs/:runId/draft-proposal` (BUY/STRONG_BUY only; `LIVE_CONVICTION_BLOCKED` in LIVE) |
+| Live conviction gates (OD-AN-05) | UI + API block Draft Plan unless BUY/STRONG_BUY when `TRADING_MODE=LIVE`; PAPER uses same conviction rule with `CONVICTION_BLOCKED` |
 | Live UI | History from `GET /api/analysis/runs`; Deep Analyze → `auto=1` + plan levels; Draft Plan CTA (prototype chrome; UX vision still ahead) |
 | Skill `multi-perspective-analysis` | v0.4.0 — human = PM; JSON artifact; ad-hoc OK in paper |
-| Paper ops | `deploy/openshift/paper-verify-analysis.sh` (`--trigger SYMBOL`); `analysis_runs` table; Hermes `mcp_servers.momentum-mcp` in paper/live config (stdio) — empty MCP list → REVIEW with no payload |
+| Paper ops | `paper-verify-analysis.sh` + `paper-anp-acceptance.sh`; `analysis_runs`; Hermes `mcp_servers.momentum-mcp` (stdio) |
 
-### Still open (not blocking first paper slice)
+### Still open (not blocking paper Analysis acceptance)
 
 | Gap | Notes |
 |-----|--------|
-| Full UX redesign | See `feature-analysis-ux-journey.md` (history rail now uses `analysis_runs`) |
+| Full UX redesign (journey magazine polish) | Incremental polish landed; full vision in `feature-analysis-ux-journey.md` |
 | Auto-analysis cron | Deferred |
-| Live conviction gates | OD-AN-05 — after paper AN-P* |
 
 ---
 
@@ -204,7 +206,7 @@ Keyboard (target): `/` focus search, ↑↓ history, Tab phases, Esc clear.
 | **OD-AN-02** | Analysis **not** mandatory before every proposal in paper; strongly encouraged from Discover. | ✅ Approved |
 | **OD-AN-03** | Persist analysis runs to DB (run id, symbol, status, phases/payload, timestamps). | ✅ Approved |
 | **OD-AN-04** | Ad-hoc ticker allowed in paper (broker-validated); prefer Discover context when present. | ✅ Approved |
-| **OD-AN-05** | Keep 5-tier conviction; block Draft Plan on HOLD/UNDERWEIGHT/SELL in **live** only after paper AN-P* pass. | ✅ Approved |
+| **OD-AN-05** | Keep 5-tier conviction; block Draft Plan on HOLD/UNDERWEIGHT/SELL in **live** (`LIVE_CONVICTION_BLOCKED`). Implemented after paper AN-P* evidence. | ✅ Approved + shipped |
 
 Implementation may proceed against these decisions and paper acceptance AN-P1–P9 / AN-UX*.
 

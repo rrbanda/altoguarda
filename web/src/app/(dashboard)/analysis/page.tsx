@@ -32,6 +32,7 @@ import { cn, formatCurrency } from "@/lib/utils";
 import { Card } from "@/components/ui/Card";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { FreshnessIndicator } from "@/components/ui/FreshnessIndicator";
+import { ModeBadge } from "@/components/shell/ModeBadge";
 import {
   Dialog,
   DialogContent,
@@ -53,6 +54,10 @@ import {
   hasAnalysisContent,
   type AnalysisViewEntry,
 } from "@/lib/analysis/run-to-entry";
+import { convictionAllowsDraftPlan } from "@/lib/analysis/draft-plan-gate";
+import { fetcher } from "@/lib/api/fetcher";
+import type { TradingMode } from "@/types/trading";
+import useSWR from "swr";
 
 /* ================================================================
    Types
@@ -272,15 +277,15 @@ function getConviction(rating?: string): ConvictionTheme {
   return CONVICTION_THEMES[rating.toUpperCase()] ?? DEFAULT_CONVICTION;
 }
 
-function convictionAllowsDraftPlan(rating?: string): boolean {
-  if (!rating) return false;
-  const r = rating.toUpperCase();
-  return r === "BUY" || r === "STRONG_BUY";
-}
-
 function formatRatingWordmark(rating?: string): string {
   if (!rating) return "PENDING";
   return rating.replace(/_/g, " ");
+}
+
+function trimEphemeralLine(text: string, maxLen = 280): string {
+  const collapsed = text.replace(/\s+/g, " ").trim();
+  if (collapsed.length <= maxLen) return collapsed;
+  return `${collapsed.slice(0, maxLen - 1)}…`;
 }
 
 const DRAFT_PLAN_BUTTON_CLASS =
@@ -423,7 +428,7 @@ function AnalysisCommandBar({
           "flex items-center gap-2 rounded-xl border px-3 py-2 transition-all duration-300",
           isRunning
             ? "border-accent/50 animate-soft-pulse bg-accent/5"
-            : "border-border bg-card hover:border-border/80 focus-within:border-accent focus-within:shadow-[0_0_0_3px_var(--accent),0_0_16px_rgba(99,102,241,0.15)]"
+            : "border-border bg-card hover:border-border/80 focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20"
         )}
       >
         {isRunning ? (
@@ -717,23 +722,35 @@ function AnalysisActionsRow({
   entry,
   onRerun,
   onDraft,
+  onDelete,
   rerunDisabled,
   drafting,
+  serverTradingMode,
 }: {
   entry: AnalysisEntry;
   onRerun: () => void;
   onDraft: () => void | Promise<void>;
+  onDelete: () => void;
   rerunDisabled?: boolean;
   drafting?: boolean;
+  serverTradingMode: TradingMode;
 }) {
-  const showDraft = convictionAllowsDraftPlan(entry.convictionRating) && !entry.proposalId;
-  const mutedDraft =
-    entry.convictionRating &&
-    !convictionAllowsDraftPlan(entry.convictionRating) &&
+  const allowsDraft = convictionAllowsDraftPlan(entry.convictionRating);
+  const showDraft = allowsDraft && !entry.proposalId;
+  const showPaperMuted =
+    serverTradingMode === "PAPER" &&
+    !!entry.convictionRating &&
+    !allowsDraft &&
     !entry.proposalId;
+  const showLiveBlocked =
+    serverTradingMode === "LIVE" && !allowsDraft && !entry.proposalId;
+  const discoverHref = `/discover?symbol=${encodeURIComponent(entry.symbol)}`;
+  const blockedLabel = entry.convictionRating
+    ? formatRatingWordmark(entry.convictionRating)
+    : "pending or incomplete";
 
   return (
-    <div className="rounded-xl border border-border/50 bg-card/50 px-4 py-4 space-y-3">
+    <div className="rounded-xl border border-border/50 bg-card/50 px-4 py-4 space-y-3 animate-fade-up">
       <div className="flex flex-wrap items-center gap-2">
         {showDraft && (
           <button
@@ -750,12 +767,26 @@ function AnalysisActionsRow({
             Draft plan
           </button>
         )}
-        {mutedDraft && (
+        {showPaperMuted && (
           <span
             className="inline-flex items-center gap-2 rounded-lg border border-dashed border-border px-4 py-2 text-sm text-muted-foreground"
             title="Draft plan is available when conviction is Buy or Strong Buy"
           >
             Draft plan unavailable for {formatRatingWordmark(entry.convictionRating)}
+          </span>
+        )}
+        {showLiveBlocked && (
+          <span
+            className="inline-flex max-w-xl flex-col gap-1 rounded-lg border border-live-mode/30 bg-live-mode/5 px-4 py-2.5 text-sm text-muted-foreground"
+            role="status"
+          >
+            <span className="font-medium text-foreground/90">
+              Draft plan blocked in LIVE mode
+            </span>
+            <span className="text-[12px] leading-relaxed">
+              Conviction is {blockedLabel}. Only BUY or STRONG_BUY may draft a plan; HOLD,
+              UNDERWEIGHT, SELL, and REVIEW cannot create proposals.
+            </span>
           </span>
         )}
         {entry.proposalId && (
@@ -771,11 +802,21 @@ function AnalysisActionsRow({
           Re-run
         </button>
         <Link
-          href="/discover"
+          href={discoverHref}
           className="inline-flex items-center gap-1.5 px-2 py-2 text-sm font-medium text-muted-foreground transition-colors hover:text-accent"
         >
           Open Discover
         </Link>
+        {entry.status !== "APPROVED" && (
+          <button
+            type="button"
+            onClick={onDelete}
+            className="inline-flex items-center gap-1.5 rounded-lg px-2 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-loss/10 hover:text-loss"
+          >
+            <Trash2 className="h-4 w-4" />
+            Delete run
+          </button>
+        )}
       </div>
       {showDraft && (
         <p className="text-[11px] text-muted-foreground leading-relaxed">
@@ -790,18 +831,19 @@ function AnalysisActionsRow({
    Verdict Hero (Top of Detail Panel)
    ================================================================ */
 
-function VerdictHero({ entry, onDelete }: { entry: AnalysisEntry; onDelete: () => void }) {
+function VerdictHero({ entry }: { entry: AnalysisEntry }) {
   const conviction = getConviction(entry.convictionRating);
   const rr = rewardToRisk(entry);
   const thesis =
     entry.debateSummary?.replace(/^["']|["']$/g, "") ||
     entry.rationale?.replace(/^["']|["']$/g, "");
   const wordmark = formatRatingWordmark(entry.convictionRating);
+  const sector = entry.instrumentIdentity?.sector ?? entry.instrumentIdentity?.industry;
 
   return (
     <div
       className={cn(
-        "rounded-2xl border border-border/60 bg-card/30 p-6 md:p-8 bg-gradient-to-br transition-all duration-500 animate-fade-up",
+        "rounded-2xl border border-border/60 bg-card/30 p-6 md:p-8 bg-gradient-to-br transition-all duration-300 animate-fade-up",
         conviction.gradient
       )}
     >
@@ -809,12 +851,30 @@ function VerdictHero({ entry, onDelete }: { entry: AnalysisEntry; onDelete: () =
         <div className="min-w-0 flex-1 space-y-3">
           <p
             className={cn(
-              "text-4xl md:text-5xl font-black uppercase tracking-tight leading-none",
+              "text-4xl md:text-6xl font-black uppercase tracking-tight leading-none animate-fade-up",
               conviction.text
             )}
           >
             {wordmark}
           </p>
+          {(entry.companyName || sector) && (
+            <p className="text-sm text-muted-foreground">
+              {entry.companyName && (
+                <span className="font-medium text-foreground/80">{entry.companyName}</span>
+              )}
+              {entry.companyName && sector && <span className="text-border"> · </span>}
+              {sector && <span>{sector}</span>}
+              {entry.timeHorizon && (
+                <>
+                  <span className="text-border"> · </span>
+                  <span className="inline-flex items-center gap-1">
+                    <Clock className="h-3 w-3" />
+                    {entry.timeHorizon}
+                  </span>
+                </>
+              )}
+            </p>
+          )}
           {thesis ? (
             <p className="max-w-2xl text-base md:text-lg leading-relaxed text-foreground/90">
               {thesis}
@@ -866,21 +926,6 @@ function VerdictHero({ entry, onDelete }: { entry: AnalysisEntry; onDelete: () =
             <span className="text-[11px] text-muted-foreground">
               {entry.confidence} confidence
             </span>
-          )}
-          {entry.timeHorizon && (
-            <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
-              <Clock className="h-3 w-3" />
-              {entry.timeHorizon}
-            </span>
-          )}
-          {entry.status !== "APPROVED" && (
-            <button
-              onClick={onDelete}
-              className="mt-1 flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-loss/10 hover:text-loss"
-              title="Delete analysis"
-            >
-              <Trash2 className="h-3 w-3" /> Delete run
-            </button>
           )}
         </div>
       </div>
@@ -1134,10 +1179,10 @@ function DebatePhaseDetail({ entry }: { entry: AnalysisEntry }) {
 
       {/* Research synthesis */}
       {entry.debateSummary && (
-        <div className="rounded-xl border border-violet-500/20 bg-violet-500/5 p-4 space-y-2">
+        <div className="rounded-xl border border-border/60 bg-muted/20 p-4 space-y-2">
           <div className="flex items-center gap-2">
-            <Scale className="h-4 w-4 text-violet-500" />
-            <h4 className="text-xs font-bold uppercase tracking-wider text-violet-500">
+            <Scale className="h-4 w-4 text-foreground/70" />
+            <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
               Research Manager Synthesis
             </h4>
           </div>
@@ -1168,20 +1213,27 @@ function RiskPhaseDetail({ assessment }: { assessment: RiskAssessment }) {
         </div>
       </div>
 
-      {/* Risk cards */}
-      <div className="grid gap-3 sm:grid-cols-3 stagger-children">
+      {/* Risk perspectives — equal columns */}
+      <div className="grid gap-3 sm:grid-cols-3 sm:items-stretch">
         {perspectives.map(({ key, data, icon: Icon, color, bgColor, borderColor, label }) => (
-          <div key={key} className={cn("rounded-xl border p-3.5 space-y-2", borderColor, bgColor)}>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5">
-                <Icon className={cn("h-3.5 w-3.5", color)} />
+          <div
+            key={key}
+            className={cn(
+              "flex min-h-[140px] flex-col rounded-xl border p-4 space-y-2.5",
+              borderColor,
+              bgColor
+            )}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Icon className={cn("h-4 w-4 shrink-0", color)} />
                 <span className={cn("text-xs font-bold uppercase tracking-wide", color)}>
                   {label}
                 </span>
               </div>
               <span
                 className={cn(
-                  "rounded-md px-2 py-0.5 text-[10px] font-bold uppercase",
+                  "shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase max-w-[48%] text-right leading-tight",
                   data!.recommendation?.toLowerCase().includes("proceed") || data!.recommendation?.toLowerCase().includes("buy")
                     ? "bg-emerald-500/20 text-emerald-500"
                     : data!.recommendation?.toLowerCase().includes("pass") || data!.recommendation?.toLowerCase().includes("reject")
@@ -1192,7 +1244,12 @@ function RiskPhaseDetail({ assessment }: { assessment: RiskAssessment }) {
                 {data!.recommendation}
               </span>
             </div>
-            <p className="text-xs leading-relaxed text-foreground/70">{data!.reasoning}</p>
+            <p className="text-sm leading-relaxed text-foreground/80 flex-1">{data!.reasoning}</p>
+            {data!.perspective && (
+              <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                {data!.perspective}
+              </p>
+            )}
           </div>
         ))}
       </div>
@@ -1486,13 +1543,18 @@ function LiveAnalysisPanel({
     return m > 0 ? `${m}m ${sec}s` : `${sec}s`;
   };
 
-  // Find the active phase's config for the detail card
-  const activePhaseConfig = stream.currentPhase
-    ? LIVE_PHASES.find((p) => p.key === stream.currentPhase)
-    : null;
+  // Active phase detail is rendered inline on the journey rail
   const activePhaseState = stream.currentPhase
     ? stream.phases.find((p) => p.key === stream.currentPhase)
     : null;
+
+  const ephemeralLine = stream.agentThinking
+    ? trimEphemeralLine(stream.agentThinking)
+    : stream.agentWriting
+      ? trimEphemeralLine(stream.agentWriting)
+      : null;
+
+  const recentTools = activePhaseState?.tools.slice(-3) ?? [];
 
   return (
     <div className="space-y-5 animate-fade-up">
@@ -1562,120 +1624,103 @@ function LiveAnalysisPanel({
         </div>
       </div>
 
-      {/* Persona Pipeline */}
-      <div className="grid grid-cols-3 gap-3 sm:grid-cols-6">
-        {LIVE_PHASES.map((phase) => {
-          const phaseState = stream.phases.find((p) => p.key === phase.key);
-          const status = phaseState?.status ?? "pending";
-          const isCurrent = stream.currentPhase === phase.key;
-
-          return (
-            <div
-              key={phase.key}
-              className={cn(
-                "flex flex-col items-center gap-1.5 rounded-xl border p-2.5 transition-all duration-500",
-                status === "complete"
-                  ? cn("border-transparent", phase.bgColor + "/5")
-                  : isCurrent
-                    ? "border-accent/30 bg-accent/5 shadow-sm"
-                    : "border-border/20 opacity-40"
-              )}
+      {/* Journey rail — 6 stations; active station expands */}
+      <div className="rounded-xl border border-border bg-card p-3 sm:p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Committee journey
+          </span>
+          {onCancel && !stream.isComplete && (
+            <button
+              onClick={onCancel}
+              className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1 text-[11px] font-semibold text-red-500 transition-colors hover:bg-red-500/20 sm:hidden"
+              type="button"
             >
-              <PersonaAvatar phaseKey={phase.key} status={status} size={36} />
-              <span
+              <StopCircle className="h-3 w-3" />
+              Stop
+            </button>
+          )}
+        </div>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
+          {LIVE_PHASES.map((phase) => {
+            const phaseState = stream.phases.find((p) => p.key === phase.key);
+            const status = phaseState?.status ?? "pending";
+            const isCurrent = stream.currentPhase === phase.key;
+            const elapsedSec =
+              status === "complete" &&
+              phaseState?.completedAt &&
+              phaseState.startedAt
+                ? Math.max(0, Math.round((phaseState.completedAt - phaseState.startedAt) / 1000))
+                : null;
+
+            return (
+              <div
+                key={phase.key}
                 className={cn(
-                  "text-[10px] font-semibold text-center leading-tight",
-                  status === "complete" ? phase.color : isCurrent ? "text-foreground" : "text-muted-foreground/40"
+                  "flex flex-col rounded-xl border transition-all duration-300 animate-fade-up",
+                  isCurrent && status === "active"
+                    ? "flex-[2] min-w-0 border-accent/40 bg-accent/5 p-3 sm:p-4"
+                    : status === "complete"
+                      ? cn("flex-1 min-w-0 p-2", phase.bgColor + "/5 border-transparent")
+                      : "flex-1 min-w-0 border-border/30 p-2 opacity-45"
                 )}
               >
-                {phase.shortLabel}
-              </span>
-              {status === "complete" && phaseState?.completedAt && phaseState.startedAt && (
-                <span className="text-[9px] text-muted-foreground tabular-nums">
-                  {((phaseState.completedAt - phaseState.startedAt) / 1000).toFixed(0)}s
-                </span>
-              )}
-              {isCurrent && (
-                <span className="h-1 w-1 rounded-full bg-accent animate-pulse" />
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Active Phase Detail Card */}
-      {activePhaseConfig && activePhaseState && activePhaseState.status === "active" && (
-        <Card className="overflow-hidden p-0 animate-fade-up">
-          <div className={cn("h-1", activePhaseConfig.bgColor)} />
-          <div className="p-4 space-y-3">
-            {/* Phase header */}
-            <div className="flex items-center gap-3">
-              <PersonaAvatar phaseKey={activePhaseConfig.key} status="active" size={48} />
-              <div className="flex-1 min-w-0">
-                <h3 className={cn("text-sm font-bold", activePhaseConfig.color)}>
-                  {activePhaseConfig.label}
-                </h3>
-                <p className="text-[11px] text-muted-foreground">
-                  {activePhaseState.currentActivity ?? activePhaseConfig.description}
-                </p>
-              </div>
-              <Loader2 className={cn("h-4 w-4 animate-spin", activePhaseConfig.color)} />
-            </div>
-
-            {/* Tool calls list */}
-            {activePhaseState.tools.length > 0 && (
-              <div className="space-y-1">
-                {activePhaseState.tools.slice(-5).map((tool, i) => (
-                  <div key={i} className="flex items-center gap-2 text-xs">
-                    {tool.status === "complete" ? (
-                      <CheckCircle2 className="h-3 w-3 text-emerald-500 shrink-0" />
-                    ) : (
-                      <Loader2 className="h-3 w-3 text-accent animate-spin shrink-0" />
+                <div className="flex items-center gap-2">
+                  <PersonaAvatar phaseKey={phase.key} status={status} size={isCurrent ? 40 : 32} />
+                  <div className="min-w-0 flex-1">
+                    <p
+                      className={cn(
+                        "text-[10px] font-bold leading-tight truncate",
+                        status === "complete" ? phase.color : isCurrent ? "text-foreground" : "text-muted-foreground"
+                      )}
+                    >
+                      {phase.shortLabel}
+                    </p>
+                    {elapsedSec != null && (
+                      <p className="text-[9px] tabular-nums text-muted-foreground">{elapsedSec}s</p>
                     )}
-                    <span className="font-mono text-[10px] text-muted-foreground truncate">
-                      {tool.name}
-                    </span>
-                    {tool.preview && tool.preview !== tool.name && (
-                      <span className="text-[10px] text-foreground/60 truncate flex-1">
-                        — {tool.preview}
-                      </span>
-                    )}
-                    {tool.duration != null && (
-                      <span className="text-[10px] text-muted-foreground tabular-nums shrink-0">
-                        {tool.duration.toFixed(1)}s
-                      </span>
+                    {isCurrent && status === "active" && (
+                      <p className="text-[10px] text-muted-foreground line-clamp-2 mt-0.5">
+                        {phaseState?.currentActivity ?? phase.description}
+                      </p>
                     )}
                   </div>
-                ))}
+                  {isCurrent && status === "active" && (
+                    <Loader2 className={cn("h-4 w-4 shrink-0 animate-spin", phase.color)} />
+                  )}
+                </div>
+
+                {isCurrent && status === "active" && recentTools.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-1.5 border-t border-border/40 pt-2">
+                    {recentTools.map((tool, i) => (
+                      <span
+                        key={`${tool.name}-${i}`}
+                        className="inline-flex max-w-full items-center gap-1 rounded-md bg-muted/50 px-2 py-0.5 font-mono text-[10px] text-muted-foreground"
+                        title={tool.preview || tool.name}
+                      >
+                        {tool.status === "complete" ? (
+                          <CheckCircle2 className="h-2.5 w-2.5 shrink-0 text-emerald-500" />
+                        ) : (
+                          <Loader2 className="h-2.5 w-2.5 shrink-0 animate-spin text-accent" />
+                        )}
+                        <span className="truncate">{tool.name}</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-        </Card>
-      )}
-
-      {/* Agent thinking bubble */}
-      {stream.agentThinking && (
-        <div className="rounded-xl border border-violet-500/20 bg-violet-500/5 px-4 py-3 animate-fade-up">
-          <div className="flex items-start gap-2">
-            <Brain className="h-3.5 w-3.5 text-violet-500 shrink-0 mt-0.5" />
-            <p className="text-xs italic text-foreground/60 leading-relaxed">
-              {stream.agentThinking}
-            </p>
-          </div>
+            );
+          })}
         </div>
-      )}
 
-      {/* Agent writing bubble */}
-      {stream.agentWriting && !stream.agentThinking && (
-        <div className="rounded-xl border border-border/50 bg-muted/20 px-4 py-3">
-          <div className="flex items-start gap-2">
-            <Sparkles className="h-3.5 w-3.5 text-accent shrink-0 mt-0.5" />
-            <p className="text-xs text-foreground/60 leading-relaxed truncate">
-              {stream.agentWriting}
-            </p>
-          </div>
-        </div>
-      )}
+        {ephemeralLine && !stream.isComplete && (
+          <p className="text-[11px] italic text-foreground/60 leading-snug line-clamp-2 border-t border-border/40 pt-2">
+            {ephemeralLine}
+          </p>
+        )}
+      </div>
+
+      {/* Legacy active card removed — detail lives in expanded rail station */}
 
       {/* Error state */}
       {stream.error && (
@@ -1792,6 +1837,12 @@ function AnalysisPageSkeleton() {
 
 function AnalysisPageInner() {
   const searchParams = useSearchParams();
+  const { data: serverModeData } = useSWR<{ mode: string }>(
+    "/api/settings/mode",
+    fetcher
+  );
+  const serverTradingMode: TradingMode =
+    serverModeData?.mode?.toUpperCase() === "LIVE" ? "LIVE" : "PAPER";
   const { data, isLoading, mutate } = usePersistedAnalysisRuns();
   const { trigger: triggerAnalysis, isMutating: isTriggering } = useTriggerAnalysis();
   const { trigger: cancelAnalysis } = useCancelAnalysis();
@@ -2057,11 +2108,16 @@ function AnalysisPageInner() {
       </div>
 
       {/* Header */}
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">Analysis</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Your AI investment committee
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-2xl font-bold text-foreground">Analysis</h1>
+            <ModeBadge />
+          </div>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Your AI investment committee
+          </p>
+        </div>
       </div>
 
       {/* Master/Detail Grid */}
@@ -2120,37 +2176,17 @@ function AnalysisPageInner() {
                 fromDiscover={discoverHandoff && selected.symbol === urlSymbol}
               />
 
-              <VerdictHero
-                entry={selected}
-                onDelete={() => setDeleteTarget({ id: selected.runId, symbol: selected.symbol })}
-              />
-
-              {hasAnyAnalysis(selected) && (
-                <PipelineJourney
-                  entry={selected}
-                  activePhase={activePhase}
-                  onSelectPhase={setActivePhase}
-                />
-              )}
-
-              {activePhase && hasAnyAnalysis(selected) && (
-                <Card className="p-5">
-                  <PhaseDetail entry={selected} phase={activePhase} />
-                </Card>
-              )}
-
-              {!activePhase && hasAnyAnalysis(selected) && (
-                <div className="rounded-xl border border-border/50 bg-muted/10 p-4 text-center text-sm text-muted-foreground">
-                  <Sparkles className="h-4 w-4 inline-block mr-1.5 text-accent" />
-                  Click any phase in the pipeline above to read the analyst&apos;s report
-                </div>
-              )}
+              <VerdictHero entry={selected} />
 
               <AnalysisActionsRow
                 entry={selected}
+                serverTradingMode={serverTradingMode}
                 rerunDisabled={!!runningSymbol}
                 drafting={draftingPlan}
                 onRerun={() => handleTriggerAnalysis(selected.symbol)}
+                onDelete={() =>
+                  setDeleteTarget({ id: selected.runId, symbol: selected.symbol })
+                }
                 onDraft={async () => {
                   try {
                     setDraftingPlan(true);
@@ -2170,6 +2206,30 @@ function AnalysisPageInner() {
                   }
                 }}
               />
+
+              {hasAnyAnalysis(selected) && (
+                <PipelineJourney
+                  entry={selected}
+                  activePhase={activePhase}
+                  onSelectPhase={setActivePhase}
+                />
+              )}
+
+              {activePhase && hasAnyAnalysis(selected) && (
+                <div
+                  key={activePhase}
+                  className="rounded-xl border border-border/60 bg-card/40 p-5 animate-fade-up"
+                >
+                  <PhaseDetail entry={selected} phase={activePhase} />
+                </div>
+              )}
+
+              {!activePhase && hasAnyAnalysis(selected) && (
+                <div className="rounded-xl border border-border/50 bg-muted/10 p-4 text-center text-sm text-muted-foreground">
+                  <Sparkles className="h-4 w-4 inline-block mr-1.5 text-accent" />
+                  Click any phase in the pipeline above to read the analyst&apos;s report
+                </div>
+              )}
 
               {!hasAnyAnalysis(selected) && (
                 <Card className="p-6 text-center space-y-3">

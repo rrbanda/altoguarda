@@ -5,6 +5,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/api/auth-guard";
+import { getServerTradingMode } from "@/lib/server/trading-mode";
 import { draftProposalFromAnalysisRun } from "@/lib/services/analysis-run-service";
 
 export async function POST(
@@ -26,6 +27,7 @@ export async function POST(
       riskGateDecision:
         "riskGateDecision" in result ? result.riskGateDecision : undefined,
       alreadyExists: result.alreadyExists,
+      tradingMode: getServerTradingMode(),
       message: result.alreadyExists
         ? "Proposal already exists for this analysis run"
         : "Draft proposal created — human approval still required before any order",
@@ -36,8 +38,15 @@ export async function POST(
     if (code === "NOT_FOUND") {
       return NextResponse.json({ error: message }, { status: 404 });
     }
-    if (code === "CONVICTION_BLOCKED" || code === "MISSING_LEVELS") {
-      return NextResponse.json({ error: message, code }, { status: 422 });
+    if (
+      code === "CONVICTION_BLOCKED" ||
+      code === "LIVE_CONVICTION_BLOCKED" ||
+      code === "MISSING_LEVELS"
+    ) {
+      return NextResponse.json(
+        { error: message, code, tradingMode: getServerTradingMode() },
+        { status: 422 }
+      );
     }
     console.error(`[analysis/draft-proposal] ${runId}:`, err);
     return NextResponse.json({ error: message }, { status: 500 });
