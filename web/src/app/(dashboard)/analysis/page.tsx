@@ -11,27 +11,19 @@ import {
   DollarSign,
   MessageCircle,
   Newspaper,
-  TrendingUp,
-  TrendingDown,
   Scale,
-  Flame,
   Shield,
   Lightbulb,
   Clock,
   Search,
   Loader2,
   AlertTriangle,
-  CheckCircle2,
-  Circle,
-  Microscope,
-  Sparkles,
   ArrowRight,
   Trash2,
   StopCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn, formatCurrency } from "@/lib/utils";
-import { Card } from "@/components/ui/Card";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { FreshnessIndicator } from "@/components/ui/FreshnessIndicator";
 import { ModeBadge } from "@/components/shell/ModeBadge";
@@ -934,48 +926,19 @@ function PipelineJourney({
    ================================================================ */
 
 function AnalystPhaseDetail({ report, phase }: { report: AnalystReport; phase: PhaseConfig }) {
-  const Icon = phase.icon;
   return (
-    <div className="space-y-4 animate-fade-up">
-      {/* Persona header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className={cn("rounded-lg p-2", phase.bgColor + "/10")}>
-            <Icon className={cn("h-5 w-5", phase.color)} />
-          </div>
-          <div>
-            <h3 className={cn("text-sm font-bold", phase.color)}>{phase.label}</h3>
-            <p className="text-[11px] text-muted-foreground">{phase.description}</p>
-          </div>
-        </div>
+    <div className="analysis-phase-crossfade space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className={cn("text-sm font-bold uppercase tracking-wide", phase.color)}>{phase.label}</h3>
         {report.score && (
-          <span
-            className={cn(
-              "rounded-lg px-3 py-1.5 text-sm font-bold",
-              phase.bgColor + "/10",
-              phase.color
-            )}
-          >
-            {report.score}
-          </span>
+          <span className="text-sm font-bold tabular-nums text-foreground">{report.score}</span>
         )}
       </div>
-
-      {/* Summary */}
-      <p className="text-sm leading-relaxed text-foreground/80">{report.summary}</p>
-
-      {/* Signals */}
+      <blockquote className="analysis-magazine__pullquote">{report.summary}</blockquote>
       {report.signals && report.signals.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
+        <div className="analysis-magazine__signals">
           {report.signals.map((s, i) => (
-            <span
-              key={i}
-              className={cn(
-                "rounded-full border px-2.5 py-0.5 text-[11px] font-medium",
-                phase.borderColor,
-                phase.color
-              )}
-            >
+            <span key={i} className="analysis-magazine__signal">
               {s}
             </span>
           ))}
@@ -987,56 +950,30 @@ function AnalystPhaseDetail({ report, phase }: { report: AnalystReport; phase: P
 
 function DebatePhaseDetail({ entry }: { entry: AnalysisEntry }) {
   return (
-    <div className="space-y-5 animate-fade-up">
-      {/* Persona header */}
-      <div className="flex items-center gap-3">
-        <div className="rounded-lg bg-rose-500/10 p-2">
-          <Scale className="h-5 w-5 text-rose-500" />
-        </div>
-        <div>
-          <h3 className="text-sm font-bold text-rose-500">Bull/Bear Adversarial Debate</h3>
-          <p className="text-[11px] text-muted-foreground">2-round debate + Research Manager synthesis</p>
-        </div>
-      </div>
-
-      {/* Two-column bull/bear */}
+    <div className="analysis-phase-crossfade space-y-4">
+      <h3 className="text-sm font-bold uppercase tracking-wide text-foreground/90">Bull / Bear debate</h3>
       {(entry.bullCase || entry.bearCase) && (
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="analysis-magazine__debate">
           {entry.bullCase && (
-            <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4 space-y-2">
-              <div className="flex items-center gap-2">
-                <TrendingUp className="h-4 w-4 text-emerald-500" />
-                <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-500">
-                  Bull Case
-                </h4>
-              </div>
-              <p className="text-sm leading-relaxed text-foreground/80">{entry.bullCase}</p>
+            <div className="analysis-magazine__debate-col analysis-magazine__debate-col--bull">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-profit mb-2">Bull</p>
+              <p className="analysis-magazine__prose">{entry.bullCase}</p>
             </div>
           )}
           {entry.bearCase && (
-            <div className="rounded-xl border border-red-500/20 bg-red-500/5 p-4 space-y-2">
-              <div className="flex items-center gap-2">
-                <TrendingDown className="h-4 w-4 text-red-500" />
-                <h4 className="text-xs font-bold uppercase tracking-wider text-red-500">
-                  Bear Case
-                </h4>
-              </div>
-              <p className="text-sm leading-relaxed text-foreground/80">{entry.bearCase}</p>
+            <div className="analysis-magazine__debate-col analysis-magazine__debate-col--bear">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-loss mb-2">Bear</p>
+              <p className="analysis-magazine__prose">{entry.bearCase}</p>
             </div>
           )}
         </div>
       )}
-
-      {/* Research synthesis */}
       {entry.debateSummary && (
-        <div className="rounded-xl border border-border/60 bg-muted/20 p-4 space-y-2">
-          <div className="flex items-center gap-2">
-            <Scale className="h-4 w-4 text-foreground/70" />
-            <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-              Research Manager Synthesis
-            </h4>
-          </div>
-          <p className="text-sm leading-relaxed text-foreground/80">{entry.debateSummary}</p>
+        <div className="analysis-magazine__synthesis">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+            Synthesis
+          </span>
+          <p className="mt-1 analysis-magazine__prose">{entry.debateSummary}</p>
         </div>
       )}
     </div>
@@ -1045,72 +982,35 @@ function DebatePhaseDetail({ entry }: { entry: AnalysisEntry }) {
 
 function RiskPhaseDetail({ assessment }: { assessment: RiskAssessment }) {
   const perspectives = [
-    { key: "aggressive", data: assessment.aggressive, icon: Flame, color: "text-orange-500", bgColor: "bg-orange-500/10", borderColor: "border-orange-500/20", label: "Aggressive" },
-    { key: "conservative", data: assessment.conservative, icon: Shield, color: "text-blue-500", bgColor: "bg-blue-500/10", borderColor: "border-blue-500/20", label: "Conservative" },
-    { key: "neutral", data: assessment.neutral, icon: Scale, color: "text-violet-500", bgColor: "bg-violet-500/10", borderColor: "border-violet-500/20", label: "Neutral" },
+    { key: "aggressive", data: assessment.aggressive, label: "Aggressive" },
+    { key: "conservative", data: assessment.conservative, label: "Conservative" },
+    { key: "neutral", data: assessment.neutral, label: "Neutral" },
   ].filter((p) => p.data);
 
   return (
-    <div className="space-y-4 animate-fade-up">
-      {/* Persona header */}
-      <div className="flex items-center gap-3">
-        <div className="rounded-lg bg-orange-500/10 p-2">
-          <Shield className="h-5 w-5 text-orange-500" />
-        </div>
-        <div>
-          <h3 className="text-sm font-bold text-orange-500">3-Way Risk Assessment Panel</h3>
-          <p className="text-[11px] text-muted-foreground">Aggressive, Conservative, and Neutral perspectives</p>
-        </div>
-      </div>
-
-      {/* Risk perspectives — equal columns */}
-      <div className="grid gap-3 sm:grid-cols-3 sm:items-stretch">
-        {perspectives.map(({ key, data, icon: Icon, color, bgColor, borderColor, label }) => (
-          <div
-            key={key}
-            className={cn(
-              "flex min-h-[140px] flex-col rounded-xl border p-4 space-y-2.5",
-              borderColor,
-              bgColor
-            )}
-          >
+    <div className="analysis-phase-crossfade space-y-4">
+      <h3 className="text-sm font-bold uppercase tracking-wide text-foreground/90">Risk panel</h3>
+      <div className="analysis-magazine__risk-grid">
+        {perspectives.map(({ key, data, label }) => (
+          <div key={key} className="analysis-magazine__risk-panel">
             <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <Icon className={cn("h-4 w-4 shrink-0", color)} />
-                <span className={cn("text-xs font-bold uppercase tracking-wide", color)}>
-                  {label}
-                </span>
-              </div>
-              <span
-                className={cn(
-                  "shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase max-w-[48%] text-right leading-tight",
-                  data!.recommendation?.toLowerCase().includes("proceed") || data!.recommendation?.toLowerCase().includes("buy")
-                    ? "bg-emerald-500/20 text-emerald-500"
-                    : data!.recommendation?.toLowerCase().includes("pass") || data!.recommendation?.toLowerCase().includes("reject")
-                      ? "bg-red-500/20 text-red-500"
-                      : "bg-amber-500/20 text-amber-500"
-                )}
-              >
+              <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                {label}
+              </span>
+              <span className="text-[10px] font-bold uppercase text-foreground/80 text-right leading-tight">
                 {data!.recommendation}
               </span>
             </div>
-            <p className="text-sm leading-relaxed text-foreground/80 flex-1">{data!.reasoning}</p>
-            {data!.perspective && (
-              <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                {data!.perspective}
-              </p>
-            )}
+            <p className="analysis-magazine__prose flex-1">{data!.reasoning}</p>
           </div>
         ))}
       </div>
-
-      {/* Consensus */}
       {assessment.consensus && (
-        <div className="rounded-lg border border-border/50 bg-muted/30 px-4 py-3">
-          <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-            Consensus:
+        <div className="analysis-magazine__synthesis">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+            Consensus
           </span>
-          <p className="mt-1 text-sm text-foreground/80">{assessment.consensus}</p>
+          <p className="mt-1 analysis-magazine__prose">{assessment.consensus}</p>
         </div>
       )}
     </div>
@@ -1119,53 +1019,19 @@ function RiskPhaseDetail({ assessment }: { assessment: RiskAssessment }) {
 
 function LessonsPhaseDetail({ lessons }: { lessons: PastLesson[] }) {
   return (
-    <div className="space-y-4 animate-fade-up">
-      {/* Persona header */}
-      <div className="flex items-center gap-3">
-        <div className="rounded-lg bg-yellow-500/10 p-2">
-          <Lightbulb className="h-5 w-5 text-yellow-500" />
-        </div>
-        <div>
-          <h3 className="text-sm font-bold text-yellow-500">Past Lessons Recalled</h3>
-          <p className="text-[11px] text-muted-foreground">
-            Historical trades the AI recalled to inform this analysis
-          </p>
-        </div>
-      </div>
-
-      <div className="space-y-2 stagger-children">
+    <div className="analysis-phase-crossfade space-y-3">
+      <h3 className="text-sm font-bold uppercase tracking-wide text-foreground/90">Past lessons</h3>
+      <div className="space-y-3">
         {lessons.map((lesson, i) => {
           const rMult = Number(lesson.rMultiple) || 0;
           return (
-            <div key={i} className="rounded-lg border border-border/50 bg-muted/20 px-4 py-3 space-y-1.5">
-              <div className="flex items-center gap-2 text-xs">
-                <span className="font-bold text-foreground">{lesson.symbol}</span>
-                <span className="rounded bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                  {lesson.setupType}
-                </span>
-                <span
-                  className={cn(
-                    "font-mono font-bold",
-                    rMult >= 0 ? "text-emerald-500" : "text-red-500"
-                  )}
-                >
-                  {rMult >= 0 ? "+" : ""}{rMult.toFixed(1)}R
-                </span>
-                <span
-                  className={cn(
-                    "rounded px-1.5 py-0.5 text-[10px] font-bold uppercase",
-                    lesson.thesisOutcome === "CONFIRMED"
-                      ? "bg-emerald-500/15 text-emerald-500"
-                      : lesson.thesisOutcome === "INVALIDATED"
-                        ? "bg-red-500/15 text-red-500"
-                        : "bg-amber-500/15 text-amber-500"
-                  )}
-                >
-                  {lesson.thesisOutcome}
-                </span>
-              </div>
-              <p className="text-sm leading-relaxed text-foreground/70">{lesson.lesson}</p>
-            </div>
+            <blockquote key={i} className="analysis-magazine__pullquote">
+              <span className="block text-[10px] font-bold uppercase tracking-wide text-muted-foreground mb-1">
+                {lesson.symbol} · {lesson.setupType} · {rMult >= 0 ? "+" : ""}
+                {rMult.toFixed(1)}R · {lesson.thesisOutcome}
+              </span>
+              {lesson.lesson}
+            </blockquote>
           );
         })}
       </div>
@@ -1224,157 +1090,10 @@ function PhaseDetail({
  */
 const LIVE_PHASES = PHASES.filter((p) => p.key !== "lessons");
 
-/* ── Analyst Persona SVG Avatars ─────────────────────────── */
-
-function PersonaAvatar({
-  phaseKey,
-  status,
-  size = 40,
-}: {
-  phaseKey: string;
-  status: "pending" | "active" | "complete";
-  size?: number;
-}) {
-  const isActive = status === "active";
-  const isComplete = status === "complete";
-  const isPending = status === "pending";
-
-  const animClass = isActive ? "animate-persona-working" : "";
-  const opacity = isPending ? 0.25 : 1;
-
-  // Each persona has a unique SVG silhouette
-  switch (phaseKey) {
-    case "technical":
-      return (
-        <svg width={size} height={size} viewBox="0 0 40 40" className={animClass} style={{ opacity }}>
-          {/* Analyst with chart */}
-          <circle cx="20" cy="12" r="6" fill="currentColor" className="text-blue-500" />
-          <rect x="12" y="20" width="16" height="12" rx="3" fill="currentColor" className="text-blue-500" />
-          {/* Glasses */}
-          <circle cx="17" cy="11" r="2.5" fill="none" stroke="currentColor" strokeWidth="0.8" className="text-blue-300" />
-          <circle cx="23" cy="11" r="2.5" fill="none" stroke="currentColor" strokeWidth="0.8" className="text-blue-300" />
-          <line x1="19.5" y1="11" x2="20.5" y2="11" stroke="currentColor" strokeWidth="0.6" className="text-blue-300" />
-          {/* Mini chart */}
-          <polyline
-            points="3,36 8,30 13,33 18,28 23,32 28,26 33,29 38,24"
-            fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"
-            className={cn("text-blue-400", isActive && "animate-chart-draw")}
-          />
-          {isComplete && <circle cx="34" cy="6" r="4" fill="currentColor" className="text-emerald-500" />}
-          {isComplete && <polyline points="32,6 33.5,7.5 36,4.5" fill="none" stroke="white" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />}
-        </svg>
-      );
-
-    case "fundamental":
-      return (
-        <svg width={size} height={size} viewBox="0 0 40 40" className={animClass} style={{ opacity }}>
-          {/* Suited analyst */}
-          <circle cx="20" cy="11" r="6" fill="currentColor" className="text-emerald-500" />
-          <path d="M12 20 C12 20 14 18 20 18 C26 18 28 20 28 20 L28 32 L12 32 Z" fill="currentColor" className="text-emerald-500" />
-          {/* Tie */}
-          <polygon points="19,18 21,18 20.5,24 19.5,24" fill="currentColor" className="text-emerald-300" />
-          {/* Dollar sign */}
-          <text x="6" y="38" fontSize="10" fontWeight="bold" fill="currentColor" className={cn("text-emerald-400", isActive && "animate-pulse")}>$</text>
-          {/* Spreadsheet lines */}
-          <line x1="30" y1="24" x2="38" y2="24" stroke="currentColor" strokeWidth="1" className="text-emerald-300/60" />
-          <line x1="30" y1="28" x2="36" y2="28" stroke="currentColor" strokeWidth="1" className="text-emerald-300/60" />
-          <line x1="30" y1="32" x2="37" y2="32" stroke="currentColor" strokeWidth="1" className="text-emerald-300/60" />
-          {isComplete && <circle cx="34" cy="6" r="4" fill="currentColor" className="text-emerald-500" />}
-          {isComplete && <polyline points="32,6 33.5,7.5 36,4.5" fill="none" stroke="white" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />}
-        </svg>
-      );
-
-    case "sentiment":
-      return (
-        <svg width={size} height={size} viewBox="0 0 40 40" className={animClass} style={{ opacity }}>
-          {/* Analyst with pulse */}
-          <circle cx="20" cy="12" r="6" fill="currentColor" className="text-violet-500" />
-          <rect x="12" y="20" width="16" height="12" rx="3" fill="currentColor" className="text-violet-500" />
-          {/* Headphones */}
-          <path d="M12 12 C12 6 28 6 28 12" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-violet-300" />
-          <rect x="10" y="10" width="3" height="5" rx="1" fill="currentColor" className="text-violet-300" />
-          <rect x="27" y="10" width="3" height="5" rx="1" fill="currentColor" className="text-violet-300" />
-          {/* Pulse wave */}
-          <polyline
-            points="2,36 7,36 9,30 11,38 13,36 18,36 20,32 22,38 24,36 29,36 31,33 33,37 35,36 38,36"
-            fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round"
-            className={cn("text-violet-400", isActive && "animate-pulse-wave")}
-          />
-          {isComplete && <circle cx="34" cy="6" r="4" fill="currentColor" className="text-emerald-500" />}
-          {isComplete && <polyline points="32,6 33.5,7.5 36,4.5" fill="none" stroke="white" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />}
-        </svg>
-      );
-
-    case "news":
-      return (
-        <svg width={size} height={size} viewBox="0 0 40 40" className={animClass} style={{ opacity }}>
-          {/* Reporter with mic */}
-          <circle cx="20" cy="11" r="6" fill="currentColor" className="text-amber-500" />
-          <rect x="12" y="19" width="16" height="12" rx="3" fill="currentColor" className="text-amber-500" />
-          {/* Microphone */}
-          <rect x="28" y="16" width="3" height="8" rx="1.5" fill="currentColor" className="text-amber-300" />
-          <line x1="29.5" y1="24" x2="29.5" y2="28" stroke="currentColor" strokeWidth="1" className="text-amber-300" />
-          {/* Headline ticker */}
-          <rect x="2" y="34" width="36" height="4" rx="1" fill="currentColor" className="text-amber-500/20" />
-          <rect
-            x="4" y="35" width="12" height="2" rx="0.5"
-            fill="currentColor"
-            className={cn("text-amber-400", isActive && "animate-ticker-scroll")}
-          />
-          {isComplete && <circle cx="34" cy="6" r="4" fill="currentColor" className="text-emerald-500" />}
-          {isComplete && <polyline points="32,6 33.5,7.5 36,4.5" fill="none" stroke="white" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />}
-        </svg>
-      );
-
-    case "debate":
-      return (
-        <svg width={size} height={size} viewBox="0 0 40 40" className={animClass} style={{ opacity }}>
-          {/* Two figures debating */}
-          <circle cx="12" cy="10" r="5" fill="currentColor" className="text-emerald-500" />
-          <rect x="7" y="17" width="10" height="10" rx="2" fill="currentColor" className="text-emerald-500" />
-          <circle cx="28" cy="10" r="5" fill="currentColor" className="text-red-500" />
-          <rect x="23" y="17" width="10" height="10" rx="2" fill="currentColor" className="text-red-500" />
-          {/* Speech bubbles */}
-          <path d="M18 8 L22 6 L22 12 Z" fill="currentColor" className={cn("text-emerald-400", isActive && "animate-pulse")} />
-          <path d="M22 14 L18 12 L18 18 Z" fill="currentColor" className={cn("text-red-400", isActive && "animate-pulse")} />
-          {/* Scale */}
-          <line x1="15" y1="34" x2="25" y2="34" stroke="currentColor" strokeWidth="1.5" className="text-rose-400" />
-          <polygon points="20,30 17,34 23,34" fill="currentColor" className="text-rose-400" />
-          {isComplete && <circle cx="34" cy="6" r="4" fill="currentColor" className="text-emerald-500" />}
-          {isComplete && <polyline points="32,6 33.5,7.5 36,4.5" fill="none" stroke="white" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />}
-        </svg>
-      );
-
-    case "risk":
-      return (
-        <svg width={size} height={size} viewBox="0 0 40 40" className={animClass} style={{ opacity }}>
-          {/* Three judges */}
-          <circle cx="10" cy="10" r="4" fill="currentColor" className="text-orange-500" />
-          <rect x="6" y="16" width="8" height="8" rx="2" fill="currentColor" className="text-orange-500" />
-          <circle cx="20" cy="8" r="4.5" fill="currentColor" className="text-orange-500" />
-          <rect x="15" y="14" width="10" height="9" rx="2" fill="currentColor" className="text-orange-500" />
-          <circle cx="30" cy="10" r="4" fill="currentColor" className="text-orange-500" />
-          <rect x="26" y="16" width="8" height="8" rx="2" fill="currentColor" className="text-orange-500" />
-          {/* Bench */}
-          <rect x="4" y="26" width="32" height="3" rx="1" fill="currentColor" className="text-orange-400/40" />
-          {/* Gavel */}
-          <rect x="16" y="32" width="8" height="3" rx="1" fill="currentColor" className={cn("text-orange-400", isActive && "animate-gavel")} />
-          <rect x="19" y="35" width="2" height="4" fill="currentColor" className="text-orange-400" />
-          {isComplete && <circle cx="34" cy="4" r="4" fill="currentColor" className="text-emerald-500" />}
-          {isComplete && <polyline points="32,4 33.5,5.5 36,2.5" fill="none" stroke="white" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />}
-        </svg>
-      );
-
-    default:
-      return null;
-  }
-}
-
 /* ── Live Analysis Panel (Real Agent Events) ─────────────── */
 
 function LiveAnalysisPanel({
   symbol,
-  runId,
   onCancel,
 }: {
   symbol: string;
@@ -1393,167 +1112,100 @@ function LiveAnalysisPanel({
     return m > 0 ? `${m}m ${sec}s` : `${sec}s`;
   };
 
-  // Active phase detail is rendered inline on the journey rail
-  const activePhaseState = stream.currentPhase
-    ? stream.phases.find((p) => p.key === stream.currentPhase)
-    : null;
-
   const ephemeralLine = stream.agentThinking
     ? trimEphemeralLine(stream.agentThinking)
     : stream.agentWriting
       ? trimEphemeralLine(stream.agentWriting)
       : null;
 
-  const recentTools = activePhaseState?.tools.slice(-3) ?? [];
-
   return (
-    <div className="space-y-5 animate-fade-up">
-      {/* Hero banner */}
-      <div className="rounded-2xl border border-accent/20 bg-gradient-to-br from-accent/5 to-transparent p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            {stream.isComplete ? (
-              <div className="rounded-full bg-emerald-500/10 p-3">
-                <CheckCircle2 className="h-6 w-6 text-emerald-500" />
-              </div>
-            ) : (
-              <div className="rounded-full bg-accent/10 p-3">
-                <Loader2 className="h-6 w-6 text-accent animate-spin" />
-              </div>
-            )}
-            <div>
-              <h2 className="text-xl font-bold text-foreground">
-                {stream.isComplete ? `${symbol} Complete` : `Analyzing ${symbol}`}
-              </h2>
-              <p className="text-xs text-muted-foreground">
-                {stream.isComplete
-                  ? "Refresh the run in the list to see the verdict and actions"
-                  : stream.isConnected
-                    ? "Streaming live from your AI investment committee"
-                    : "Connecting to agent..."}
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-3">
-            <div className="text-right">
-              <span className="text-lg font-bold tabular-nums text-muted-foreground">
-                {formatElapsed(stream.elapsedSeconds)}
-              </span>
-              {stream.isConnected && (
-                <div className="flex items-center justify-end gap-1 mt-0.5">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  <span className="text-[10px] text-emerald-500 font-medium">LIVE</span>
-                </div>
-              )}
-            </div>
-            {onCancel && !stream.isComplete && (
-              <button
-                onClick={onCancel}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs font-medium text-red-500 transition-all hover:bg-red-500/20 hover:border-red-500/50 tap-scale"
-                title="Stop analysis"
-              >
-                <StopCircle className="h-3.5 w-3.5" />
-                Stop
-              </button>
-            )}
-          </div>
+    <div className="analysis-main-stage animate-fade-up">
+      <div className="analysis-live-header">
+        <div>
+          <h2 className="text-lg font-bold text-foreground">
+            {stream.isComplete ? `${symbol} complete` : `Committee on ${symbol}`}
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            {stream.isComplete
+              ? "Result saved — select this run to read the verdict"
+              : stream.isConnected
+                ? "Streaming live"
+                : "Connecting…"}
+          </p>
         </div>
-
-        {/* Progress bar */}
-        <div className="space-y-1.5">
-          <div className="flex h-2 overflow-hidden rounded-full bg-muted">
-            <div
-              className="h-full rounded-full bg-accent transition-all duration-500 ease-out"
-              style={{ width: `${stream.isComplete ? 100 : progressPct}%` }}
-            />
-          </div>
-          <div className="flex justify-between text-[10px] text-muted-foreground tabular-nums">
-            <span>{completedCount}/{totalPhases} phases</span>
-            <span>{stream.lastToolPreview ?? "Starting..."}</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Journey rail — 6 stations; active station expands */}
-      <div className="rounded-xl border border-border bg-card p-3 sm:p-4 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Committee journey
+        <div className="flex items-center gap-3">
+          <span className="text-sm font-semibold tabular-nums text-muted-foreground">
+            {formatElapsed(stream.elapsedSeconds)}
           </span>
           {onCancel && !stream.isComplete && (
             <button
-              onClick={onCancel}
-              className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1 text-[11px] font-semibold text-red-500 transition-colors hover:bg-red-500/20 sm:hidden"
               type="button"
+              onClick={onCancel}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-loss/30 bg-loss/5 px-3 py-1.5 text-xs font-semibold text-loss transition-colors hover:bg-loss/10 tap-scale"
+              title="Stop analysis"
             >
-              <StopCircle className="h-3 w-3" />
+              <StopCircle className="h-3.5 w-3.5" />
               Stop
             </button>
           )}
         </div>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
+      </div>
+
+      <div className="analysis-journey-rail">
+        <div className="analysis-journey-rail__progress">
+          <div
+            className="analysis-journey-rail__progress-fill"
+            style={{ width: `${stream.isComplete ? 100 : progressPct}%` }}
+          />
+        </div>
+        <div className="analysis-journey-rail__track">
           {LIVE_PHASES.map((phase) => {
             const phaseState = stream.phases.find((p) => p.key === phase.key);
             const status = phaseState?.status ?? "pending";
-            const isCurrent = stream.currentPhase === phase.key;
+            const isCurrent = stream.currentPhase === phase.key && status === "active";
             const elapsedSec =
               status === "complete" &&
               phaseState?.completedAt &&
               phaseState.startedAt
                 ? Math.max(0, Math.round((phaseState.completedAt - phaseState.startedAt) / 1000))
                 : null;
+            const stationTools =
+              isCurrent ? (phaseState?.tools.slice(-3) ?? []) : [];
 
             return (
               <div
                 key={phase.key}
                 className={cn(
-                  "flex flex-col rounded-xl border transition-all duration-300 animate-fade-up",
-                  isCurrent && status === "active"
-                    ? "flex-[2] min-w-0 border-accent/40 bg-accent/5 p-3 sm:p-4"
-                    : status === "complete"
-                      ? cn("flex-1 min-w-0 p-2", phase.bgColor + "/5 border-transparent")
-                      : "flex-1 min-w-0 border-border/30 p-2 opacity-45"
+                  "analysis-station",
+                  isCurrent && "analysis-station--active",
+                  status === "complete" && "analysis-station--complete",
+                  status === "pending" && "analysis-station--pending"
                 )}
               >
-                <div className="flex items-center gap-2">
-                  <PersonaAvatar phaseKey={phase.key} status={status} size={isCurrent ? 40 : 32} />
-                  <div className="min-w-0 flex-1">
-                    <p
-                      className={cn(
-                        "text-[10px] font-bold leading-tight truncate",
-                        status === "complete" ? phase.color : isCurrent ? "text-foreground" : "text-muted-foreground"
-                      )}
-                    >
-                      {phase.shortLabel}
-                    </p>
-                    {elapsedSec != null && (
-                      <p className="text-[9px] tabular-nums text-muted-foreground">{elapsedSec}s</p>
-                    )}
-                    {isCurrent && status === "active" && (
-                      <p className="text-[10px] text-muted-foreground line-clamp-2 mt-0.5">
-                        {phaseState?.currentActivity ?? phase.description}
-                      </p>
-                    )}
-                  </div>
-                  {isCurrent && status === "active" && (
-                    <Loader2 className={cn("h-4 w-4 shrink-0 animate-spin", phase.color)} />
-                  )}
-                </div>
-
-                {isCurrent && status === "active" && recentTools.length > 0 && (
-                  <div className="mt-3 flex flex-wrap gap-1.5 border-t border-border/40 pt-2">
-                    {recentTools.map((tool, i) => (
+                <p className={cn("analysis-station__persona", isCurrent && phase.color)}>
+                  {isCurrent ? phase.label : phase.shortLabel}
+                </p>
+                {isCurrent && (
+                  <p className="analysis-station__mandate">
+                    {phaseState?.currentActivity ?? phase.description}
+                  </p>
+                )}
+                {elapsedSec != null && !isCurrent && (
+                  <p className="text-[9px] tabular-nums text-muted-foreground mt-0.5">{elapsedSec}s</p>
+                )}
+                {isCurrent && status === "active" && (
+                  <Loader2 className={cn("h-4 w-4 mt-1 animate-spin", phase.color)} />
+                )}
+                {stationTools.length > 0 && (
+                  <div className="analysis-station__ticker">
+                    {stationTools.map((tool, i) => (
                       <span
                         key={`${tool.name}-${i}`}
-                        className="inline-flex max-w-full items-center gap-1 rounded-md bg-muted/50 px-2 py-0.5 font-mono text-[10px] text-muted-foreground"
+                        className="analysis-station__tool"
                         title={tool.preview || tool.name}
                       >
-                        {tool.status === "complete" ? (
-                          <CheckCircle2 className="h-2.5 w-2.5 shrink-0 text-emerald-500" />
-                        ) : (
-                          <Loader2 className="h-2.5 w-2.5 shrink-0 animate-spin text-accent" />
-                        )}
-                        <span className="truncate">{tool.name}</span>
+                        {tool.status === "complete" ? "done " : "run "}
+                        {tool.name}
                       </span>
                     ))}
                   </div>
@@ -1562,46 +1214,26 @@ function LiveAnalysisPanel({
             );
           })}
         </div>
-
         {ephemeralLine && !stream.isComplete && (
-          <p className="text-[11px] italic text-foreground/60 leading-snug line-clamp-2 border-t border-border/40 pt-2">
-            {ephemeralLine}
-          </p>
+          <p className="analysis-live-think">{ephemeralLine}</p>
         )}
       </div>
 
-      {/* Legacy active card removed — detail lives in expanded rail station */}
-
-      {/* Error state */}
       {stream.error && (
-        <div className="rounded-xl border border-red-500/20 bg-red-500/5 px-4 py-3">
+        <div className="rounded-lg border border-loss/20 bg-loss/5 px-4 py-3">
           <div className="flex items-center gap-2">
-            <AlertTriangle className="h-4 w-4 text-red-500 shrink-0" />
-            <p className="text-xs text-red-500">{stream.error}</p>
+            <AlertTriangle className="h-4 w-4 text-loss shrink-0" />
+            <p className="text-xs text-loss">{stream.error}</p>
           </div>
         </div>
       )}
 
-      {/* All done — analysis artifact only (OD-AN-01: no silent proposal) */}
       {stream.isComplete && (
-        <div className="flex flex-col items-center gap-2 rounded-xl border border-border/60 bg-muted/20 px-4 py-3 text-sm text-center">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-            <span className="text-foreground/80">
-              Committee finished — result saved on this analysis run
-              {runId ? (
-                <span className="ml-1 font-mono text-[10px] text-muted-foreground">
-                  ({runId.slice(0, 18)}…)
-                </span>
-              ) : null}
-            </span>
-          </div>
-          <span className="text-xs text-muted-foreground max-w-md">
-            Creates a proposal for your approval. Does not send an order. Select the run in the
-            left rail and use <strong className="font-medium text-foreground/80">Draft plan</strong>{" "}
-            when conviction is Buy or Strong Buy.
-          </span>
-        </div>
+        <p className="text-xs text-muted-foreground text-center max-w-lg mx-auto">
+          Creates a proposal for your approval. Does not send an order. Use{" "}
+          <strong className="font-medium text-foreground/80">Draft plan</strong> when conviction is Buy
+          or Strong Buy.
+        </p>
       )}
     </div>
   );
@@ -1618,35 +1250,28 @@ function AnalysisEmptyState() {
   }
 
   return (
-    <div className="relative flex min-h-[420px] flex-col items-center justify-center rounded-2xl border border-border/50 bg-card/30 px-6 py-12 text-center">
-      <div
-        className="pointer-events-none absolute inset-0 rounded-2xl bg-[radial-gradient(ellipse_at_center,var(--bg-secondary)_0%,transparent_70%)] opacity-90"
-        aria-hidden
-      />
-      <div className="relative z-10 max-w-md space-y-4">
-        <Microscope className="mx-auto h-10 w-10 text-muted-foreground" />
-        <h2 className="text-2xl font-bold tracking-tight text-foreground">
-          Put one name in front of the committee
-        </h2>
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          Type a ticker in the search on the left, or open{" "}
-          <Link href="/discover" className="font-medium text-accent hover:underline">
-            Discover
-          </Link>{" "}
-          and use Deep Analyze to arrive with plan context.
-        </p>
+    <div className="analysis-empty-hero">
+      <h2 className="analysis-empty-hero__headline">Put one name in front of the committee</h2>
+      <p className="analysis-empty-hero__support">
+        Type a ticker above, or open{" "}
+        <Link href="/discover" className="font-medium text-accent hover:underline">
+          Discover
+        </Link>{" "}
+        and use Deep Analyze to arrive with plan context.
+      </p>
+      <div className="analysis-empty-hero__cta">
         <button
           type="button"
           onClick={focusTickerInput}
-          className="inline-flex items-center gap-2 rounded-xl bg-accent px-5 py-2.5 text-sm font-semibold text-accent-foreground shadow-[var(--shadow-sm)] transition-all hover:brightness-110 tap-scale"
+          className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-5 py-2.5 text-sm font-semibold text-foreground shadow-[var(--shadow-sm)] transition-colors hover:bg-muted/50 tap-scale"
         >
           <Search className="h-4 w-4" />
           Analyze a symbol
         </button>
-        <p className="text-[11px] text-muted-foreground/80">
-          AI proposes conviction. You approve every order.
-        </p>
       </div>
+      <p className="analysis-empty-hero__footer">
+        AI proposes conviction. You approve every order.
+      </p>
     </div>
   );
 }
@@ -1949,42 +1574,40 @@ function AnalysisPageInner() {
   /* ── Page ─────────────────────────────────────────────── */
 
   return (
-    <div className="relative space-y-5">
+    <div className="analysis-stage">
       <div
-        className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
+        className={cn(
+          "analysis-atmosphere",
+          (selected || runningSymbol) && "analysis-atmosphere--symbol"
+        )}
         aria-hidden
-      >
-        <div className="absolute left-1/2 top-[-120px] h-[520px] w-[min(100%,960px)] -translate-x-1/2 bg-[radial-gradient(ellipse_at_center,var(--bg-secondary)_0%,transparent_68%)] opacity-80" />
-      </div>
+      />
 
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
+      <header className="analysis-stage-header">
+        <div className="analysis-stage-header__title-block">
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-2xl font-bold text-foreground">Analysis</h1>
             <ModeBadge />
           </div>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="mt-1 text-sm text-muted-foreground hidden sm:block">
             Your AI investment committee
           </p>
         </div>
-      </div>
-
-      {/* Master/Detail Grid */}
-      <div className="grid gap-6 lg:grid-cols-[380px_1fr]">
-        {/* ── Left Panel: Command Bar + List ───────────── */}
-        <div className="space-y-3 lg:max-h-[calc(100vh-180px)] lg:overflow-y-auto lg:pr-1">
-          {/* Command bar */}
+        <div className="analysis-stage-header__command">
           <AnalysisCommandBar
             proposals={analyses}
             runningSymbol={runningSymbol}
             onTrigger={handleTriggerAnalysis}
             onCancel={handleCancelAnalysis}
           />
+        </div>
+      </header>
 
-          {/* Analysis list */}
+      <div className="analysis-stage-layout">
+        <aside className="analysis-history-rail">
           {analyses.length > 0 ? (
-            <div className="space-y-2 stagger-children">
+            <>
+              <p className="analysis-history-rail__label">Recent runs</p>
               {analyses.map((entry) => (
                 <AnalysisListItem
                   key={entry.runId}
@@ -1996,23 +1619,13 @@ function AnalysisPageInner() {
                   }}
                 />
               ))}
-            </div>
+            </>
           ) : (
-            <div className="py-8 text-center text-sm text-muted-foreground">
-              No analysis runs yet — enter a ticker or open Deep Analyze from Discover
-            </div>
+            <p className="text-xs text-muted-foreground py-4">No runs yet</p>
           )}
-        </div>
+        </aside>
 
-        {/* ── Right Panel: Detail View ─────────────────── */}
-        <div className="relative min-w-0 space-y-5">
-          {selected && !runningSymbol && (
-            <div
-              className="pointer-events-none absolute -inset-x-4 top-0 h-64 bg-[radial-gradient(ellipse_at_top,var(--bg-tertiary)_0%,transparent_75%)] opacity-60 rounded-3xl"
-              aria-hidden
-            />
-          )}
-          {/* Running analysis — live experience */}
+        <div className="analysis-main-stage">
           {runningSymbol ? (
             <LiveAnalysisPanel
               symbol={runningSymbol}
@@ -2020,7 +1633,7 @@ function AnalysisPageInner() {
               onCancel={handleCancelAnalysis}
             />
           ) : selected ? (
-            <div className="relative space-y-5">
+            <>
               <AnalysisContextStrip
                 entry={selected}
                 fromDiscover={discoverHandoff && selected.symbol === urlSymbol}
@@ -2066,40 +1679,36 @@ function AnalysisPageInner() {
               )}
 
               {activePhase && hasAnyAnalysis(selected) && (
-                <div
-                  key={activePhase}
-                  className="rounded-xl border border-border/60 bg-card/40 p-5 animate-fade-up"
-                >
-                  <PhaseDetail entry={selected} phase={activePhase} />
+                <div key={activePhase} className="analysis-magazine analysis-phase-crossfade">
+                  <div className="analysis-magazine__body">
+                    <PhaseDetail entry={selected} phase={activePhase} />
+                  </div>
                 </div>
               )}
 
               {!activePhase && hasAnyAnalysis(selected) && (
-                <div className="rounded-xl border border-border/50 bg-muted/10 p-4 text-center text-sm text-muted-foreground">
-                  <Sparkles className="h-4 w-4 inline-block mr-1.5 text-accent" />
-                  Click any phase in the pipeline above to read the analyst&apos;s report
-                </div>
+                <p className="text-center text-sm text-muted-foreground py-2">
+                  Select a phase above to read the committee evidence
+                </p>
               )}
 
               {!hasAnyAnalysis(selected) && (
-                <Card className="p-6 text-center space-y-3">
-                  <Brain className="h-8 w-8 text-muted-foreground mx-auto" />
+                <div className="py-8 text-center space-y-3">
                   <p className="text-sm text-muted-foreground">
-                    No multi-perspective payload on this run yet — re-run analysis if it failed.
+                    No committee payload on this run yet — re-run if it failed or timed out.
                   </p>
                   <button
+                    type="button"
                     onClick={() => handleTriggerAnalysis(selected.symbol)}
                     disabled={!!runningSymbol}
-                    className="inline-flex items-center gap-2 rounded-xl bg-accent text-accent-foreground px-4 py-2 text-sm font-medium shadow-[var(--shadow-sm)] transition-all hover:brightness-110 tap-scale disabled:opacity-50"
+                    className="inline-flex items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm font-medium transition-colors hover:bg-muted/40 tap-scale disabled:opacity-50"
                   >
-                    <Brain className="h-4 w-4" />
-                    Run Analysis on {selected.symbol}
+                    Re-run {selected.symbol}
                   </button>
-                </Card>
+                </div>
               )}
-            </div>
+            </>
           ) : (
-            /* Empty state — no analyses at all */
             <AnalysisEmptyState />
           )}
         </div>
