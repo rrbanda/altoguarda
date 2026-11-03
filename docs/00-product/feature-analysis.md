@@ -1,6 +1,6 @@
 # Altoguarda — Analysis (Multi-Perspective Evaluation)
 
-**Status:** DEFINED → IMPLEMENTING (OD-AN-01…05 approved 2026-11-03)  
+**Status:** PAPER ACCEPTED (AN-P*) · UI = Decision Brief redesign (OD-AN-01…05 approved 2026-11-03)  
 **Date:** 2026-11-03  
 **PRD IDs:** AR-F03 (Strategy evaluation), AR-F05 (Opportunity ranking / conviction)  
 **Related:** AR-F02 Discover · AR-F06 Trade proposal · AR-F07 Risk gateway · AR-F08 Human approval  
@@ -118,7 +118,7 @@ Summary for product/acceptance:
 
 ## UX (paper) — summary
 
-Current UI is a **functional prototype** (usable, not the product bar). Full target experience, journeys J1–J5, layout, motion, and design QA: **[`feature-analysis-ux-journey.md`](feature-analysis-ux-journey.md)**.
+Target experience is a **Decision Brief** (verdict-first; calm live progress; evidence below). Journeys J1–J5, layout, motion, AN-UX*: **[`feature-analysis-ux-journey.md`](feature-analysis-ux-journey.md)**.
 
 | State | Minimum (prototype) | Target (vision) |
 |-------|---------------------|-----------------|
@@ -194,7 +194,7 @@ Evidence: `deploy/openshift/paper-anp-acceptance.sh` + manual/UI notes. Updated 
 
 | Gap | Notes |
 |-----|--------|
-| Further UX (mobile history drawer, persona faces) | Core desk theater shipped (`b42430f`); optional polish in `feature-analysis-ux-journey.md` |
+| Decision Brief UI (verdict-first, calm live, slim archive) | Target in `feature-analysis-ux-journey.md` — supersedes desk-theater-as-primary |
 | Auto-analysis cron | Deferred |
 
 ---

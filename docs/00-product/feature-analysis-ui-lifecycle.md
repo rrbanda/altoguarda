@@ -44,10 +44,10 @@ Phases (order): `technical → fundamental → sentiment → news → debate →
 
 | Mode | When | What to show |
 |------|------|--------------|
-| **IdleEmpty** | no runs, not running | One centered composition; ticker input is the primary control (no ghost history column) |
-| **IdleHistory** | runs exist, none running | History rail + selected run detail OR prompt to select |
-| **Live** | trigger returned RUNNING / activeRuns | Journey rail driven by SSE phases; Stop → DELETE cancel; ignore card soup |
-| **Complete** | analysis.complete + run row COMPLETED/REVIEW | Verdict band from `resultPayload` + conviction; Draft Plan only if BUYISH |
+| **IdleEmpty** | no runs, not running | One centered composition; ticker primary (no archive) |
+| **IdleHistory** | runs exist, none running | Slim archive chips + Decision Brief of selected run |
+| **Live** | trigger RUNNING / activeRuns | Calm phase progress + one ticker line; Stop → DELETE; no persona stations |
+| **Complete** | analysis.complete + COMPLETED/REVIEW | Verdict-first brief; evidence tabs default to first filled phase; Draft Plan if BUYISH |
 | **Failed** | analysis.error / FAILED / CANCELLED | Calm error + Retry; show any completedPhases |
 
 ## Handoffs the UI must not break

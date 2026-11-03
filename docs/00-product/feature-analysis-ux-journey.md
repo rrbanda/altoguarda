@@ -1,196 +1,116 @@
-# Analysis — Target UI/UX & User Journeys
+# Analysis — Target UI/UX & User Journeys (Decision Brief)
 
-**Status:** MOSTLY SHIPPED (desk theater on `main` — `b42430f`) · remaining: mobile history drawer, optional persona faces  
+**Status:** REDESIGN TARGET — Decision Brief (direction A)  
 **Feature:** AR-F03 / AR-F05 · [`feature-analysis.md`](feature-analysis.md)  
-**Honesty:** Analysis uses scoped `analysis-stage.css` (atmosphere, journey rail, verdict band, magazine canvas). Treat gaps below as polish, not “still a flat prototype.”
+**Lifecycle modes:** [`feature-analysis-ui-lifecycle.md`](feature-analysis-ui-lifecycle.md)
+
+**Honesty:** Prior “desk theater / committee stations” is **retired as the primary product metaphor**. Analysis is a **decision brief** on one name: verdict first, evidence second, calm progress while live. Visual craft stays ultra-rich (atmosphere, typography, motion, magazine evidence)—rich ≠ theater-first IA.
 
 **Design constraints (repo + brand):**
-- Stay inside Altoguarda’s existing shell (nav, PAPER badge, typography tokens) — elevate Analysis, don’t invent a second product.
-- Avoid generic AI-slop looks: purple/indigo gradients, glow stacks, emoji-as-UI, floating promo stickers on the hero.
+- Stay inside Altoguarda’s shell (nav, PAPER badge, typography tokens).
+- Avoid generic AI-slop: purple/indigo gradients, glow stacks, emoji-as-UI, floating promo stickers.
 - Safety-critical: PAPER/LIVE always visible; conviction ≠ order; Draft Plan never looks like “Submit to broker.”
 
 ---
 
 ## 1. Product feel (one sentence)
 
-Analysis should feel like **watching a professional desk deliberate in real time** — cinematic enough to hold attention, calm enough to trust, ending in a clear verdict you control.
+Analysis should feel like **opening a research brief and deciding**—clear enough in two seconds after complete, calm enough to trust while it runs.
 
 ---
 
 ## 2. Visual north star
 
-| Layer | Intent | Target treatment |
-|-------|--------|------------------|
-| **Atmosphere** | Focus room, not spreadsheet | Soft radial wash behind the active symbol; subtle grid or tape texture at ~4% opacity — depth without neon |
-| **Hero** | Conviction is the only loud thing | Full-bleed verdict band after complete: rating wordmarks (BUY / HOLD / SELL…), one thesis sentence, suggested levels as typography not chip soup |
-| **Committee** | People/roles, not icons in boxes | Six phase “stations” on a horizontal journey rail; active station expands; completed stations stay readable at a glance |
-| **Live stream** | Theater of work | Tool calls as a slim ticker under the active persona; thinking as a single ephemeral line (not a chat wall) |
-| **Evidence** | Readable research | Phase detail as magazine columns: pull-quote + bullets + signal row — not nested Cards inside Cards |
-| **Motion** | Presence, not noise | 2–3 intentional motions: phase advance crossfade, verdict reveal (rating settles), progress rail fill. No perpetual pulse on idle UI |
-| **Empty** | Teach in 10 seconds | One composition: brand-consistent headline, one sentence, one CTA (“Analyze a symbol” / “Open from Discover”) — no stat strips |
+| Layer | Intent | Treatment |
+|-------|--------|-----------|
+| **Atmosphere** | Focus room | Soft radial wash + subtle grid at ~4% opacity |
+| **Hero** | Conviction is the only loud thing | Full-bleed verdict band: rating wordmark, one thesis, levels as typography |
+| **Live** | Progress, not performance | Horizontal phase checklist + one ephemeral ticker line; **no** persona stations |
+| **Evidence** | Readable research | Magazine tabs below the fold; default open first filled phase |
+| **Archive** | Quiet history | Slim recent chips / collapsible list — never a fat competing column on empty/live |
+| **Empty** | Teach in 10 seconds | One composition: headline, one sentence, ticker CTA, Discover link |
+| **Motion** | Presence, not noise | Progress fill, verdict settle, tab crossfade — no perpetual idle pulse |
 
-**Anti-patterns (current → kill):**
-- Generic empty “Getting started” checklist as the hero
-- Every section wrapped in identical bordered cards
-- Lucide icon grid that could belong to any SaaS
-- Verdict buried below the fold under pipeline chrome
-- Draft Plan styled like a primary “trade now” broker button
+**Anti-patterns (kill):**
+- Committee theater as the first viewport during live
+- Permanent left history rail competing with the brief
+- “Select a phase” empty prompt after complete
+- Draft Plan styled like a primary broker submit
 
 ---
 
-## 3. Information architecture (target layout)
+## 3. Information architecture
 
 ```
-┌─ ANALYSIS  ·  PAPER  ·  [symbol search /]  ·  Cancel (if live) ─────────────┐
-│                                                                              │
-│  ┌─ CONTEXT STRIP ─────────────────────────────────────────────────────────┐│
-│  │ NVDA · NVIDIA · Technology · from Discover On Deck · SEPA 7/8 · plan $… ││
-│  └─────────────────────────────────────────────────────────────────────────┘│
-│                                                                              │
-│  LEFT RAIL (history)          MAIN STAGE                                     │
-│  ┌──────────────┐             ┌─ LIVE or VERDICT ─────────────────────────┐ │
-│  │ Recent runs  │             │  (during) Journey rail + live station      │ │
-│  │ NVDA  BUY    │             │  (after)  Verdict hero + thesis + levels   │ │
-│  │ AAPL  HOLD   │             ├────────────────────────────────────────────┤ │
-│  │ …            │             │  Phase canvas (one phase at a time)        │ │
-│  └──────────────┘             │  Tech | Fund | Sent | News | Debate | Risk │ │
-│                               └────────────────────────────────────────────┘ │
-│                               ┌─ ACTIONS ──────────────────────────────────┐ │
-│                               │  [ Draft plan → ]  [ Re-run ]  [ Reject ]  │ │
-│                               │  secondary: Open Discover · Copy brief     │ │
-│                               └────────────────────────────────────────────┘ │
-└──────────────────────────────────────────────────────────────────────────────┘
+Header: Analysis · PAPER · [command when not empty]
+Archive chips (when runs exist; not on empty/live-solo)
+Context: SYMBOL · company · From Discover | Manual · setup · plan levels
+──── Live ────
+Symbol · calm 6-step progress · active label · one ticker line · Stop
+──── Complete / Failed ────
+VERDICT (display type) — or calm failure
+Thesis + levels (“suggested — not risk-checked”)
+Actions: Draft plan (gated) | Re-run | Open Discover | Delete
+Evidence tabs (below fold): Tech | Fund | Sent | News | Debate | Risk | Lessons
 ```
-
-**Desktop first** for the committee stage; on mobile: stacked — context → verdict/live → phases accordion → actions. History becomes a drawer.
 
 ---
 
 ## 4. User journeys
 
-### J1 — From Discover (primary happy path)
+### J1 — From Discover (primary)
 
 | Step | User | UI |
 |------|------|-----|
-| 1 | On Discover, opens a Qualified/On Deck card | Detail already shows plan/chart |
-| 2 | Clicks **Deep Analyze** | Route `/analysis?symbol=…` with setup + levels in context strip |
-| 3 | Auto-trigger (or one confirm) | Live stage: journey rail animates; PAPER badge steady |
-| 4 | Watches debate | Bull/bear split canvas; no need to scroll a chat log |
-| 5 | Verdict settles | Hero rating + thesis; Discover context still visible |
-| 6 | Clicks **Draft plan** | Explicit handoff to proposal draft — copy: “Creates a proposal for your approval. Does not send an order.” |
-| 7 | Leaves or re-runs | History rail shows this run with conviction chip |
+| 1 | Deep Analyze on a card | `/analysis?symbol=…&auto=1&entry=&stop=&target=&setup=` |
+| 2 | Auto-trigger | Live progress strip; PAPER steady; Discover context preserved |
+| 3 | Completes | Verdict hero + thesis + levels + actions above the fold |
+| 4 | Draft plan (if BUYISH) | Copy: “Creates a proposal for your approval. Does not send an order.” |
+| 5 | Leaves | Archive chip shows conviction |
 
-**Success feeling:** “The desk worked the name I already cared about.”
+**Success:** “I opened a brief on the name I already cared about.”
 
-### J2 — Ad-hoc ticker (paper exploration)
+### J2 — Ad-hoc ticker
 
 | Step | User | UI |
 |------|------|-----|
-| 1 | Lands on Analysis empty | Hero empty composition + search focus (`/`) |
-| 2 | Types liquid ticker | Autocomplete + broker validation feedback |
-| 3 | Runs analysis | Same live → verdict path; context strip shows “Manual” not Discover |
-| 4 | HOLD/SELL | Primary CTA is **Done / Back**; Draft plan muted or hidden |
-| 5 | BUY | Draft plan available with same non-order copy |
+| 1 | Empty Analysis | One centered composition + `/` focus |
+| 2 | Analyze | Same live → brief path; context = Manual |
+| 3 | HOLD/SELL | Draft muted/hidden; Done / Re-run primary |
+| 4 | BUY | Draft plan available |
 
-**Success feeling:** “I can pressure-test any idea without leaving the app.”
-
-### J3 — Review a past run
+### J3 — Past run
 
 | Step | User | UI |
 |------|------|-----|
-| 1 | Opens history item | Instant verdict + phase canvas (no re-stream) |
-| 2 | Tabs phases | Evidence preserved (OD-AN-03 persistence) |
-| 3 | Optional re-run | Cooldown + “new run” vs overwrite clarity |
+| 1 | Select archive chip | Instant brief (no re-stream) |
+| 2 | Evidence tabs | First filled phase open by default |
+| 3 | Re-run | New run + cooldown clarity |
 
-**Success feeling:** “I can come back tomorrow and still read the argument.”
+### J4 — Failure / cancel
 
-### J4 — Failure / timeout / cancel
-
-| Step | User | UI |
-|------|------|-----|
-| 1 | Error or cancel | Calm error panel: what failed, what data we had, Retry |
-| 2 | Partial phases | Show completed phases; mark rest `REVIEW` / incomplete — never fake HOLD |
-
-**Success feeling:** “It failed closed, not weirdly.”
+Calm error, completed phases if any, Retry. Never fake HOLD.
 
 ### J5 — Live mode (later)
 
-Same journeys with stricter chrome: stale banner, Draft plan locked on HOLD/UNDERWEIGHT/SELL, stronger PAPER→LIVE differentiation. Out of paper MVP polish scope until AN-P* pass.
+Same journeys; OD-AN-05 Draft gates already ship.
 
 ---
 
-## 5. Key screens (rich detail)
-
-### 5.1 Empty / first paint
-- One headline: e.g. “Put one name in front of the committee”
-- One supporting line: Discover handoff or type a ticker
-- Single dominant CTA; secondary text link to Discover
-- Tiny footer: “AI proposes conviction. You approve every order.”
-
-### 5.2 Live committee
-- Journey rail: 6 stations with elapsed per completed phase
-- Active station: large persona title + mandate one-liner + tool ticker (last 3 calls)
-- One thinking line max; writing stream truncated to readable paragraph
-- Stop control always reachable; never hidden in a menu
-
-### 5.3 Verdict hero (complete)
-- Rating as display type (not a tiny badge)
-- Company + sector + time horizon
-- One thesis paragraph (Research Manager / PM narrative — **advisory**)
-- Entry / stop / target as clean figures; “suggested — not risk-checked”
-- Confidence / freshness timestamp
-
-### 5.4 Phase canvas
-- **Analysts:** score meter + 3–5 signal chips + summary prose  
-- **Debate:** two columns Bull | Bear + synthesis bar  
-- **Risk:** three equal panels + consensus line  
-- **Lessons:** compact quote cards (2–4 sentences each)
-
-### 5.5 Actions
-| Control | Style | Meaning |
-|---------|--------|---------|
-| Draft plan | Primary but labeled carefully | Creates proposal draft |
-| Re-run | Secondary | New analysis run |
-| Open in Discover | Ghost / text | If symbol is in pipeline |
-| Delete run | Destructive quiet | History hygiene |
-
----
-
-## 6. Motion budget (ship with redesign)
-
-1. **Phase advance** — 200–300ms crossfade of station content  
-2. **Verdict reveal** — rating fades/settles once on `analysis.complete`  
-3. **Rail progress** — connector fill tracks completed phases  
-
-No looping glow on avatars when idle.
-
----
-
-## 7. Accessibility & safety copy
-
-- Keyboard: `/` search, ↑↓ history, Tab phases, Esc clear, Confirm on Draft plan  
-- Color is not the only conviction signal (text + icon + pattern)  
-- Always show **PAPER** or **LIVE** in the Analysis header  
-- Never show green “profit” on hypothetical R:R alone without disclaimer  
-
----
-
-## 8. Acceptance for “UX not ugly” (design QA)
+## 5. Acceptance (AN-UX*)
 
 | ID | Criterion |
 |----|-----------|
 | AN-UX1 | First viewport reads as one composition (not a widget dashboard) |
-| AN-UX2 | Verdict is unmistakable within 2 seconds of completion |
-| AN-UX3 | Live run communicates progress without a wall of logs |
+| AN-UX2 | Verdict unmistakable within 2s of completion |
+| AN-UX3 | Live communicates progress without a wall of logs or persona stations |
 | AN-UX4 | Draft plan copy cannot be mistaken for broker submit |
-| AN-UX5 | Empty, live, complete, error each have a distinct designed state |
-| AN-UX6 | Discover → Analysis preserves symbol + plan context in the strip |
-| AN-UX7 | History survives reload (depends on OD-AN-03) |
+| AN-UX5 | Empty, live, complete, error each distinct |
+| AN-UX6 | Discover → Analysis preserves symbol + plan context |
+| AN-UX7 | History survives reload (OD-AN-03) |
 
 ---
 
-## 9. Implementation note
+## References
 
-This vision is **ahead of** the current `analysis/page.tsx` prototype. Redesign work should follow OD-AN-01/03 and paper functional acceptance, then land UI in reviewable PRs (shell → live stage → verdict → phase canvas), using this doc + tell-show-tell as the demo script.
-
-**Related:** [`feature-analysis-tell-show-tell.md`](feature-analysis-tell-show-tell.md) · [`docs/05-experience/ux-spec.md`](../05-experience/ux-spec.md)
+[`feature-analysis-tell-show-tell.md`](feature-analysis-tell-show-tell.md) · [`feature-analysis-ui-lifecycle.md`](feature-analysis-ui-lifecycle.md) · [`docs/05-experience/ux-spec.md`](../05-experience/ux-spec.md)
