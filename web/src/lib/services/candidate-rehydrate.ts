@@ -1,0 +1,151 @@
+/**
+ * Rehydrate Discover candidates with deterministic SEPA / pivot / explanation
+ * fields from live bars. Used to repair incomplete pipeline rows (e.g. older
+ * scan_results backfills) without waiting on the agent.
+ *
+ * Refs: feature-discovery.md §2.1 (deterministic layer)
+ */
+
+import { getBroker } from "@/lib/broker";
+import type { Bar } from "@/lib/broker/types";
+import {
+  runPreFilter,
+  classifyVolumeSignal,
+  detectPivot,
+  buildDeterministicExplanation,
+} from "./scoring-engine";
+import { SPY_SYMBOL } from "./universe-builder";
+import {
+  getActiveCandidates,
+  addCandidate,
+  invalidateBrokenCandidates,
+} from "./candidate-service";
+
+export interface RehydrateResult {
+  updated: number;
+  invalidated: number;
+  failed: string[];
+  skipped: string[];
+}
+
+export async function rehydrateActiveCandidates(): Promise<RehydrateResult> {
+  const broker = getBroker();
+  const active = await getActiveCandidates();
+  const failed: string[] = [];
+  const skipped: string[] = [];
+  const toInvalidate: string[] = [];
+  let updated = 0;
+
+  if (active.length === 0) {
+    return { updated: 0, invalidated: 0, failed, skipped };
+  }
+
+  const barsStart = new Date();
+  barsStart.setMonth(barsStart.getMonth() - 18);
+  const barsStartStr = barsStart.toISOString().split("T")[0];
+
+  let spyBars: Bar[] = [];
+  try {
+    if (broker.getHistoricalBars) {
+      spyBars = await broker.getHistoricalBars(SPY_SYMBOL, {
+        timeframe: "1D",
+        limit: 252,
+        start: barsStartStr,
+      });
+    }
+  } catch (err) {
+    console.warn("[rehydrate] SPY bars failed:", err);
+  }
+
+  const BATCH = 5;
+  for (let i = 0; i < active.length; i += BATCH) {
+    const batch = active.slice(i, i + BATCH);
+    await Promise.all(
+      batch.map(async (c) => {
+        try {
+          if (!broker.getHistoricalBars) {
+            skipped.push(c.symbol);
+            return;
+          }
+          const bars = await broker.getHistoricalBars(c.symbol, {
+            timeframe: "1D",
+            limit: 252,
+            start: barsStartStr,
+          });
+          if (bars.length < 50) {
+            skipped.push(c.symbol);
+            return;
+          }
+
+          const pf = runPreFilter(c.symbol, bars, spyBars, c.earningsDays);
+          if (!pf.passes) {
+            toInvalidate.push(c.symbol);
+            return;
+          }
+
+          const pivot = detectPivot(bars);
+          const volumeSignal = classifyVolumeSignal(bars);
+          const explanation = buildDeterministicExplanation({
+            symbol: c.symbol,
+            sepaPassCount: pf.sepa.passCount,
+            baseScore: pf.baseScore.totalBaseScore,
+            relativeStrength: pf.relativeStrength,
+            volumeSignal,
+            price: pf.price,
+            sma50: pf.sma50,
+            sma200: pf.sma200,
+            pivotPrice: pivot?.pivotPrice,
+            distanceToPivotPct: pivot?.distanceToPivotPct,
+            disqualificationReasons: pf.disqualification.reasons,
+          });
+
+          // Keep a long agent explanation if present; otherwise fill deterministic text
+          const keepAgentText = Boolean(
+            c.explanation && c.explanation.length > 80
+          );
+
+          await addCandidate({
+            symbol: c.symbol,
+            companyName: c.companyName ?? undefined,
+            // Don't keep stale inflated agent scores when base collapsed
+            score: Math.max(pf.baseScore.totalBaseScore, keepAgentText ? c.score : 0),
+            baseScore: pf.baseScore.totalBaseScore,
+            sepaPassCount: pf.sepa.passCount,
+            sepaDetails: JSON.stringify(pf.sepa.criteria),
+            setupType:
+              c.setupType && c.setupType !== "NONE" && c.setupType !== "SEPA"
+                ? c.setupType
+                : "SEPA",
+            currentPrice: pf.price,
+            pivotPrice: pivot?.pivotPrice,
+            distanceToPivotPct: pivot?.distanceToPivotPct,
+            volumeSignal,
+            relativeStrength: pf.relativeStrength,
+            explanation: keepAgentText ? c.explanation! : explanation,
+            setupReasoning: c.setupReasoning ?? undefined,
+            sector: c.sector ?? undefined,
+            earningsDays: c.earningsDays ?? undefined,
+            riskNote: c.riskNote ?? undefined,
+            sources: c.sources ?? undefined,
+            lastScanId: c.lastScanId ?? undefined,
+          });
+          updated++;
+        } catch (err) {
+          console.error(`[rehydrate] ${c.symbol} failed:`, err);
+          failed.push(c.symbol);
+        }
+      })
+    );
+  }
+
+  let invalidated = 0;
+  if (toInvalidate.length > 0) {
+    const rows = await invalidateBrokenCandidates(
+      toInvalidate,
+      "SEPA template broken on rehydrate"
+    );
+    invalidated = rows.length;
+  }
+
+  return { updated, invalidated, failed, skipped };
+}

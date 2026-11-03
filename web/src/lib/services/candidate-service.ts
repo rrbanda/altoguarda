@@ -51,6 +51,8 @@ export interface CandidateInput {
   riskNote?: string;
   sources?: string[];
   lastScanId?: string;
+  /** Last ~20 daily closes for sparklines */
+  priceHistory?: Array<{ date: string; close: number }>;
 }
 
 export interface TradePlan {
@@ -168,6 +170,9 @@ export async function addCandidate(input: CandidateInput) {
       sources: input.sources,
       lastScanId: input.lastScanId,
       scoreHistory: JSON.stringify([{ date: new Date().toISOString(), score: input.score }]),
+      priceHistory: input.priceHistory
+        ? JSON.stringify(input.priceHistory.slice(-20))
+        : null,
       stageHistory: JSON.stringify([{ date: new Date().toISOString(), from: null, to: "WATCHLIST" }]),
     })
     .returning();
@@ -206,6 +211,9 @@ async function updateCandidateFromScan(id: number, input: CandidateInput) {
       sources: input.sources,
       lastScanId: input.lastScanId,
       scoreHistory,
+      ...(input.priceHistory
+        ? { priceHistory: JSON.stringify(input.priceHistory.slice(-20)) }
+        : {}),
       updatedAt: new Date(),
     })
     .where(eq(discoverCandidates.id, id))
@@ -214,7 +222,10 @@ async function updateCandidateFromScan(id: number, input: CandidateInput) {
 }
 
 /** Promote a candidate to the next stage */
-export async function promoteCandidate(id: number) {
+export async function promoteCandidate(
+  id: number,
+  opts?: { note?: string }
+) {
   const current = await getCandidate(id);
   if (!current) throw new Error("Candidate not found");
 
@@ -224,13 +235,33 @@ export async function promoteCandidate(id: number) {
   };
 
   const nextStage = transitions[current.stage];
-  if (!nextStage) throw new Error(`Cannot promote from ${current.stage}`);
+  if (!nextStage) {
+    // Idempotent: already Actionable / Executed / Rejected — no-op for stale UI clicks
+    if (
+      current.stage === "ACTIONABLE" ||
+      current.stage === "EXECUTED" ||
+      current.stage === "REJECTED"
+    ) {
+      return current;
+    }
+    const err = new Error(`Cannot promote from ${current.stage}`);
+    (err as Error & { code?: string }).code = "INVALID_TRANSITION";
+    throw err;
+  }
 
   // Append to stage history
-  const history: Array<{ date: string; from: string | null; to: string }> = current.stageHistory
-    ? JSON.parse(current.stageHistory)
-    : [];
-  history.push({ date: new Date().toISOString(), from: current.stage, to: nextStage });
+  const history: Array<{
+    date: string;
+    from: string | null;
+    to: string;
+    note?: string;
+  }> = current.stageHistory ? JSON.parse(current.stageHistory) : [];
+  history.push({
+    date: new Date().toISOString(),
+    from: current.stage,
+    to: nextStage,
+    ...(opts?.note ? { note: opts.note } : {}),
+  });
 
   const [updated] = await db
     .update(discoverCandidates)
@@ -364,12 +395,23 @@ export async function invalidateBrokenCandidates(
   // Process one at a time to avoid inArray compatibility issues
   const results = [];
   for (const sym of brokenSymbols) {
+    const current = await getCandidateBySymbol(sym);
+    const history: Array<{ date: string; from: string | null; to: string; note?: string }> =
+      current?.stageHistory ? JSON.parse(current.stageHistory) : [];
+    history.push({
+      date: new Date().toISOString(),
+      from: current?.stage ?? null,
+      to: "REJECTED",
+      note: reason,
+    });
+
     const [row] = await db
       .update(discoverCandidates)
       .set({
         stage: "REJECTED",
         rejectionReason: `Auto-invalidated: ${reason}`,
         rejectedAt: new Date(),
+        stageHistory: JSON.stringify(history),
         updatedAt: new Date(),
       })
       .where(
@@ -382,4 +424,39 @@ export async function invalidateBrokenCandidates(
     if (row) results.push(row);
   }
   return results;
+}
+
+/** Phase E4 — append a lesson from trade reflection onto candidate stage history */
+export async function appendCandidateLesson(
+  candidateId: number,
+  lesson: string
+) {
+  const current = await getCandidate(candidateId);
+  if (!current) return null;
+
+  const history: Array<{
+    date: string;
+    from: string | null;
+    to: string;
+    note?: string;
+  }> = current.stageHistory ? JSON.parse(current.stageHistory) : [];
+  history.push({
+    date: new Date().toISOString(),
+    from: current.stage,
+    to: current.stage,
+    note: `Lesson: ${lesson.slice(0, 500)}`,
+  });
+
+  const [updated] = await db
+    .update(discoverCandidates)
+    .set({
+      stageHistory: JSON.stringify(history.slice(-50)),
+      riskNote: current.riskNote
+        ? `${current.riskNote}\n[Lesson] ${lesson.slice(0, 200)}`
+        : `[Lesson] ${lesson.slice(0, 200)}`,
+      updatedAt: new Date(),
+    })
+    .where(eq(discoverCandidates.id, candidateId))
+    .returning();
+  return updated;
 }

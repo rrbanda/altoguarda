@@ -10,8 +10,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/api/auth-guard";
 import { db } from "@/lib/db";
-import { tradeReflections } from "@/db/schema";
+import { tradeReflections, proposals } from "@/db/schema";
 import { eq, and, desc } from "drizzle-orm";
+import { appendCandidateLesson } from "@/lib/services/candidate-service";
 
 export async function GET(req: NextRequest) {
   const { error } = await requireAuth();
@@ -79,6 +80,26 @@ export async function POST(req: NextRequest) {
         settledAt: reflection ? new Date() : null,
       })
       .returning();
+
+    // Phase E4 — feed lesson back onto Discover candidate when proposal is linked
+    const lessonText =
+      (typeof lesson === "string" && lesson) ||
+      (typeof reflection === "string" && reflection) ||
+      "";
+    if (lessonText && proposalId) {
+      try {
+        const [prop] = await db
+          .select({ discoverCandidateId: proposals.discoverCandidateId })
+          .from(proposals)
+          .where(eq(proposals.proposalId, proposalId))
+          .limit(1);
+        if (prop?.discoverCandidateId) {
+          await appendCandidateLesson(prop.discoverCandidateId, lessonText);
+        }
+      } catch (linkErr) {
+        console.warn("[reflections] Discover lesson append failed:", linkErr);
+      }
+    }
 
     return NextResponse.json(result, { status: 201 });
   } catch (err) {

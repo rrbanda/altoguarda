@@ -14,6 +14,8 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/api/auth-guard";
+import { getBroker } from "@/lib/broker";
+import type { Bar } from "@/lib/broker/types";
 
 /* ── Types ──────────────────────────────────────────────── */
 
@@ -87,22 +89,46 @@ export async function GET(_req: NextRequest) {
     return NextResponse.json(cached);
   }
 
-  // If agent not configured, return a fallback
-  if (!hermesApiUrl() || !hermesApiKey()) {
-    const fallback = buildFallbackRegime();
-    setCachedRegime(fallback);
-    return NextResponse.json(fallback);
-  }
-
+  // Broker tape is the source of truth for SPY/QQQ/%. Agent regime is optional
+  // and must not block the Discover strip for 30s on timeout.
   try {
-    const regime = await fetchRegimeFromAgent();
-    setCachedRegime(regime);
-    return NextResponse.json(regime);
+    const brokerRegime = await buildBrokerRegime();
+    const wantAgent =
+      process.env.REGIME_USE_AGENT === "1" &&
+      Boolean(hermesApiUrl() && hermesApiKey());
+
+    if (wantAgent) {
+      try {
+        const agentRegime = await fetchRegimeFromAgent();
+        const merged: RegimeAssessment = {
+          ...agentRegime,
+          spyChange: agentRegime.spyChange || brokerRegime.spyChange,
+          qqqChange: agentRegime.qqqChange || brokerRegime.qqqChange,
+          vix: agentRegime.vix > 0 ? agentRegime.vix : brokerRegime.vix,
+          breadthAbove200:
+            agentRegime.breadthAbove200 || brokerRegime.breadthAbove200,
+          breadthAbove50:
+            agentRegime.breadthAbove50 || brokerRegime.breadthAbove50,
+          regime:
+            agentRegime.spyChange === 0 && agentRegime.qqqChange === 0
+              ? brokerRegime.regime
+              : agentRegime.regime,
+        };
+        setCachedRegime(merged);
+        return NextResponse.json(merged);
+      } catch (err) {
+        console.error("[market/regime] Agent call failed, using broker tape:", err);
+      }
+    }
+
+    setCachedRegime(brokerRegime);
+    return NextResponse.json(brokerRegime);
   } catch (err) {
-    console.error("[market/regime] Agent call failed:", err);
-    // Return fallback on error so the scan pipeline can proceed
+    console.error("[market/regime] Broker regime failed:", err);
     const fallback = buildFallbackRegime();
-    fallback.reasoning = `Agent unavailable: ${err instanceof Error ? err.message : "unknown error"}. Using neutral fallback.`;
+    fallback.reasoning = `Market data unavailable: ${
+      err instanceof Error ? err.message : "unknown error"
+    }. Using neutral fallback.`;
     return NextResponse.json(fallback);
   }
 }
@@ -255,6 +281,106 @@ function buildFallbackRegime(): RegimeAssessment {
     sectorLaggards: [],
     reasoning: "Fallback — agent not available or market data unavailable. Using neutral regime.",
     scanGuidance: "Evaluate all setup types with standard score thresholds.",
+    timestamp: new Date().toISOString(),
+    source: "fallback",
+  };
+}
+
+/**
+ * Deterministic regime from broker quotes + SPY bars.
+ * Avoids the stale 0%/VIX20 agent-fallback that lied to the Discover strip.
+ */
+async function buildBrokerRegime(): Promise<RegimeAssessment> {
+  const broker = getBroker();
+  const quotes = await broker.getQuotes(["SPY", "QQQ"]);
+  const spyQ = quotes.find((q) => q.symbol === "SPY");
+  const qqqQ = quotes.find((q) => q.symbol === "QQQ");
+
+  const spyChange = spyQ?.changePct ?? 0;
+  const qqqChange = qqqQ?.changePct ?? 0;
+
+  // VIX index is often unavailable on Alpaca — approximate from SPY 20d realized vol
+  let vix = 20;
+  let breadthAbove200 = 50;
+  let breadthAbove50 = 50;
+  let regime: RegimeAssessment["regime"] = "MODERATE";
+  let reasoning =
+    "Broker tape regime from SPY/QQQ session change and SPY trend vs SMAs.";
+
+  try {
+    if (broker.getHistoricalBars) {
+      const start = new Date();
+      start.setMonth(start.getMonth() - 14);
+      const startStr = start.toISOString().split("T")[0];
+      const spyBars: Bar[] = await broker.getHistoricalBars("SPY", {
+        timeframe: "1D",
+        limit: 252,
+        start: startStr,
+      });
+      if (spyBars.length >= 50) {
+        const closes = spyBars.map((b) => b.c);
+        const sma50 =
+          closes.slice(-50).reduce((s, v) => s + v, 0) / 50;
+        const sma200 =
+          closes.length >= 200
+            ? closes.slice(-200).reduce((s, v) => s + v, 0) / 200
+            : sma50;
+        const price = closes[closes.length - 1];
+        breadthAbove200 = price > sma200 ? 62 : 38;
+        breadthAbove50 = price > sma50 ? 58 : 42;
+
+        // Realized vol → VIX-like
+        const rets: number[] = [];
+        for (let i = closes.length - 20; i < closes.length; i++) {
+          if (i > 0 && closes[i - 1] > 0) {
+            rets.push(Math.log(closes[i] / closes[i - 1]));
+          }
+        }
+        if (rets.length > 5) {
+          const mean = rets.reduce((s, v) => s + v, 0) / rets.length;
+          const variance =
+            rets.reduce((s, v) => s + (v - mean) ** 2, 0) / rets.length;
+          vix = Math.round(Math.sqrt(variance) * Math.sqrt(252) * 100 * 10) / 10;
+          vix = Math.min(80, Math.max(8, vix));
+        }
+
+        if (price < sma200 && vix >= 30) regime = "OFF";
+        else if (price < sma50 || vix >= 25 || breadthAbove200 < 40)
+          regime = "CAUTIOUS";
+        else if (price > sma50 && price > sma200 && vix < 18 && spyChange >= 0)
+          regime = "RISK_ON";
+        else regime = "MODERATE";
+
+        reasoning =
+          `SPY ${spyChange >= 0 ? "+" : ""}${spyChange.toFixed(2)}%, ` +
+          `QQQ ${qqqChange >= 0 ? "+" : ""}${qqqChange.toFixed(2)}%. ` +
+          `SPY is ${price > sma200 ? "above" : "below"} its 200 SMA and ` +
+          `${price > sma50 ? "above" : "below"} its 50 SMA. ` +
+          `Implied stress proxy (20d realized vol) ≈ ${vix.toFixed(1)}.`;
+      }
+    }
+  } catch (err) {
+    console.warn("[market/regime] SPY bars for regime failed:", err);
+  }
+
+  const scanGuidance =
+    regime === "RISK_ON"
+      ? "Favor VCP/breakout setups; standard thresholds."
+      : regime === "CAUTIOUS" || regime === "OFF"
+        ? "Raise score bar; prefer tight risk and fewer new entries."
+        : "Evaluate all setup types with standard score thresholds.";
+
+  return {
+    regime,
+    spyChange,
+    qqqChange,
+    vix,
+    breadthAbove200,
+    breadthAbove50,
+    sectorLeaders: [],
+    sectorLaggards: [],
+    reasoning,
+    scanGuidance,
     timestamp: new Date().toISOString(),
     source: "fallback",
   };

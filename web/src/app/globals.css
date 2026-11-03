@@ -1,5 +1,11 @@
 @import "tailwindcss";
 
+/* Limit content detection to app sources — scanning .next/trace caused
+   continuous Turbopack "Compiled" + full Discover remounts (UI flash). */
+@source not "../../../.next";
+@source not "../../../node_modules";
+@source "../**/*.{js,ts,jsx,tsx,mdx}";
+
 /* ──────────────────────────────────────────────────────────────────
    Altoguarda Theme — Ultra-Modern Dark Trading Terminal
    ────────────────────────────────────────────────────────────────── */

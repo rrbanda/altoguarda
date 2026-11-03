@@ -40,6 +40,25 @@ data:
       directory: /sandbox/.hermes/skills
       write_approval: false
     cronjobs:
+      # Web owns Discover SEPA/scoring; cron only triggers POST /api/discover/scan.
+      # Do not POST bulk candidates to /api/discover. Never place LIVE orders from this job.
+      pre-market-scan:
+        schedule: "15 13 * * 1-5"
+        timezone: "America/New_York"
+        no_agent: true
+        prompt: >
+          Trigger the web Discover pipeline (deterministic SEPA + optional
+          evaluate-candidate enrichment). Do not scan or invent candidates here.
+          Do NOT submit broker orders.
+
+          curl -s -X POST "$ALTOGUARDA_API_URL/api/discover/scan" \
+            -H "Content-Type: application/json" \
+            -H "x-api-key: $ALTOGUARDA_API_KEY" \
+            -d '{}'
+
+          Treat HTTP 409 as "scan already running" (success/no-op). Log the
+          response body. Do not fall back to POST /api/discover with a candidate array.
+        deliver: origin
       morning-briefing:
         schedule: "0 13 * * 1-5"
         timezone: "America/New_York"
@@ -52,6 +71,8 @@ data:
           stop verification, watchlist proximity, calendar events (FOMC, earnings),
           and regime classification. Verify broker reconciliation is clean before
           any trading activity. Use momentum-mcp tools for current market data.
+          Include Discover Pipeline Changes (GET /api/discover/briefing).
+          Do NOT initiate any orders — report only.
         deliver: origin
       watchlist-check:
         schedule: "*/15 14-20 * * 1-5"
@@ -65,6 +86,21 @@ data:
           to verify current chart setup quality and volume confirmation.
           Report which are actionable. Do NOT initiate any orders — report
           only; the human acts through the dashboard.
+        deliver: origin
+      discover-alert-poll:
+        schedule: "*/15 14-20 * * 1-5"
+        timezone: "America/New_York"
+        no_agent: true
+        prompt: >
+          Poll Discover Actionable price alerts (deterministic web path).
+          Do NOT initiate any orders.
+
+          curl -s -X POST "$ALTOGUARDA_API_URL/api/discover/alerts/poll" \
+            -H "Content-Type: application/json" \
+            -H "x-api-key: $ALTOGUARDA_API_KEY" \
+            -d '{}'
+
+          Log the response. Do not invent alerts locally.
         deliver: origin
       eod-review:
         schedule: "15 16 * * 1-5"

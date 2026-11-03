@@ -50,6 +50,8 @@ export interface ScanStreamState {
   elapsedSeconds: number;
   phase: string | null;
   phaseMessage: string | null;
+  pipelineAdded: number;
+  lastCompleteSummary: string | null;
 }
 
 /* ── Reducer ────────────────────────────────────────────── */
@@ -72,8 +74,8 @@ type Action =
   | { type: "ANALYZING"; symbol: string; progress: number; total: number }
   | { type: "TOOL"; tool: string; label: string; symbol: string | null; progress: number; total: number }
   | { type: "WRITING"; text: string; symbol: string | null }
-  | { type: "STOCK_COMPLETE"; symbol: string; progress: number; total: number; result: StockResult }
-  | { type: "COMPLETE"; analyzed: number; total: number }
+  | { type: "STOCK_COMPLETE"; symbol: string; progress: number; total: number; result: StockResult; pipeline?: boolean }
+  | { type: "COMPLETE"; analyzed: number; total: number; pipelineAdded?: number; qualified?: number }
   | { type: "ERROR"; message: string };
 
 const initialState: ScanStreamState = {
@@ -90,6 +92,8 @@ const initialState: ScanStreamState = {
   elapsedSeconds: 0,
   phase: null,
   phaseMessage: null,
+  pipelineAdded: 0,
+  lastCompleteSummary: null,
 };
 
 function reducer(state: ScanStreamState, action: Action): ScanStreamState {
@@ -154,32 +158,61 @@ function reducer(state: ScanStreamState, action: Action): ScanStreamState {
         ...state,
         agentText: action.text,
       };
-    case "STOCK_COMPLETE":
+    case "STOCK_COMPLETE": {
+      // Ensure late-arriving symbols still appear in the live grid
+      const exists = state.candidates.some((c) => c.symbol === action.symbol);
+      const candidates = exists
+        ? state.candidates.map((c) =>
+            c.symbol === action.symbol
+              ? { ...c, status: "scored" as const, result: action.result }
+              : c
+          )
+        : [
+            ...state.candidates,
+            {
+              symbol: action.symbol,
+              source: "pipeline",
+              status: "scored" as const,
+              result: action.result,
+            },
+          ];
       return {
         ...state,
         progress: action.progress,
-        total: action.total,
+        total: action.total || state.total,
         currentSymbol: null,
         lastTool: null,
         lastToolLabel: null,
         agentText: null,
-        candidates: state.candidates.map((c) =>
-          c.symbol === action.symbol
-            ? { ...c, status: "scored" as const, result: action.result }
-            : c
-        ),
+        candidates,
+        pipelineAdded: action.pipeline
+          ? state.pipelineAdded + 1
+          : state.pipelineAdded,
       };
-    case "COMPLETE":
+    }
+    case "COMPLETE": {
+      const added = action.pipelineAdded ?? action.qualified ?? state.pipelineAdded;
       return {
         ...state,
         isComplete: true,
         progress: action.analyzed,
         total: action.total,
         currentSymbol: null,
+        pipelineAdded: added,
+        lastCompleteSummary:
+          added > 0
+            ? `Scan complete — ${added} in Qualified`
+            : `Scan complete — no SEPA-qualified stocks this run`,
+        phase: "complete",
+        phaseMessage:
+          added > 0
+            ? `Scan complete — ${added} in Qualified`
+            : `Scan complete — no SEPA-qualified stocks this run`,
         candidates: state.candidates.map((c) =>
           c.status === "analyzing" ? { ...c, status: "done" as const } : c
         ),
       };
+    }
     case "ERROR":
       return { ...state, error: action.message, isComplete: true };
     default:
@@ -248,12 +281,19 @@ export function useScanStream(scanId: string | null) {
         progress: d.progress ?? 0,
         total: d.total ?? 0,
         result: d.result ?? { symbol: d.symbol, score: 0, setupType: "NONE" },
+        pipeline: Boolean(d.pipeline),
       });
     });
 
     es.addEventListener("scan.complete", (e) => {
       const d = JSON.parse(e.data);
-      dispatch({ type: "COMPLETE", analyzed: d.analyzed ?? 0, total: d.total ?? 0 });
+      dispatch({
+        type: "COMPLETE",
+        analyzed: d.analyzed ?? 0,
+        total: d.total ?? 0,
+        pipelineAdded: d.pipelineAdded,
+        qualified: d.qualified,
+      });
       es.close();
     });
 

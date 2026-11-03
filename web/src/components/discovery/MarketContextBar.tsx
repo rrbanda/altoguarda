@@ -9,7 +9,13 @@ interface MarketContextBarProps {
 }
 
 export function MarketContextBar({ regime }: MarketContextBarProps) {
-  if (!regime) return null;
+  if (!regime) {
+    return (
+      <div className="flex h-10 items-center gap-4 rounded-xl border border-border/50 bg-card/50 px-4 text-xs text-muted-foreground">
+        Loading market context…
+      </div>
+    );
+  }
 
   const regimeDot = {
     RISK_ON: "bg-profit",
@@ -56,6 +62,15 @@ export function MarketContextBar({ regime }: MarketContextBarProps) {
       )}>
         {regime.breadthAbove200}%
       </span>
+
+      {regime.source === "fallback" && (
+        <>
+          <div className="h-3 w-px bg-border hidden md:block" />
+          <span className="hidden md:inline text-[10px] uppercase tracking-wide text-muted-foreground/70">
+            broker tape
+          </span>
+        </>
+      )}
     </div>
   );
 }

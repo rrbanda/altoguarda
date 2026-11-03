@@ -4,10 +4,14 @@ import {
   ResponsiveContainer,
   AreaChart,
   Area,
+  ReferenceLine,
+  YAxis,
 } from "recharts";
 
 interface SparklineProps {
   data: number[];
+  /** Optional pivot / entry level drawn as a dashed reference */
+  pivot?: number | null;
   color?: "profit" | "loss" | "accent" | "neutral";
   height?: number;
   className?: string;
@@ -22,13 +26,18 @@ const colorMap = {
 
 export function Sparkline({
   data,
+  pivot,
   color = "accent",
   height = 32,
   className,
 }: SparklineProps) {
   const chartData = data.map((value, index) => ({ index, value }));
   const colors = colorMap[color];
-  const gradientId = `sparkline-${color}-${Math.random().toString(36).slice(2, 8)}`;
+  // Stable id — Math.random() each render remounts the gradient and flashes
+  const gradientId = `sparkline-${color}`;
+
+  const hasPivot =
+    pivot != null && Number.isFinite(pivot) && data.length >= 2;
 
   return (
     <div className={className} style={{ height }}>
@@ -40,15 +49,24 @@ export function Sparkline({
               <stop offset="100%" stopColor={colors.fill} stopOpacity={0} />
             </linearGradient>
           </defs>
+          {/* Hide axis; needed so ReferenceLine maps to price domain */}
+          <YAxis hide domain={["dataMin", "dataMax"]} />
+          {hasPivot && (
+            <ReferenceLine
+              y={pivot!}
+              stroke="var(--accent)"
+              strokeDasharray="2 2"
+              strokeOpacity={0.7}
+              strokeWidth={1}
+            />
+          )}
           <Area
             type="monotone"
             dataKey="value"
             stroke={colors.stroke}
             strokeWidth={1.5}
             fill={`url(#${gradientId})`}
-            isAnimationActive={true}
-            animationDuration={800}
-            animationEasing="ease-out"
+            isAnimationActive={false}
           />
         </AreaChart>
       </ResponsiveContainer>

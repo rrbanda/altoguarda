@@ -13,7 +13,13 @@ const DEDUP_TTL = 300; // 5 minutes deduplication window
 const DEDUP_PREFIX = "alert:dedup:";
 
 export type AlertSeverity = "CRITICAL" | "WARNING" | "INFO";
-export type AlertCategory = "TRADE" | "RISK" | "DATA" | "SYSTEM" | "WATCHLIST";
+export type AlertCategory =
+  | "TRADE"
+  | "RISK"
+  | "DATA"
+  | "SYSTEM"
+  | "WATCHLIST"
+  | "DISCOVER";
 
 /** Create an alert with deduplication */
 export async function createAlert(params: {

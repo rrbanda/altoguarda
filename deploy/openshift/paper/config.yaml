@@ -40,6 +40,24 @@ data:
       directory: /sandbox/.hermes/skills
       write_approval: false
     cronjobs:
+      # Web owns Discover SEPA/scoring; this cron only triggers POST /api/discover/scan.
+      # Do not POST bulk candidates to /api/discover (old disposable scan_results path).
+      pre-market-scan:
+        schedule: "15 13 * * 1-5"
+        timezone: "America/New_York"
+        no_agent: true
+        prompt: >
+          Trigger the web Discover pipeline (deterministic SEPA + optional
+          evaluate-candidate enrichment). Do not scan or invent candidates here.
+
+          curl -s -X POST "$ALTOGUARDA_API_URL/api/discover/scan" \
+            -H "Content-Type: application/json" \
+            -H "x-api-key: $ALTOGUARDA_API_KEY" \
+            -d '{}'
+
+          Treat HTTP 409 as "scan already running" (success/no-op). Log the
+          response body. Do not fall back to POST /api/discover with a candidate array.
+        deliver: origin
       morning-briefing:
         schedule: "0 13 * * 1-5"
         timezone: "America/New_York"
@@ -52,6 +70,8 @@ data:
           calendar events, and regime classification. Use momentum-mcp tools
           for current market data and breadth analysis. End with today's
           action plan.
+          Follow-up (Phase B2): include Discover pipeline state
+          (Qualified / On Deck / Actionable counts and notable moves).
         deliver: origin
       watchlist-check:
         schedule: "*/15 14-20 * * 1-5"
@@ -64,6 +84,20 @@ data:
           points. For each APPROACHING or IN_ZONE entry, use momentum-mcp
           to check the current chart setup quality. Report which are
           actionable and which need more consolidation.
+        deliver: origin
+      discover-alert-poll:
+        schedule: "*/15 14-20 * * 1-5"
+        timezone: "America/New_York"
+        no_agent: true
+        prompt: >
+          Poll Discover Actionable price alerts (deterministic web path).
+
+          curl -s -X POST "$ALTOGUARDA_API_URL/api/discover/alerts/poll" \
+            -H "Content-Type: application/json" \
+            -H "x-api-key: $ALTOGUARDA_API_KEY" \
+            -d '{}'
+
+          Log the response. Do not invent alerts locally.
         deliver: origin
       eod-review:
         schedule: "15 16 * * 1-5"

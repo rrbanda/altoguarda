@@ -17,6 +17,8 @@ import {
   computeCompositeScore,
   classifyActionQueue,
   classifyVolumeSignal,
+  detectPivot,
+  buildDeterministicExplanation,
   runPreFilter,
 } from "@/lib/services/scoring-engine";
 
@@ -265,6 +267,48 @@ describe("classifyVolumeSignal", () => {
 
   it("returns NEUTRAL for flat volume", () => {
     expect(classifyVolumeSignal(makeFlatBars(60))).toBe("NEUTRAL");
+  });
+});
+
+/* ── Pivot + Explanation ───────────────────────────────── */
+
+describe("detectPivot", () => {
+  it("returns null for short series", () => {
+    expect(detectPivot(makeFlatBars(5))).toBeNull();
+  });
+
+  it("is deterministic and reports distance below pivot", () => {
+    const bars = makeUptrendBars(80, 100);
+    // Force a clear pivot high a few bars ago
+    bars[bars.length - 10].h = 200;
+    bars[bars.length - 1].c = 180;
+    const a = detectPivot(bars, 40);
+    const b = detectPivot(bars, 40);
+    expect(a).not.toBeNull();
+    expect(a).toEqual(b);
+    expect(a!.pivotPrice).toBe(200);
+    expect(a!.distanceToPivotPct).toBeLessThan(0);
+  });
+});
+
+describe("buildDeterministicExplanation", () => {
+  it("includes SEPA, RS, and pivot context", () => {
+    const text = buildDeterministicExplanation({
+      symbol: "NVDA",
+      sepaPassCount: 7,
+      baseScore: 48,
+      relativeStrength: 72,
+      volumeSignal: "ACCUMULATION",
+      price: 140,
+      sma50: 130,
+      sma200: 120,
+      pivotPrice: 150,
+      distanceToPivotPct: -6.7,
+    });
+    expect(text).toContain("NVDA");
+    expect(text).toContain("SEPA 7/8");
+    expect(text).toContain("150.00");
+    expect(text).toContain("accumulation");
   });
 });
 

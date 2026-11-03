@@ -477,6 +477,109 @@ export function classifyActionQueue(params: {
   return "DAMAGED";
 }
 
+/* ── Pivot Detection (deterministic) ───────────────────── */
+
+export interface PivotResult {
+  pivotPrice: number;
+  distanceToPivotPct: number; // negative = below pivot (typical pre-breakout)
+  lookbackBars: number;
+}
+
+/**
+ * Identify the consolidation pivot as the highest high over a recent
+ * lookback window (excluding the most recent 2 bars to avoid noise).
+ * Same bars → same pivot every time.
+ */
+export function detectPivot(bars: Bar[], lookback = 40): PivotResult | null {
+  if (bars.length < 10) return null;
+
+  const window = Math.min(lookback, bars.length - 2);
+  if (window < 5) return null;
+
+  const slice = bars.slice(-(window + 2), -2);
+  const pivotPrice = Math.max(...slice.map((b) => b.h));
+  if (!Number.isFinite(pivotPrice) || pivotPrice <= 0) return null;
+
+  const price = bars[bars.length - 1].c;
+  const distanceToPivotPct = ((price - pivotPrice) / pivotPrice) * 100;
+
+  return {
+    pivotPrice: Math.round(pivotPrice * 100) / 100,
+    distanceToPivotPct: Math.round(distanceToPivotPct * 100) / 100,
+    lookbackBars: window,
+  };
+}
+
+/* ── Deterministic Explanation ─────────────────────────── */
+
+/**
+ * Plain-English candidate explanation from computed fields only.
+ * Used when agent enrichment is unavailable/timed out so Qualified
+ * cards are never blank. Agent text should replace this when present.
+ */
+export function buildDeterministicExplanation(params: {
+  symbol: string;
+  sepaPassCount: number;
+  baseScore: number;
+  relativeStrength: number;
+  volumeSignal: string;
+  price: number;
+  sma50: number;
+  sma200: number;
+  pivotPrice?: number | null;
+  distanceToPivotPct?: number | null;
+  disqualificationReasons?: string[];
+}): string {
+  const {
+    symbol,
+    sepaPassCount,
+    baseScore,
+    relativeStrength,
+    volumeSignal,
+    price,
+    sma50,
+    sma200,
+    pivotPrice,
+    distanceToPivotPct,
+    disqualificationReasons = [],
+  } = params;
+
+  const maNote =
+    price > sma50 && price > sma200
+      ? "Price holds above the 50 and 200 SMAs"
+      : price > sma200
+        ? "Price is above the 200 SMA but mixed vs the 50"
+        : "Trend vs major MAs is mixed";
+
+  const pivotNote =
+    pivotPrice != null && distanceToPivotPct != null
+      ? distanceToPivotPct >= 0
+        ? `trading at/above the $${pivotPrice.toFixed(2)} pivot (${distanceToPivotPct.toFixed(1)}%).`
+        : `${Math.abs(distanceToPivotPct).toFixed(1)}% below the $${pivotPrice.toFixed(2)} pivot.`
+      : "pivot level pending confirmation.";
+
+  const volNote =
+    volumeSignal === "ACCUMULATION"
+      ? "Volume skews to accumulation."
+      : volumeSignal === "DISTRIBUTION"
+        ? "Volume skews to distribution — watch closely."
+        : "Volume is neutral.";
+
+  const invalidate =
+    disqualificationReasons.length > 0
+      ? ` Watch-outs: ${disqualificationReasons.join("; ")}.`
+      : sma50 > 0
+        ? ` Invalidation: a close below the 50 SMA ($${sma50.toFixed(2)}) would damage the structure.`
+        : "";
+
+  return (
+    `${symbol} — base ${baseScore}/55, SEPA ${sepaPassCount}/8. ` +
+    `${maNote}. Currently ${pivotNote} ` +
+    `RS vs SPY is ${relativeStrength}. ${volNote}` +
+    invalidate
+  );
+}
+
 /* ── Volume Signal Classification ──────────────────────── */
 
 export function classifyVolumeSignal(

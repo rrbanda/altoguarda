@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState, useEffect } from "react";
+import { FormEvent, Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/providers/AuthProvider";
 import { AlertCircle, Loader2 } from "lucide-react";
@@ -16,10 +16,13 @@ function GitHubIcon({ className }: { className?: string }) {
 function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { isAuthenticated, isLoading: authLoading } = useAuth();
+  const { isAuthenticated, isLoading: authLoading, checkSession } = useAuth();
 
+  const [passphrase, setPassphrase] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [passphraseLoading, setPassphraseLoading] = useState(false);
   const [oauthLoading, setOauthLoading] = useState(false);
+  const [githubAvailable, setGithubAvailable] = useState(false);
 
   const callbackError = searchParams.get("error");
 
@@ -32,13 +35,66 @@ function LoginContent() {
   useEffect(() => {
     if (callbackError === "AccessDenied") {
       setError("Access denied. Your GitHub account is not authorized.");
+    } else if (callbackError === "Configuration") {
+      setError(
+        "GitHub OAuth is not configured. Use the passphrase below, or set AUTH_GITHUB_ID and AUTH_GITHUB_SECRET."
+      );
     } else if (callbackError) {
       setError("Authentication failed. Please try again.");
     }
   }, [callbackError]);
 
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/auth/providers")
+      .then((res) => (res.ok ? res.json() : {}))
+      .then((providers: Record<string, unknown>) => {
+        if (!cancelled) {
+          setGithubAvailable(Boolean(providers?.github));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setGithubAvailable(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function handlePassphraseLogin(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setPassphraseLoading(true);
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ passphrase }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(
+          typeof data.error === "string" ? data.error : "Invalid passphrase"
+        );
+        return;
+      }
+      await checkSession();
+      router.push("/");
+    } catch {
+      setError("Login failed. Please try again.");
+    } finally {
+      setPassphraseLoading(false);
+    }
+  }
+
   async function handleGitHubLogin() {
     setError(null);
+    if (!githubAvailable) {
+      setError(
+        "GitHub OAuth is not configured. Add AUTH_GITHUB_ID and AUTH_GITHUB_SECRET to web/.env.local."
+      );
+      return;
+    }
     setOauthLoading(true);
     const csrfRes = await fetch("/api/auth/csrf");
     const { csrfToken } = await csrfRes.json();
@@ -67,7 +123,6 @@ function LoginContent() {
 
   return (
     <div className="relative flex min-h-screen items-center justify-center bg-background overflow-hidden">
-      {/* Animated gradient orbs */}
       <div className="pointer-events-none absolute inset-0">
         <div className="absolute left-1/4 top-1/4 h-96 w-96 rounded-full bg-accent/20 blur-[120px] animate-float-1" />
         <div className="absolute right-1/4 top-1/3 h-80 w-80 rounded-full bg-profit/15 blur-[100px] animate-float-2" />
@@ -75,7 +130,6 @@ function LoginContent() {
       </div>
 
       <div className="relative z-10 w-full max-w-sm space-y-8 px-6 animate-fade-up">
-        {/* Logo */}
         <div className="text-center">
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-accent/10 ring-1 ring-accent/20 text-accent text-xl font-bold shadow-[var(--glow-accent)]">
             RB
@@ -88,7 +142,6 @@ function LoginContent() {
           </p>
         </div>
 
-        {/* Error */}
         {error && (
           <div className="flex items-center gap-2 rounded-xl bg-loss/10 px-4 py-2.5 text-sm text-loss ring-1 ring-loss/20">
             <AlertCircle className="h-4 w-4 shrink-0" />
@@ -96,19 +149,53 @@ function LoginContent() {
           </div>
         )}
 
-        {/* GitHub OAuth */}
-        <button
-          onClick={handleGitHubLogin}
-          disabled={oauthLoading}
-          className="flex w-full items-center justify-center gap-3 rounded-xl bg-[#24292f] py-3.5 text-sm font-semibold text-white shadow-[var(--shadow-md)] transition-all duration-200 hover:bg-[#2f363d] hover:shadow-lg disabled:opacity-50 active:scale-[0.98]"
-        >
-          {oauthLoading ? (
-            <Loader2 className="h-5 w-5 animate-spin" />
-          ) : (
-            <GitHubIcon className="h-5 w-5" />
-          )}
-          Continue with GitHub
-        </button>
+        <form onSubmit={handlePassphraseLogin} className="space-y-3">
+          <label className="block text-sm font-medium text-foreground">
+            Passphrase
+            <input
+              type="password"
+              autoComplete="current-password"
+              value={passphrase}
+              onChange={(e) => setPassphrase(e.target.value)}
+              className="mt-1.5 w-full rounded-xl border border-border bg-background px-4 py-3 text-sm outline-none ring-accent/30 focus:ring-2"
+              placeholder="Enter passphrase"
+              required
+            />
+          </label>
+          <button
+            type="submit"
+            disabled={passphraseLoading || !passphrase}
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-accent py-3.5 text-sm font-semibold text-accent-foreground shadow-[var(--shadow-md)] transition-all duration-200 hover:opacity-90 disabled:opacity-50 active:scale-[0.98]"
+          >
+            {passphraseLoading ? (
+              <Loader2 className="h-5 w-5 animate-spin" />
+            ) : null}
+            Sign in
+          </button>
+        </form>
+
+        {githubAvailable && (
+          <>
+            <div className="flex items-center gap-3 text-xs text-muted-foreground">
+              <div className="h-px flex-1 bg-border" />
+              or
+              <div className="h-px flex-1 bg-border" />
+            </div>
+
+            <button
+              onClick={handleGitHubLogin}
+              disabled={oauthLoading}
+              className="flex w-full items-center justify-center gap-3 rounded-xl bg-[#24292f] py-3.5 text-sm font-semibold text-white shadow-[var(--shadow-md)] transition-all duration-200 hover:bg-[#2f363d] hover:shadow-lg disabled:opacity-50 active:scale-[0.98]"
+            >
+              {oauthLoading ? (
+                <Loader2 className="h-5 w-5 animate-spin" />
+              ) : (
+                <GitHubIcon className="h-5 w-5" />
+              )}
+              Continue with GitHub
+            </button>
+          </>
+        )}
       </div>
     </div>
   );

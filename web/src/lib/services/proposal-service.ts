@@ -77,6 +77,8 @@ export async function createProposal(params: {
   portfolioContextAtPlan?: Record<string, unknown>;
   pastLessonsUsed?: Record<string, unknown>[];
   analysisMetadata?: Record<string, unknown>;
+  /** Discover Phase E — link proposal back to pipeline candidate */
+  discoverCandidateId?: number;
 }): Promise<{ proposalId: string; riskGateDecision: string; reasons: string[] }> {
   const broker = getBroker();
   const [balances, brokerPositions, regimeData, configData] = await Promise.all([
@@ -167,6 +169,7 @@ export async function createProposal(params: {
       portfolioContextAtPlan: params.portfolioContextAtPlan,
       pastLessonsUsed: params.pastLessonsUsed,
       analysisMetadata: params.analysisMetadata,
+      discoverCandidateId: params.discoverCandidateId ?? null,
       expiresAt,
       status: riskGate.decision === "ALLOW" ? "PENDING" : "BLOCKED",
     })

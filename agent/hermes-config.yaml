@@ -156,6 +156,21 @@ cronjobs:
       the symbol is IN_ZONE (very close to entry).
     deliver: origin
 
+  discover-alert-poll:
+    schedule: "*/15 14-20 * * 1-5"
+    timezone: "America/New_York"
+    no_agent: true
+    prompt: >
+      Poll Discover Actionable price alerts (deterministic web path).
+
+      curl -s -X POST "$ALTOGUARDA_API_URL/api/discover/alerts/poll" \
+        -H "Content-Type: application/json" \
+        -H "x-api-key: $ALTOGUARDA_API_KEY" \
+        -d '{}'
+
+      Log the response. Do not invent alerts locally.
+    deliver: origin
+
   eod-review:
     schedule: "15 16 * * 1-5"
     timezone: "America/New_York"
@@ -359,31 +374,24 @@ cronjobs:
   # paper-trading-strategy.md Part 2. They only fire when
   # PAPER_AUTO_APPROVE=true is set in the environment.
 
+  # Discover ownership: web runs deterministic SEPA/scoring + evaluate-candidate
+  # enrichment. Hermes must NOT bulk-score the universe or POST disposable
+  # candidates to /api/discover. This cron only triggers the web scan pipeline.
   pre-market-scan:
     schedule: "15 13 * * 1-5"
     timezone: "America/New_York"
-    script: morning-data.py
-    skills:
-      - scan-market
+    no_agent: true
     prompt: >
-      Run a full market scan using the scan-market skill. Identify
-      swing-trade candidates that pass the SEPA trend template and
-      have VCP, pullback, or breakout setups.
+      Trigger the web Discover pipeline (deterministic SEPA + optional
+      evaluate-candidate enrichment). Do not scan or invent candidates here.
 
-      After scanning, POST the results to the web dashboard:
-
-      curl -s -X POST "$ALTOGUARDA_API_URL/api/discover" \
+      curl -s -X POST "$ALTOGUARDA_API_URL/api/discover/scan" \
         -H "Content-Type: application/json" \
         -H "x-api-key: $ALTOGUARDA_API_KEY" \
-        -d '{
-          "status": "COMPLETED",
-          "regime": "<current regime>",
-          "triggeredBy": "cron",
-          "candidates": [<array of candidate objects>]
-        }'
+        -d '{}'
 
-      If no valid setups, POST with status "NO_TRADE" and
-      noTradeReason explaining why.
+      Treat HTTP 409 as "scan already running" (success/no-op). Log the
+      response body. Do not fall back to POST /api/discover with a candidate array.
     deliver: origin
 
   entry-window:
