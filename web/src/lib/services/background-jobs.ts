@@ -49,6 +49,18 @@ export function initBackgroundJobs(): void {
     `[background] Starting core jobs (recon=${reconIntervalMs / 1000}s, watchlist=${watchlistIntervalMs / 1000}s, expiry=${expiryIntervalMs / 1000}s, settlement=${settlementIntervalMs / 1000}s)`
   );
 
+  // A restart leaves the PostgreSQL gate as it was. Run once now so a clean
+  // book opens without waiting a full interval, and a critical book closes now.
+  void (async () => {
+    try {
+      await runPeriodicReconciliation();
+      await recordCronRun("reconciliation", "OK", reconIntervalMs / 1000);
+    } catch (err) {
+      console.error("[background] Initial reconciliation error:", err);
+      await recordCronRun("reconciliation", "ERROR", reconIntervalMs / 1000);
+    }
+  })();
+
   // Reconciliation
   intervals.push(
     setInterval(async () => {

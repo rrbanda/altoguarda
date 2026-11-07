@@ -55,6 +55,10 @@ data:
       echo "Installed references/CONFIG.md"
     fi
 
+    # Order skills must not be on the model. Skip the copy, and delete any
+    # copy a previous boot left on the persistent Hermes home.
+    rm -rf /sandbox/.hermes/skills/execute-entry /sandbox/.hermes/skills/approve-trade
+
     # Install skills from all mounted /mnt/skill-* ConfigMaps
     for skill_mount in /mnt/skill-*; do
       [ -d "$skill_mount" ] || continue
@@ -107,40 +111,67 @@ data:
     print("Loaded %d cron scripts: %s" % (len(scripts), ", ".join(sorted(scripts))))
     PY
 
+    # A previous boot may have scheduled web calls. Drop them before the
+    # gateway reads jobs.json when this pod cannot authenticate.
+    if [ -z "${ALTOGUARDA_API_KEY:-}" ] && [ -s /sandbox/.hermes/cron/jobs.json ]; then
+      python3 - <<'PY'
+    import json
+    from pathlib import Path
+    path = Path("/sandbox/.hermes/cron/jobs.json")
+    data = json.loads(path.read_text() or "{}")
+    drop = {"publish-briefings", "pre-market-scan", "auto-trade"}
+    jobs = data.get("jobs", [])
+    kept = [job for job in jobs if job.get("name") not in drop]
+    if len(kept) != len(jobs):
+        data["jobs"] = kept
+        path.write_text(json.dumps(data, indent=2) + "\n")
+        print("removed web API cron jobs; ALTOGUARDA_API_KEY is unset")
+    PY
+    fi
+
     echo "=== Starting Hermes gateway (background) ==="
     hermes gateway run > /tmp/hermes-gateway.log 2>&1 &
     sleep 5
 
     # Hermes does not schedule the cronjobs: block in config.yaml.
     # jobs.json is the schedule. Keep the publisher present across restarts.
-    if ! hermes cron list --all 2>/dev/null | grep -F 'publish-briefings' >/dev/null; then
-      hermes cron create "*/10 * * * *" \
-        "Publish briefing fences from cron output. No LLM." \
-        --name publish-briefings \
-        --script publish-briefings.py \
-        --no-agent \
-        --deliver local \
-        || echo "WARN: could not register publish-briefings"
+    # These scripts call the web app. Skip them when this agent has no API key
+    # rather than registering jobs that fail on every tick.
+    if [ -n "${ALTOGUARDA_API_KEY:-}" ]; then
+      if ! hermes cron list --all 2>/dev/null | grep -F 'publish-briefings' >/dev/null; then
+        hermes cron create "*/10 * * * *" \
+          "Publish briefing fences from cron output. No LLM." \
+          --name publish-briefings \
+          --script publish-briefings.py \
+          --no-agent \
+          --deliver local \
+          || echo "WARN: could not register publish-briefings"
+      fi
+
+      if ! hermes cron list --all 2>/dev/null | grep -F 'pre-market-scan' >/dev/null; then
+        hermes cron create "0 8 * * 1-5" \
+          "Trigger the Discover scan pipeline. No LLM." \
+          --name pre-market-scan \
+          --script pre-market-scan.sh \
+          --no-agent \
+          --deliver local \
+          || echo "WARN: could not register pre-market-scan"
+      fi
+    else
+      echo "WARN: ALTOGUARDA_API_KEY unset; not scheduling web API cron jobs"
     fi
 
-    if ! hermes cron list --all 2>/dev/null | grep -F 'pre-market-scan' >/dev/null; then
-      hermes cron create "0 8 * * 1-5" \
-        "Trigger the Discover scan pipeline. No LLM." \
-        --name pre-market-scan \
-        --script pre-market-scan.sh \
-        --no-agent \
-        --deliver local \
-        || echo "WARN: could not register pre-market-scan"
-    fi
-
-    if ! hermes cron list --all 2>/dev/null | grep -F 'auto-trade' >/dev/null; then
-      hermes cron create "30 9,11,13,15 * * 1-5" \
-        "Trigger the auto-trade pipeline. No LLM." \
-        --name auto-trade \
-        --script auto-trade.sh \
-        --no-agent \
-        --deliver local \
-        || echo "WARN: could not register auto-trade"
+    # Paper only. The live agent must not schedule auto-approve.
+    if [ "__INSTANCE__" != "altoguarda-live" ] && [ -n "${ALTOGUARDA_API_KEY:-}" ]; then
+      if ! hermes cron list --all 2>/dev/null | grep -F 'auto-trade' >/dev/null; then
+        hermes cron create "30 9,11,13,15 * * 1-5" \
+          "Trigger the auto-trade pipeline. No LLM." \
+          --name auto-trade \
+          --script auto-trade.sh \
+          --no-agent \
+          --deliver local \
+          || echo "WARN: could not register auto-trade"
+      fi
     fi
 
     # Schedules are America/New_York wall clock. HERMES_TIMEZONE must be set.
@@ -178,7 +209,9 @@ data:
     }
     pin_schedule pre-market-scan "0 8 * * 1-5"
     pin_schedule morning-briefing "30 8 * * 1-5"
-    pin_schedule auto-trade "30 9,11,13,15 * * 1-5"
+    if [ "__INSTANCE__" != "altoguarda-live" ]; then
+      pin_schedule auto-trade "30 9,11,13,15 * * 1-5"
+    fi
     pin_schedule watchlist-check "*/15 9-15 * * 1-5"
     pin_schedule eod-review "15 16 * * 1-5"
     pin_schedule broker-reconciliation "30 16 * * 1-5"

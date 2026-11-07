@@ -34,7 +34,7 @@ Alerts deliver **actionable, deduplicated notifications** for trades, risk event
 
 ### Deduplication
 
-Redis-backed with 5-minute TTL: `alert:dedup:{category}:{title}:{symbol}`. Prevents spam from rapid-fire events (e.g., repeated reconciliation warnings).
+PostgreSQL unique key `alerts.dedup_key` (`category:title:symbol` plus a 5-minute bucket). Prevents spam from rapid-fire events (e.g., repeated reconciliation warnings). Redis is not in this path.
 
 ---
 
