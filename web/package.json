@@ -9,6 +9,8 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@ai-sdk/google": "^3.0.143",
+    "@ai-sdk/openai": "^3.0.139",
     "@ai-sdk/react": "^4.0.163",
     "@assistant-ui/ai-sdk": "^0.0.16",
     "@assistant-ui/react": "^0.15.32",
@@ -28,6 +30,7 @@
     "@radix-ui/react-tooltip": "^1.4.1",
     "@types/bcryptjs": "^2.4.6",
     "@types/pg": "^8.23.1",
+    "ai": "^7.0.159",
     "bcryptjs": "^3.0.3",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
@@ -46,7 +49,8 @@
     "remark-gfm": "^4.0.1",
     "sonner": "^2.0.8",
     "swr": "^2.5.1",
-    "tailwind-merge": "^3.7.0"
+    "tailwind-merge": "^3.7.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "^4",
