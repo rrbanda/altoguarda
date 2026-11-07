@@ -9,7 +9,7 @@ import { proposals, approvals } from "@/db/schema";
 import { eq, desc, and, lt } from "drizzle-orm";
 import { createHash } from "crypto";
 import { getBroker } from "@/lib/broker";
-import { computeHeat, computeConcentration, computeDailyPnl, evaluateRiskGate, type RiskConfig, DEFAULT_RISK_CONFIG } from "./risk-engine";
+import { computeHeat, computeConcentration, computeDailyPnl, evaluateRiskGate, getHeatLimit, type RiskConfig, DEFAULT_RISK_CONFIG } from "./risk-engine";
 import { getCurrentRegime } from "./regime-classifier";
 import { getLatestConfig } from "./config-reader";
 import { positions as positionsTable } from "@/db/schema";
@@ -18,6 +18,7 @@ import { emitEvent } from "./event-emitter";
 import { assertNewEntryAllowed } from "./entry-preflight";
 import { resolvePeakEquity } from "./trading-controls";
 import { logRiskEvent } from "./risk-events";
+import { logBlockedTrade } from "./blocked-trades-service";
 
 const PROPOSAL_TTL_MINUTES = parseInt(
   process.env.APPROVAL_EXPIRY_MINUTES ?? "30",
@@ -228,6 +229,25 @@ export async function createProposal(params: {
         riskGate.decision === "REQUIRES_REVIEW" ? "WARNING" : "INFO",
     }
   );
+
+  if (riskGate.decision === "BLOCK") {
+    await logBlockedTrade({
+      proposalId: proposal.proposalId,
+      symbol: params.symbol,
+      setupType: params.setupType,
+      entryPrice: params.entryPrice,
+      stopPrice: params.stopPrice,
+      targetPrice: params.targetPrice,
+      quantity: params.quantity,
+      riskAmount: totalRisk,
+      regime: regimeData.regime,
+      heatBefore: currentHeat,
+      heatAfter: riskGate.heatAfter,
+      heatLimit: getHeatLimit(regimeData.regime, configData.config),
+      reasons: riskGate.reasons,
+      checks: riskGate.checks.filter((c) => !c.passed),
+    }).catch(() => {});
+  }
 
   return {
     proposalId: proposal.proposalId,

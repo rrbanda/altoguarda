@@ -431,6 +431,9 @@ export const analysisRuns = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    // Shareable briefs
+    shareToken: text("share_token").unique(),
+    sharedAt: timestamp("shared_at", { withTimezone: true }),
   },
   (t) => [
     index("analysis_runs_symbol_idx").on(t.symbol),
@@ -499,6 +502,14 @@ export const discoverCandidates = pgTable(
     stageHistory: text("stage_history"), // JSON array: [{date, from, to}]
     lastScanId: uuid("last_scan_id"), // Links to scan_runs for provenance
 
+    // Outcome tracking (pipeline track record)
+    outcome: text("outcome"), // HIT_TARGET | STOPPED_OUT | EXPIRED | STILL_ACTIVE
+    outcomePrice: numeric("outcome_price", { precision: 12, scale: 4 }),
+    outcomePnlPct: numeric("outcome_pnl_pct", { precision: 8, scale: 4 }),
+    outcomeRMultiple: numeric("outcome_r_multiple", { precision: 8, scale: 4 }),
+    outcomeResolvedAt: timestamp("outcome_resolved_at", { withTimezone: true }),
+    outcomeNote: text("outcome_note"),
+
     addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
     promotedAt: timestamp("promoted_at", { withTimezone: true }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -507,6 +518,36 @@ export const discoverCandidates = pgTable(
     index("idx_discover_candidates_stage").on(t.stage),
     index("idx_discover_candidates_symbol").on(t.symbol),
     index("idx_discover_candidates_score").on(t.score),
+  ]
+);
+
+// ── Blocked Trades (risk gate "why I didn't trade" log) ──
+
+export const blockedTrades = pgTable(
+  "blocked_trades",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    proposalId: uuid("proposal_id"),
+    symbol: text("symbol").notNull(),
+    setupType: text("setup_type"),
+    entryPrice: numeric("entry_price", { precision: 12, scale: 4 }),
+    stopPrice: numeric("stop_price", { precision: 12, scale: 4 }),
+    targetPrice: numeric("target_price", { precision: 12, scale: 4 }),
+    quantity: integer("quantity"),
+    riskAmount: numeric("risk_amount", { precision: 10, scale: 2 }),
+    regime: text("regime"),
+    heatBefore: numeric("heat_before", { precision: 6, scale: 4 }),
+    heatAfter: numeric("heat_after", { precision: 6, scale: 4 }),
+    heatLimit: numeric("heat_limit", { precision: 6, scale: 4 }),
+    reasons: text("reasons").array().notNull().default([]),
+    checks: jsonb("checks"),
+    blockedAt: timestamp("blocked_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    index("idx_blocked_trades_symbol").on(t.symbol),
+    index("idx_blocked_trades_blocked_at").on(t.blockedAt),
   ]
 );
 

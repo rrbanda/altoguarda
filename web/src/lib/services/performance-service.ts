@@ -7,8 +7,8 @@
  */
 
 import { db } from "@/lib/db";
-import { positions } from "@/db/schema";
-import { eq, desc } from "drizzle-orm";
+import { positions, tradeReflections } from "@/db/schema";
+import { eq, desc, asc } from "drizzle-orm";
 
 export interface PerformanceStats {
   totalTrades: number;
@@ -336,4 +336,57 @@ export async function getTradeResults(limit = 100): Promise<TradeResult[]> {
       regimeAtEntry: p.regimeAtEntry,
     };
   });
+}
+
+export interface AlphaStats {
+  portfolioReturnPct: number;
+  benchmarkReturnPct: number;
+  alphaPct: number;
+  tradeCount: number;
+  series: { date: string; portfolio: number; benchmark: number }[];
+}
+
+export async function computeAlphaStats(): Promise<AlphaStats> {
+  const settled = await db
+    .select()
+    .from(tradeReflections)
+    .where(eq(tradeReflections.status, "SETTLED"))
+    .orderBy(asc(tradeReflections.exitDate));
+
+  if (settled.length === 0) {
+    return {
+      portfolioReturnPct: 0,
+      benchmarkReturnPct: 0,
+      alphaPct: 0,
+      tradeCount: 0,
+      series: [],
+    };
+  }
+
+  let cumPortfolio = 0;
+  let cumBenchmark = 0;
+  const series: AlphaStats["series"] = [];
+
+  for (const r of settled) {
+    const raw = r.rawReturn ? parseFloat(r.rawReturn) : 0;
+    const bench = r.benchmarkReturn ? parseFloat(r.benchmarkReturn) : 0;
+    cumPortfolio += raw;
+    cumBenchmark += bench;
+    series.push({
+      date: r.exitDate ?? r.tradeDate,
+      portfolio: Math.round(cumPortfolio * 10000) / 100,
+      benchmark: Math.round(cumBenchmark * 10000) / 100,
+    });
+  }
+
+  const portfolioReturnPct = Math.round(cumPortfolio * 10000) / 100;
+  const benchmarkReturnPct = Math.round(cumBenchmark * 10000) / 100;
+
+  return {
+    portfolioReturnPct,
+    benchmarkReturnPct,
+    alphaPct: Math.round((portfolioReturnPct - benchmarkReturnPct) * 100) / 100,
+    tradeCount: settled.length,
+    series,
+  };
 }

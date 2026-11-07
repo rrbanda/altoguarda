@@ -686,6 +686,55 @@ export function classifyVolumeSignal(
   return "NEUTRAL";
 }
 
+/* ── Regime-Adaptive Thresholds ───────────────────────── */
+
+export interface RegimeThresholds {
+  minBaseScore: number;
+  preferredSetupTypes: string[];
+  maxNewCandidates: number;
+  scanLabel: string;
+}
+
+export function regimeThresholds(regime: string): RegimeThresholds {
+  switch (regime) {
+    case "RISK_ON":
+      return {
+        minBaseScore: 20,
+        preferredSetupTypes: ["VCP", "BREAKOUT", "RS_LEADER"],
+        maxNewCandidates: 15,
+        scanLabel: "Scanning for breakouts and VCP setups",
+      };
+    case "MODERATE":
+      return {
+        minBaseScore: 25,
+        preferredSetupTypes: ["VCP", "PULLBACK", "BREAKOUT", "RS_LEADER"],
+        maxNewCandidates: 10,
+        scanLabel: "Scanning all setup types",
+      };
+    case "CAUTIOUS":
+      return {
+        minBaseScore: 35,
+        preferredSetupTypes: ["PULLBACK", "RS_LEADER"],
+        maxNewCandidates: 5,
+        scanLabel: "Scanning for pullbacks and RS leaders only",
+      };
+    case "OFF":
+      return {
+        minBaseScore: 45,
+        preferredSetupTypes: ["RS_LEADER"],
+        maxNewCandidates: 3,
+        scanLabel: "Minimal scanning — capital preservation mode",
+      };
+    default:
+      return {
+        minBaseScore: 25,
+        preferredSetupTypes: ["VCP", "PULLBACK", "BREAKOUT", "RS_LEADER"],
+        maxNewCandidates: 10,
+        scanLabel: "Scanning all setup types",
+      };
+  }
+}
+
 /* ── Full Pre-Filter Pipeline ──────────────────────────── */
 
 export function runPreFilter(
