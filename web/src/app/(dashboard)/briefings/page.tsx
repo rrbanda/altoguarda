@@ -22,6 +22,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { TimeAgo } from "@/components/ui/TimeAgo";
 import { useBriefings, type BriefingData } from "@/lib/hooks/use-briefings";
 import type { BriefingSection } from "@/lib/services/briefing-service";
+import { BriefingMarkdown } from "@/components/briefings/BriefingMarkdown";
 
 /* ── Constants ──────────────────────────────────────────────────── */
 
@@ -174,9 +175,7 @@ function BriefingView({ briefing }: { briefing: BriefingData }) {
             <h3 className="text-sm font-semibold">{section.title}</h3>
             <SectionStatusBadge status={section.status} />
           </div>
-          <div className="prose prose-sm prose-invert max-w-none text-sm text-secondary-foreground leading-relaxed whitespace-pre-wrap">
-            {section.content}
-          </div>
+          <BriefingMarkdown text={section.content} />
         </Card>
       ))}
 

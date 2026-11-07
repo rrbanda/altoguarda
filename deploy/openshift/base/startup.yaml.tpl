@@ -119,6 +119,16 @@ data:
         || echo "WARN: could not register publish-briefings"
     fi
 
+    if ! hermes cron list --all 2>/dev/null | grep -F 'auto-trade' >/dev/null; then
+      hermes cron create "30 9 * * 1-5" \
+        "Trigger the auto-trade pipeline. No LLM." \
+        --name auto-trade \
+        --script auto-trade.sh \
+        --no-agent \
+        --deliver local \
+        || echo "WARN: could not register auto-trade"
+    fi
+
     # Schedules are America/New_York wall clock. HERMES_TIMEZONE must be set.
     # Per-job timezone keys in config.yaml are ignored by Hermes.
     # The cron CLI rejects '#'. Create with a Saturday placeholder; the
