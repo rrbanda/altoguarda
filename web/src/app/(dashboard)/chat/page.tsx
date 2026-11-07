@@ -1,10 +1,11 @@
 "use client";
 
+import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { ChatThread } from "@/components/chat/ChatThread";
 import { AgentStatusButton } from "@/components/shell/AgentStatusButton";
 
-export default function ChatPage() {
+function ChatPageInner() {
   const searchParams = useSearchParams();
   const initialPrompt = searchParams.get("prompt") ?? undefined;
 
@@ -24,5 +25,13 @@ export default function ChatPage() {
         <ChatThread initialPrompt={initialPrompt} />
       </div>
     </div>
+  );
+}
+
+export default function ChatPage() {
+  return (
+    <Suspense>
+      <ChatPageInner />
+    </Suspense>
   );
 }
