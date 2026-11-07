@@ -153,6 +153,7 @@ data:
       fi
     }
     pin_schedule morning-briefing "30 8 * * 1-5"
+    pin_schedule auto-trade "30 9 * * 1-5"
     pin_schedule watchlist-check "*/15 9-15 * * 1-5"
     pin_schedule eod-review "15 16 * * 1-5"
     pin_schedule broker-reconciliation "30 16 * * 1-5"

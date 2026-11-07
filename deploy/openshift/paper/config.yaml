@@ -59,6 +59,21 @@ data:
           Treat HTTP 409 as "scan already running" (success/no-op). Log the
           response body. Do not fall back to POST /api/discover with a candidate array.
         deliver: origin
+      auto-trade:
+        schedule: "30 9 * * 1-5"
+        timezone: "America/New_York"
+        no_agent: true
+        prompt: >
+          Trigger the auto-trade pipeline for top Actionable/On Deck candidates.
+          This chains: analysis → draft proposal → auto-approve (paper only).
+
+          curl -s -X POST "$ALTOGUARDA_API_URL/api/discover/auto-trade" \
+            -H "Content-Type: application/json" \
+            -H "x-api-key: $ALTOGUARDA_API_KEY" \
+            -d '{}'
+
+          Log the response body. HTTP 403 means PAPER_AUTO_APPROVE is not set.
+        deliver: origin
       morning-briefing:
         schedule: "30 8 * * 1-5"
         timezone: "America/New_York"
