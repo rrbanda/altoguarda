@@ -12,10 +12,6 @@ const TOOL_LABELS: Record<string, { label: string; emoji: string }> = {
   mcp__momentum_mcp__scan_market: { label: "Scanning market", emoji: "🔍" },
   mcp__momentum_mcp__get_earnings: { label: "Loading earnings", emoji: "💰" },
   mcp__momentum_mcp__get_insider_trades: { label: "Checking insider trades", emoji: "👤" },
-  // Hermes internal tools
-  tool_search: { label: "Searching tools", emoji: "⚡" },
-  tool_describe: { label: "Reading tool details", emoji: "⚡" },
-  skill_view: { label: "Loading skill", emoji: "📋" },
 };
 
 export function toolMeta(name: string) {

@@ -148,6 +148,13 @@ export async function POST(req: NextRequest) {
         return;
       }
 
+      const HIDDEN_TOOLS = new Set([
+        "tool_search",
+        "tool_describe",
+        "skill_view",
+        "mcp__momentum_mcp__scan_list_presets",
+      ]);
+
       const decoder = new TextDecoder();
       let buffer = "";
       let textId = generateId();
@@ -194,6 +201,8 @@ export async function POST(req: NextRequest) {
             const toolCallId = String(data.toolCallId);
             const status = String(data.status);
             const label = data.label ? String(data.label) : toolName;
+
+            if (HIDDEN_TOOLS.has(toolName)) continue;
 
             if (status === "running" && !activeTools.has(toolCallId)) {
               if (!stepStarted) {
