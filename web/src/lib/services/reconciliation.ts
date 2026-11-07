@@ -15,7 +15,7 @@
  */
 
 import { db } from "@/lib/db";
-import { positions, orders, reconciliationRuns } from "@/db/schema";
+import { positions, orders, reconciliationRuns, proposals } from "@/db/schema";
 import { eq, and, inArray, desc } from "drizzle-orm";
 import { getBroker } from "@/lib/broker";
 import { getOrphanedEntries, reconcileWalEntry } from "./order-wal";
@@ -413,6 +413,24 @@ async function handleFillSideEffects(
         (parseFloat(avgPrice) - parseFloat(stopPrice)) * brokerOrder.filledQty
       ).toFixed(4);
 
+      let setupType = "SEPA";
+      let regimeAtEntry = "MODERATE";
+      let sector: string | undefined;
+      let targetPrice: string | undefined;
+      if (localOrder.proposalId) {
+        const [proposal] = await db
+          .select()
+          .from(proposals)
+          .where(eq(proposals.proposalId, localOrder.proposalId))
+          .limit(1);
+        if (proposal) {
+          setupType = proposal.setupType ?? setupType;
+          regimeAtEntry = proposal.regimeAtPlan ?? regimeAtEntry;
+          sector = (proposal.instrumentIdentity as Record<string, string> | null)?.sector;
+          targetPrice = proposal.targetPrice ?? undefined;
+        }
+      }
+
       await db.insert(positions).values({
         symbol: localOrder.symbol,
         quantity: brokerOrder.filledQty,
@@ -421,13 +439,15 @@ async function handleFillSideEffects(
         stopOrderId: stopOrder[0]?.id,
         targetOrderId: targetOrder[0]?.id,
         proposalId: localOrder.proposalId,
-        setupType: "SEPA",
+        setupType,
+        sector,
         entryDate: brokerOrder.filledAt
           ? new Date(brokerOrder.filledAt).toISOString().split("T")[0]
           : new Date().toISOString().split("T")[0],
-        regimeAtEntry: "NORMAL",
+        regimeAtEntry,
         initialRisk,
         currentStop: stopPrice,
+        targetPrice: targetPrice ?? targetOrder[0]?.limitPrice,
         status: "OPEN",
         broker: localOrder.broker,
         accountId: localOrder.accountId,
@@ -442,7 +462,7 @@ async function handleFillSideEffects(
       });
     }
   } else if (
-    (localOrder.bracketRole === "STOP_LOSS" || localOrder.bracketRole === "TAKE_PROFIT") &&
+    (localOrder.bracketRole === "STOP_LOSS" || localOrder.bracketRole === "TAKE_PROFIT" || localOrder.bracketRole === "CLOSE") &&
     localOrder.side === "SELL"
   ) {
     // Exit order filled — close the position
@@ -462,7 +482,12 @@ async function handleFillSideEffects(
       const initialRisk = parseFloat(openPosition[0].initialRisk);
       const gainLoss = (exitPriceNum - entryPrice) * openPosition[0].quantity;
       const rMultiple = initialRisk !== 0 ? (gainLoss / initialRisk).toFixed(4) : "0";
-      const exitReason = localOrder.bracketRole === "STOP_LOSS" ? "STOP_HIT" : "TARGET_HIT";
+      const exitReasonMap: Record<string, string> = {
+        STOP_LOSS: "STOP_HIT",
+        TAKE_PROFIT: "TARGET_HIT",
+        CLOSE: "DISCRETIONARY",
+      };
+      const exitReason = exitReasonMap[localOrder.bracketRole!] ?? "DISCRETIONARY";
 
       await db
         .update(positions)

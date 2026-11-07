@@ -63,6 +63,7 @@ export async function POST(
       broker: broker.broker,
       accountId: account.accountId,
       mode,
+      bracketRole: "CLOSE",
     });
 
     const result = await submitOrderWithWal(

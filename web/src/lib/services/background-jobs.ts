@@ -18,6 +18,7 @@ import { runSettlementScan } from "./settlement-service";
 import { listBriefings, createBriefing } from "./briefing-service";
 import { autoPromoteNearPivot, autoPromoteToActionable, autoCreateProposals } from "./discover-auto-promote";
 import { captureRiskSnapshot } from "./risk-snapshot";
+import { checkTimeStops } from "./time-stop-checker";
 import type { BriefingType } from "./briefing-service";
 import { db } from "@/lib/db";
 import { HERMES_PROMPTS } from "@/lib/hermes-prompts.config";
@@ -116,6 +117,31 @@ export function initBackgroundJobs(): void {
         await recordCronRun("settlement", "ERROR", settlementIntervalMs / 1000);
       }
     }, settlementIntervalMs)
+  );
+
+  // Time stop enforcement — alert on positions exceeding max hold days
+  const timeStopIntervalMs = envMs("BG_TIME_STOP_INTERVAL_S", 300);
+  console.log(
+    `[background] Time stop enforcement enabled (interval=${timeStopIntervalMs / 1000}s)`
+  );
+  intervals.push(
+    setInterval(async () => {
+      const hour = currentETHour();
+      if (hour < 9 || hour > 16) return;
+
+      try {
+        const alerts = await checkTimeStops();
+        if (alerts.length > 0) {
+          console.log(
+            `[background] Time stop alerts: ${alerts.map((a) => `${a.symbol}(${a.daysHeld}d/${a.timeStopDays}d)`).join(", ")}`
+          );
+        }
+        await recordCronRun("time_stop_check", "OK", timeStopIntervalMs / 1000);
+      } catch (err) {
+        console.error("[background] Time stop check error:", err);
+        await recordCronRun("time_stop_check", "ERROR", timeStopIntervalMs / 1000);
+      }
+    }, timeStopIntervalMs)
   );
 
   // Discover auto-promote — bridge near-pivot candidates to watchlist
@@ -348,13 +374,19 @@ async function runBriefingGeneration(): Promise<void> {
   }
 }
 
-/** Run bot auto-approve — approve mature PENDING proposals */
+/** Run bot auto-approve — approve mature PENDING proposals from discover pipeline.
+ * Only approves proposals originating from autoCreateProposals() (source=discover_auto_propose).
+ * Proposals from the auto-trade pipeline are approved inline and should not be re-approved here.
+ */
 async function runBotAutoApprove(): Promise<number> {
   const delayS = parseInt(process.env.BOT_APPROVE_DELAY_S ?? "30", 10);
   const cutoff = new Date(Date.now() - delayS * 1000);
 
   const pending = await db
-    .select({ proposalId: proposals.proposalId })
+    .select({
+      proposalId: proposals.proposalId,
+      analysisMetadata: proposals.analysisMetadata,
+    })
     .from(proposals)
     .where(
       and(
@@ -365,6 +397,10 @@ async function runBotAutoApprove(): Promise<number> {
 
   let approved = 0;
   for (const p of pending) {
+    const meta = p.analysisMetadata as Record<string, unknown> | null;
+    const source = meta?.source;
+    if (source !== "discover_auto_propose") continue;
+
     try {
       const result = await approveProposal(p.proposalId, "bot-mode-auto");
       if (result.success) {

@@ -17,14 +17,12 @@ import {
   type CandidateStage,
 } from "@/lib/services/candidate-service";
 import { ensureTradePlanOnPromote, parseMoney } from "@/lib/services/candidate-trade-plan";
-import { createProposal } from "@/lib/services/proposal-service";
-import { getBroker } from "@/lib/broker";
-import { computePositionSize } from "@/lib/services/risk-engine";
 import { bridgeDiscoverToWatchlist, expireWatchlistForCandidate } from "@/lib/services/watchlist-service";
 import { rehydrateAndClassify } from "./candidate-rehydrate";
+import { draftProposalFromAnalysisRun } from "./analysis-run-service";
 import { db } from "@/lib/db";
-import { proposals } from "@/db/schema";
-import { eq, and, or } from "drizzle-orm";
+import { proposals, analysisRuns } from "@/db/schema";
+import { eq, and, or, desc } from "drizzle-orm";
 
 export const AUTO_PROMOTE_PIVOT_PCT = 10;
 
@@ -176,6 +174,8 @@ export async function autoCreateProposals(): Promise<AutoProposalResult[]> {
   const sorted = [...actionable].sort((a, b) => b.score - a.score);
   const top = sorted.slice(0, MAX_AUTO_PROPOSALS);
   const results: AutoProposalResult[] = [];
+  const DRAFTABLE_CONVICTIONS = new Set(["BUY", "STRONG_BUY"]);
+  const recentCutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
 
   for (const c of top) {
     try {
@@ -194,50 +194,40 @@ export async function autoCreateProposals(): Promise<AutoProposalResult[]> {
         );
       if (existing.length > 0) continue;
 
-      const entry =
-        parseMoney(c.planEntry) ??
-        (c.currentPrice ? parseFloat(c.currentPrice) : null);
-      const stop = parseMoney(c.planStop);
-      const target = parseMoney(c.planTarget);
-      if (!entry || !stop || !target) {
+      // Require a completed analysis with BUY/STRONG_BUY conviction
+      const [recentAnalysis] = await db
+        .select()
+        .from(analysisRuns)
+        .where(
+          and(
+            eq(analysisRuns.symbol, c.symbol),
+            eq(analysisRuns.status, "COMPLETED")
+          )
+        )
+        .orderBy(desc(analysisRuns.startedAt))
+        .limit(1);
+
+      if (
+        !recentAnalysis ||
+        new Date(recentAnalysis.startedAt) < recentCutoff
+      ) {
         console.info(
-          `[discover-eval] ${c.symbol}: skipping proposal — incomplete trade plan`
+          `[discover-eval] ${c.symbol}: skipping proposal — no recent completed analysis`
         );
         continue;
       }
 
-      let quantity = c.planShares && c.planShares > 0 ? c.planShares : 0;
-      if (quantity === 0) {
-        try {
-          const balances = await getBroker().getBalances();
-          quantity = computePositionSize({
-            equity: balances.equity,
-            entryPrice: entry,
-            stopPrice: stop,
-          }).quantity;
-        } catch {
-          quantity = 1;
-        }
+      if (!DRAFTABLE_CONVICTIONS.has(recentAnalysis.convictionRating ?? "")) {
+        console.info(
+          `[discover-eval] ${c.symbol}: skipping proposal — conviction is ${recentAnalysis.convictionRating}, need BUY or STRONG_BUY`
+        );
+        continue;
       }
 
-      const proposal = await createProposal({
-        symbol: c.symbol,
-        companyName: c.companyName ?? undefined,
-        side: "BUY",
-        setupType: c.setupType ?? "SEPA",
-        entryPrice: entry,
-        stopPrice: stop,
-        targetPrice: target,
-        quantity,
-        rationale: c.explanation ?? undefined,
-        discoverCandidateId: c.id,
-        analysisMetadata: {
-          source: "discover_auto_propose",
-          candidateId: c.id,
-          sepaPassCount: c.sepaPassCount,
-          baseScore: c.baseScore,
-        },
-      });
+      // Draft proposal from the analysis run (uses full committee data)
+      const draftResult = await draftProposalFromAnalysisRun(
+        recentAnalysis.runId
+      );
 
       await markExecuted(c.id);
       try { await expireWatchlistForCandidate(c.id); } catch {}
@@ -245,11 +235,14 @@ export async function autoCreateProposals(): Promise<AutoProposalResult[]> {
       results.push({
         id: c.id,
         symbol: c.symbol,
-        proposalId: proposal.proposalId,
-        riskGateDecision: proposal.riskGateDecision,
+        proposalId: draftResult.proposalId,
+        riskGateDecision:
+          "riskGateDecision" in draftResult
+            ? draftResult.riskGateDecision
+            : "ALLOW",
       });
       console.log(
-        `[discover-eval] auto-proposal created for ${c.symbol} (${proposal.riskGateDecision})`
+        `[discover-eval] auto-proposal created for ${c.symbol} from analysis ${recentAnalysis.runId}`
       );
     } catch (err) {
       console.error(`[discover-eval] proposal for ${c.symbol} failed:`, err);

@@ -6,8 +6,8 @@
  */
 
 import { db } from "@/lib/db";
-import { orders, positions, orderWal } from "@/db/schema";
-import { eq, desc, and, inArray, sql } from "drizzle-orm";
+import { orders } from "@/db/schema";
+import { eq, desc, and } from "drizzle-orm";
 import { getBroker } from "@/lib/broker";
 import type { SubmitOrderPayload, SubmitBracketPayload, SubmitOrderResult } from "@/lib/broker/types";
 import { transitionOrder } from "./order-state-machine";
@@ -399,37 +399,89 @@ export async function getBracketChildren(entryOrderId: number) {
     .where(eq(orders.parentOrderId, entryOrderId));
 }
 
-/** Process a fill event from broker polling */
-export async function processFill(
-  clientOrderId: string,
-  filledQty: number,
-  avgFillPrice: number
-): Promise<void> {
-  const [order] = await db
+/** Replace a stop-loss order at the broker with a new stop price */
+export async function replaceStopOrder(
+  stopOrderDbId: number,
+  newStopPrice: number
+): Promise<{ success: boolean; error?: string }> {
+  const [stopOrder] = await db
     .select()
     .from(orders)
-    .where(eq(orders.clientOrderId, clientOrderId))
+    .where(eq(orders.id, stopOrderDbId))
     .limit(1);
 
-  if (!order) return;
+  if (!stopOrder) return { success: false, error: "Stop order not found" };
+  if (!stopOrder.brokerOrderId) return { success: false, error: "Stop order has no broker ID" };
 
-  const isFullFill = filledQty >= order.quantity;
-  const newStatus = isFullFill ? "FILLED" : "PARTIALLY_FILLED";
+  if (stopOrder.status !== "SUBMITTED" && stopOrder.status !== "PARTIALLY_FILLED") {
+    return { success: false, error: `Stop order is ${stopOrder.status}, cannot replace` };
+  }
 
-  await transitionOrder(clientOrderId, newStatus as "FILLED" | "PARTIALLY_FILLED", {
-    filledQty,
-    avgFillPrice: avgFillPrice.toFixed(4),
-    filledAt: new Date(),
+  const broker = getBroker();
+  const result = await broker.replaceOrder(stopOrder.brokerOrderId, {
+    stopPrice: newStopPrice,
   });
 
-  await emitEvent(
-    isFullFill ? "order.filled" : "order.partial_fill",
-    {
-      clientOrderId,
-      symbol: order.symbol,
-      filledQty,
-      avgFillPrice,
-      bracketRole: order.bracketRole,
-    }
-  );
+  if (result.success) {
+    await db
+      .update(orders)
+      .set({
+        stopPrice: newStopPrice.toFixed(4),
+        brokerOrderId: result.brokerOrderId ?? stopOrder.brokerOrderId,
+        updatedAt: new Date(),
+      })
+      .where(eq(orders.id, stopOrderDbId));
+    await emitEvent("order.replaced", {
+      clientOrderId: stopOrder.clientOrderId,
+      symbol: stopOrder.symbol,
+      field: "stopPrice",
+      newValue: newStopPrice,
+    });
+  }
+
+  return { success: result.success, error: result.error };
 }
+
+/** Replace a take-profit order at the broker with a new limit price */
+export async function replaceTargetOrder(
+  targetOrderDbId: number,
+  newTargetPrice: number
+): Promise<{ success: boolean; error?: string }> {
+  const [targetOrder] = await db
+    .select()
+    .from(orders)
+    .where(eq(orders.id, targetOrderDbId))
+    .limit(1);
+
+  if (!targetOrder) return { success: false, error: "Target order not found" };
+  if (!targetOrder.brokerOrderId) return { success: false, error: "Target order has no broker ID" };
+
+  if (targetOrder.status !== "SUBMITTED" && targetOrder.status !== "PARTIALLY_FILLED") {
+    return { success: false, error: `Target order is ${targetOrder.status}, cannot replace` };
+  }
+
+  const broker = getBroker();
+  const result = await broker.replaceOrder(targetOrder.brokerOrderId, {
+    limitPrice: newTargetPrice,
+  });
+
+  if (result.success) {
+    await db
+      .update(orders)
+      .set({
+        limitPrice: newTargetPrice.toFixed(4),
+        brokerOrderId: result.brokerOrderId ?? targetOrder.brokerOrderId,
+        updatedAt: new Date(),
+      })
+      .where(eq(orders.id, targetOrderDbId));
+    await emitEvent("order.replaced", {
+      clientOrderId: targetOrder.clientOrderId,
+      symbol: targetOrder.symbol,
+      field: "limitPrice",
+      newValue: newTargetPrice,
+    });
+  }
+
+  return { success: result.success, error: result.error };
+}
+

@@ -30,7 +30,7 @@ export type OrderStatus =
   | "FAILED"
   | "UNKNOWN";
 
-export type BracketRole = "ENTRY" | "STOP_LOSS" | "TAKE_PROFIT";
+export type BracketRole = "ENTRY" | "STOP_LOSS" | "TAKE_PROFIT" | "CLOSE";
 
 export type PositionStatus = "OPEN" | "CLOSED" | "PARTIAL";
 
@@ -42,7 +42,8 @@ export type ProposalStatus =
   | "REJECTED"
   | "EXPIRED"
   | "EXECUTED"
-  | "INVALIDATED";
+  | "INVALIDATED"
+  | "BLOCKED";
 
 /** 5-tier conviction rating (TradingAgents pattern: Buy/Overweight/Hold/Underweight/Sell) */
 export type ConvictionRating =

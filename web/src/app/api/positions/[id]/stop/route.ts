@@ -1,6 +1,7 @@
 /**
  * PATCH /api/positions/:id/stop
  * Adjust stop price — tightening only (loosening is blocked per spec).
+ * Replaces the broker stop-loss order to keep DB and broker in sync.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -8,6 +9,7 @@ import { requireAuth } from "@/lib/api/auth-guard";
 import { db } from "@/lib/db";
 import { positions } from "@/db/schema";
 import { eq } from "drizzle-orm";
+import { replaceStopOrder } from "@/lib/services/order-service";
 
 export async function PATCH(
   req: NextRequest,
@@ -74,6 +76,25 @@ export async function PATCH(
       );
     }
 
+    // Replace the stop order at the broker
+    if (position.stopOrderId) {
+      const replaceResult = await replaceStopOrder(
+        position.stopOrderId,
+        body.stopPrice
+      );
+      if (!replaceResult.success) {
+        return NextResponse.json(
+          {
+            error: `Broker stop replacement failed: ${replaceResult.error}`,
+            currentStop,
+            requestedStop: body.stopPrice,
+          },
+          { status: 502 }
+        );
+      }
+    }
+
+    // Update the local position record
     const [updated] = await db
       .update(positions)
       .set({
