@@ -134,7 +134,7 @@ function parseLevel(
 /**
  * OD-AN-01: user-triggered proposal creation from a persisted analysis run.
  */
-export async function draftProposalFromAnalysisRun(runId: string) {
+export async function draftProposalFromAnalysisRun(runId: string, extraMetadata?: Record<string, unknown>) {
   const run = await getAnalysisRun(runId);
   if (!run) {
     const err = new Error("Analysis run not found");
@@ -194,7 +194,7 @@ export async function draftProposalFromAnalysisRun(runId: string) {
           `[draft-proposal] Using deterministic fallback levels for ${run.symbol}: ` +
           `entry=$${fallbackEntry} stop=$${fallbackStop} target=$${fallbackTarget}`
         );
-        return draftWithLevels(run, payload, conviction, fallbackEntry, fallbackStop, fallbackTarget, runId);
+        return draftWithLevels(run, payload, conviction, fallbackEntry, fallbackStop, fallbackTarget, runId, extraMetadata);
       }
     } catch (err) {
       console.warn(`[draft-proposal] Fallback price fetch failed for ${run.symbol}:`, err);
@@ -206,7 +206,7 @@ export async function draftProposalFromAnalysisRun(runId: string) {
     throw err;
   }
 
-  return draftWithLevels(run, payload, conviction, entry, stop, target, runId);
+  return draftWithLevels(run, payload, conviction, entry, stop, target, runId, extraMetadata);
 }
 
 async function draftWithLevels(
@@ -217,6 +217,7 @@ async function draftWithLevels(
   stop: number,
   target: number,
   runId: string,
+  extraMetadata?: Record<string, unknown>,
 ) {
   let equity = 0;
   try {
@@ -263,6 +264,7 @@ async function draftWithLevels(
       ...(payload.analysisMetadata ?? {}),
       analysisRunId: runId,
       draftedBy: "web-od-an-01",
+      ...(extraMetadata ?? {}),
     },
   });
 

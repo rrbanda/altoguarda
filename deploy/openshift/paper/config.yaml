@@ -47,33 +47,23 @@ data:
         schedule: "0 8 * * 1-5"
         timezone: "America/New_York"
         no_agent: true
+        script: pre-market-scan.sh
         prompt: >
           Trigger the web Discover pipeline (deterministic SEPA + optional
-          evaluate-candidate enrichment). Do not scan or invent candidates here.
-
-          curl -s -X POST "$ALTOGUARDA_API_URL/api/discover/scan" \
-            -H "Content-Type: application/json" \
-            -H "x-api-key: $ALTOGUARDA_API_KEY" \
-            -d '{}'
-
-          Treat HTTP 409 as "scan already running" (success/no-op). Log the
-          response body. Do not fall back to POST /api/discover with a candidate array.
-        deliver: origin
+          evaluate-candidate enrichment). Runs pre-market-scan.sh which
+          POSTs /api/discover/scan. HTTP 409 = scan already running (no-op).
+        deliver: local
       auto-trade:
-        schedule: "30 9 * * 1-5"
+        schedule: "30 9,11,13,15 * * 1-5"
         timezone: "America/New_York"
         no_agent: true
+        script: auto-trade.sh
         prompt: >
           Trigger the auto-trade pipeline for top Actionable/On Deck candidates.
           This chains: analysis → draft proposal → auto-approve (paper only).
-
-          curl -s -X POST "$ALTOGUARDA_API_URL/api/discover/auto-trade" \
-            -H "Content-Type: application/json" \
-            -H "x-api-key: $ALTOGUARDA_API_KEY" \
-            -d '{}'
-
-          Log the response body. HTTP 403 means PAPER_AUTO_APPROVE is not set.
-        deliver: origin
+          Runs auto-trade.sh which POSTs /api/discover/auto-trade.
+          HTTP 403 means PAPER_AUTO_APPROVE is not set.
+        deliver: local
       morning-briefing:
         schedule: "30 8 * * 1-5"
         timezone: "America/New_York"

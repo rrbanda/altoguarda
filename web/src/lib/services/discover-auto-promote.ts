@@ -224,9 +224,9 @@ export async function autoCreateProposals(): Promise<AutoProposalResult[]> {
         continue;
       }
 
-      // Draft proposal from the analysis run (uses full committee data)
       const draftResult = await draftProposalFromAnalysisRun(
-        recentAnalysis.runId
+        recentAnalysis.runId,
+        { source: "discover_auto_propose", discoverCandidateId: c.id },
       );
 
       await markExecuted(c.id);

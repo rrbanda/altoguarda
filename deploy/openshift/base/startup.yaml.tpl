@@ -119,8 +119,18 @@ data:
         || echo "WARN: could not register publish-briefings"
     fi
 
+    if ! hermes cron list --all 2>/dev/null | grep -F 'pre-market-scan' >/dev/null; then
+      hermes cron create "0 8 * * 1-5" \
+        "Trigger the Discover scan pipeline. No LLM." \
+        --name pre-market-scan \
+        --script pre-market-scan.sh \
+        --no-agent \
+        --deliver local \
+        || echo "WARN: could not register pre-market-scan"
+    fi
+
     if ! hermes cron list --all 2>/dev/null | grep -F 'auto-trade' >/dev/null; then
-      hermes cron create "30 9 * * 1-5" \
+      hermes cron create "30 9,11,13,15 * * 1-5" \
         "Trigger the auto-trade pipeline. No LLM." \
         --name auto-trade \
         --script auto-trade.sh \
@@ -162,8 +172,9 @@ data:
           || echo "WARN: could not reschedule $name"
       fi
     }
+    pin_schedule pre-market-scan "0 8 * * 1-5"
     pin_schedule morning-briefing "30 8 * * 1-5"
-    pin_schedule auto-trade "30 9 * * 1-5"
+    pin_schedule auto-trade "30 9,11,13,15 * * 1-5"
     pin_schedule watchlist-check "*/15 9-15 * * 1-5"
     pin_schedule eod-review "15 16 * * 1-5"
     pin_schedule broker-reconciliation "30 16 * * 1-5"
