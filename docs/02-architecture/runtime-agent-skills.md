@@ -303,8 +303,7 @@ periodic tasks. A full agent orchestrator is being developed separately.
 
 ### State persistence
 
-V1 uses PostgreSQL (via Drizzle ORM) and Redis for state. The agent
-orchestrator (in development) will manage these keys:
+V1 uses PostgreSQL for the trading decision row. Redis is only the quote display cache. The key list below is not adopted. Do not store these in Redis:
 - `account:*` — account setup and mode
 - `portfolio:*` — position and heat state
 - `watchlist:*` — watchlist entries and index

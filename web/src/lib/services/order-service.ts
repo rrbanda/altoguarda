@@ -13,7 +13,7 @@ import type { SubmitOrderPayload, SubmitBracketPayload, SubmitOrderResult } from
 import { transitionOrder } from "./order-state-machine";
 import { writeWalIntent, writeWalResponse, reconcileWalEntry } from "./order-wal";
 import { emitEvent } from "./event-emitter";
-import { isTradingAllowed } from "./trading-gate";
+import { assertNewEntryAllowed } from "./entry-preflight";
 
 /** Generate a unique client order ID */
 export function generateClientOrderId(
@@ -169,14 +169,20 @@ export async function submitBracketWithWal(params: {
   accountId: string;
   mode: string;
 }): Promise<{ entryResult: SubmitOrderResult; stopResult: SubmitOrderResult; targetResult: SubmitOrderResult }> {
-  // Trading gate check
-  const gate = await isTradingAllowed();
+  const brokerForQuote = getBroker();
+  let liveQuote;
+  try {
+    liveQuote = await brokerForQuote.getQuote(params.symbol);
+  } catch {
+    liveQuote = undefined;
+  }
+  const gate = await assertNewEntryAllowed({ quote: liveQuote, requireQuote: true });
   if (!gate.allowed) {
     const blocked: SubmitOrderResult = {
       success: false,
       clientOrderId: "",
       status: "FAILED",
-      error: `Trading gate closed: ${gate.reason}`,
+      error: gate.reason,
     };
     return { entryResult: blocked, stopResult: blocked, targetResult: blocked };
   }

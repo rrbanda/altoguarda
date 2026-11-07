@@ -63,7 +63,7 @@ export function MarketContextBar({ regime }: MarketContextBarProps) {
         {regime.breadthAbove200}%
       </span>
 
-      {regime.source === "fallback" && (
+      {regime.source === "broker" && (
         <>
           <div className="h-3 w-px bg-border hidden md:block" />
           <span className="hidden md:inline text-[10px] uppercase tracking-wide text-muted-foreground/70">

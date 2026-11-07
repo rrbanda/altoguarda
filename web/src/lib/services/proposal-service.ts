@@ -15,7 +15,8 @@ import { getLatestConfig } from "./config-reader";
 import { positions as positionsTable } from "@/db/schema";
 import { submitBracketWithWal } from "./order-service";
 import { emitEvent } from "./event-emitter";
-import { isTradingAllowed } from "./trading-gate";
+import { assertNewEntryAllowed } from "./entry-preflight";
+import { resolvePeakEquity } from "./trading-controls";
 import { logRiskEvent } from "./risk-events";
 
 const PROPOSAL_TTL_MINUTES = parseInt(
@@ -86,10 +87,9 @@ export async function createProposal(params: {
   /** Discover Phase E — link proposal back to pipeline candidate */
   discoverCandidateId?: number;
 }): Promise<{ proposalId: string; riskGateDecision: string; reasons: string[] }> {
-  // Trading gate check — fail if gate is closed (kill switch, etc.)
-  const gate = await isTradingAllowed();
-  if (!gate.allowed) {
-    return { proposalId: "", riskGateDecision: "BLOCK", reasons: [`Trading gate closed: ${gate.reason}`] };
+  const entryGate = await assertNewEntryAllowed();
+  if (!entryGate.allowed) {
+    return { proposalId: "", riskGateDecision: "BLOCK", reasons: [entryGate.reason] };
   }
 
   const broker = getBroker();
@@ -128,12 +128,7 @@ export async function createProposal(params: {
 
   // Compute daily P&L and drawdown for full gate context
   const { totalPnl: dailyPnl } = computeDailyPnl(brokerPositions);
-  let peakEquity = balances.equity;
-  try {
-    const { redis: redisClient } = await import("@/lib/redis");
-    const stored = await redisClient.get("risk:peak_equity");
-    if (stored) peakEquity = Math.max(parseFloat(stored), balances.equity);
-  } catch { /* non-fatal */ }
+  const peakEquity = await resolvePeakEquity(balances.equity);
   const drawdownPct = peakEquity > 0 ? (peakEquity - balances.equity) / peakEquity : 0;
 
   // Sector exposure for gate
@@ -262,16 +257,19 @@ export async function approveProposal(
     return { success: false, error: "Proposal has expired" };
   }
 
-  // Trading gate check
-  const gate = await isTradingAllowed();
-  if (!gate.allowed) {
-    return { success: false, error: `Trading gate closed: ${gate.reason}` };
-  }
-
-  // Drift check — get current price
+  // Drift check uses a live broker quote, then the shared entry preflight.
+  let quote;
   try {
     const broker = getBroker();
-    const quote = await broker.getQuote(proposal.symbol);
+    quote = await broker.getQuote(proposal.symbol);
+    const entry = await assertNewEntryAllowed({
+      quote,
+      requireQuote: true,
+      autoApprove: approvedBy === "bot-mode-auto",
+    });
+    if (!entry.allowed) {
+      return { success: false, error: entry.reason };
+    }
     const entryPrice = parseFloat(proposal.entryPrice);
     const driftPct = Math.abs((quote.last - entryPrice) / entryPrice) * 100;
 

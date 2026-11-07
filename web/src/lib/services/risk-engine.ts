@@ -192,7 +192,10 @@ export function getHeatLimit(
 ): number {
   switch (regime) {
     case "CAUTIOUS":
+    case "OFF":
+    case "DEFENSIVE":
       return config.maxHeatCautious;
+    case "RISK_ON":
     case "AGGRESSIVE":
       return config.maxHeatAggressive;
     default:
@@ -631,7 +634,7 @@ export function computePositionSize(params: {
   }
 
   const riskPct =
-    params.regime === "CAUTIOUS"
+    params.regime === "CAUTIOUS" || params.regime === "OFF" || params.regime === "DEFENSIVE"
       ? config.riskPctCautious
       : config.riskPctRiskOn;
   const effectiveRiskPct = Math.min(riskPct, config.riskPctMax);
@@ -664,7 +667,7 @@ export function computeNextTradeBudget(params: {
   if (params.equity <= 0) return { budgetDollars: 0, riskPct: 0 };
 
   const riskPct =
-    params.regime === "CAUTIOUS"
+    params.regime === "CAUTIOUS" || params.regime === "OFF" || params.regime === "DEFENSIVE"
       ? config.riskPctCautious
       : config.riskPctRiskOn;
   const effectiveRiskPct = Math.min(riskPct, config.riskPctMax);

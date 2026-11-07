@@ -139,7 +139,7 @@ export function formatRegimeContext(input: {
     return "Server regime snapshot was not provided. Say so. Do not invent a regime label. Use momentum-mcp inside the analyst phases for market evidence.";
   }
   return [
-    "This is the web app's quote snapshot. It is not the skill's RISK_ON / MODERATE / CAUTIOUS / OFF label, and it is not a trade signal by itself.",
+    "This is the server decision regime (RISK_ON, MODERATE, CAUTIOUS, or OFF). Do not replace the label. It is not a trade signal by itself.",
     `Label: ${input.regime}. SPY change: ${input.spyChange}. VIX: ${input.vixLevel}. As of: ${input.updatedAt}. Confidence: ${input.confidence}.`,
   ].join("\n");
 }

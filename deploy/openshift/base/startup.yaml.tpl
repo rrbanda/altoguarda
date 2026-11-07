@@ -60,6 +60,9 @@ data:
       [ -d "$skill_mount" ] || continue
       skill_name=$(basename "$skill_mount" | sed 's/^skill-//')
       [ "$skill_name" = "references" ] && continue  # handled above
+      case "$skill_name" in
+        execute-entry|approve-trade) continue ;;
+      esac
       skill_dir="/sandbox/.hermes/skills/${skill_name}"
       mkdir -p "$skill_dir"
       if [ -f "${skill_mount}/SKILL.md" ]; then
@@ -88,11 +91,12 @@ data:
         "REASONING_EFFORT", "medium")
     cfg.setdefault("gateway", {})["enabled"] = True
 
-    # Ensure terminal env_passthrough includes trading API vars
-    cfg.setdefault("terminal", {}).setdefault("env_passthrough", [])
-    for var in ["ALTOGUARDA_API_URL", "ALTOGUARDA_API_KEY"]:
-        if var not in cfg["terminal"]["env_passthrough"]:
-            cfg["terminal"]["env_passthrough"].append(var)
+    # The model does not receive the API key, a terminal, or code execution.
+    # Cron scripts still see the pod environment.
+    cfg.setdefault("tools", {}).setdefault("code_execution", {})["enabled"] = "off"
+    cfg.setdefault("tools", {}).setdefault("file_operations", {})["enabled"] = "off"
+    cfg.setdefault("terminal", {})["enabled"] = False
+    cfg["terminal"]["env_passthrough"] = []
 
     with open("/sandbox/.hermes/config.yaml", "w") as f:
         yaml.dump(cfg, f, default_flow_style=False)

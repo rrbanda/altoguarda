@@ -1,8 +1,8 @@
 /**
  * Redis connection — ioredis singleton
  *
- * Used for: quote caching, circuit breaker state, regime cache,
- * health status, data freshness timestamps, pub/sub events.
+ * Used for the short-lived quote display cache only.
+ * The trading gate, peak equity, regime, and freshness live in PostgreSQL.
  */
 
 import Redis from "ioredis";

@@ -9,7 +9,6 @@
 import { db } from "@/lib/db";
 import { riskSnapshots, positions as positionsTable } from "@/db/schema";
 import { eq, desc, gte } from "drizzle-orm";
-import { redis } from "@/lib/redis";
 import { getBroker } from "@/lib/broker";
 import {
   computeHeat,
@@ -24,9 +23,7 @@ import { getCurrentRegime } from "./regime-classifier";
 import { getLatestConfig } from "./config-reader";
 import { logRiskEvent } from "./risk-events";
 import { activateKillSwitch } from "./trading-gate";
-
-const PEAK_EQUITY_KEY = "risk:peak_equity";
-const LAST_REGIME_KEY = "risk:last_regime";
+import { getControls, resolvePeakEquity } from "./trading-controls";
 
 export interface SnapshotResult {
   equity: number;
@@ -40,6 +37,7 @@ export interface SnapshotResult {
 
 export async function captureRiskSnapshot(): Promise<SnapshotResult> {
   const broker = getBroker();
+  const previousRegime = await getControls().then((row) => row.regime).catch(() => null);
   const [balances, brokerPositions, regimeData, configData] = await Promise.all([
     broker.getBalances(),
     broker.getPositions(),
@@ -65,14 +63,7 @@ export async function captureRiskSnapshot(): Promise<SnapshotResult> {
 
   const { totalPnl, totalPnlPct } = computeDailyPnl(brokerPositions);
 
-  let peakEquity = balances.equity;
-  try {
-    const stored = await redis.get(PEAK_EQUITY_KEY);
-    if (stored) {
-      peakEquity = Math.max(parseFloat(stored), balances.equity);
-    }
-    await redis.set(PEAK_EQUITY_KEY, peakEquity.toString());
-  } catch { /* non-fatal */ }
+  const peakEquity = await resolvePeakEquity(balances.equity);
 
   const drawdownPct =
     peakEquity > 0 ? (peakEquity - balances.equity) / peakEquity : 0;
@@ -189,18 +180,14 @@ export async function captureRiskSnapshot(): Promise<SnapshotResult> {
 
   // Detect regime changes
   let regimeChanged = false;
-  try {
-    const lastRegime = await redis.get(LAST_REGIME_KEY);
-    if (lastRegime && lastRegime !== regimeData.regime) {
-      regimeChanged = true;
-      await logRiskEvent(
-        "REGIME_CHANGE",
-        { from: lastRegime, to: regimeData.regime },
-        { severity: "WARNING" }
-      );
-    }
-    await redis.set(LAST_REGIME_KEY, regimeData.regime);
-  } catch { /* non-fatal */ }
+  if (previousRegime && previousRegime !== regimeData.regime) {
+    regimeChanged = true;
+    await logRiskEvent(
+      "REGIME_CHANGE",
+      { from: previousRegime, to: regimeData.regime },
+      { severity: "WARNING" }
+    );
+  }
 
   return {
     equity: balances.equity,

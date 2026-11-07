@@ -7,10 +7,8 @@
 import { db } from "@/lib/db";
 import { alerts } from "@/db/schema";
 import { eq, desc, and, sql } from "drizzle-orm";
-import { redis } from "@/lib/redis";
 
-const DEDUP_TTL = 300; // 5 minutes deduplication window
-const DEDUP_PREFIX = "alert:dedup:";
+const DEDUP_TTL_MS = 300_000;
 
 export type AlertSeverity = "CRITICAL" | "WARNING" | "INFO";
 export type AlertCategory =
@@ -31,30 +29,30 @@ export async function createAlert(params: {
   actionLabel?: string;
   actionHref?: string;
 }): Promise<{ id: number; deduplicated: boolean }> {
-  // Deduplication check
-  const dedupKey = `${DEDUP_PREFIX}${params.category}:${params.title}:${params.symbol ?? ""}`;
+  const bucket = Math.floor(Date.now() / DEDUP_TTL_MS);
+  const dedupKey = `${params.category}:${params.title}:${params.symbol ?? ""}:${bucket}`;
   try {
-    const exists = await redis.exists(dedupKey);
-    if (exists) return { id: 0, deduplicated: true };
-    await redis.set(dedupKey, "1", "EX", DEDUP_TTL);
-  } catch {
-    // Non-fatal — create anyway if Redis unavailable
+    const [alert] = await db
+      .insert(alerts)
+      .values({
+        severity: params.severity,
+        category: params.category,
+        title: params.title,
+        message: params.message,
+        symbol: params.symbol,
+        actionLabel: params.actionLabel,
+        actionHref: params.actionHref,
+        dedupKey,
+      })
+      .onConflictDoNothing({ target: alerts.dedupKey })
+      .returning();
+    if (!alert) return { id: 0, deduplicated: true };
+    return { id: alert.id, deduplicated: false };
+  } catch (err) {
+    const code = (err as { code?: string }).code;
+    if (code === "23505") return { id: 0, deduplicated: true };
+    throw err;
   }
-
-  const [alert] = await db
-    .insert(alerts)
-    .values({
-      severity: params.severity,
-      category: params.category,
-      title: params.title,
-      message: params.message,
-      symbol: params.symbol,
-      actionLabel: params.actionLabel,
-      actionHref: params.actionHref,
-    })
-    .returning();
-
-  return { id: alert.id, deduplicated: false };
 }
 
 /** Acknowledge an alert */

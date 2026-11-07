@@ -18,6 +18,6 @@ description: >
 
 ## Trading gate
 
-`trading-gate.ts`: `isTradingAllowed`, `openTradingGate`, `activateKillSwitch` via the kill-switch route. Redis keys `trading:gate` and `trading:gate_reason`. A Redis error means not allowed. `POST /api/settings/kill-switch` activates the gate, cancels ENTRY orders in `PENDING_NEW` or `SUBMITTED`, and leaves protective orders. Deactivate calls `openTradingGate`. That is an operator action. Do not call it from a proposal retry.
+`trading-gate.ts` reads the PostgreSQL decision row. A missing row or a database error means not allowed. A clean reconciliation opens the gate unless a kill switch is active. `POST /api/settings/kill-switch` activates the gate, cancels ENTRY orders in `PENDING_NEW` or `SUBMITTED`, and leaves protective orders. Deactivate calls `openTradingGate` and stays closed when reconciliation is dirty or stale. Do not call it from a proposal retry. Do not store the gate in Redis.
 
 Limits are DEC-06 and `config-reader.ts`. A UI or Hermes payload must not write new limits. Changing a number is an owner decision.

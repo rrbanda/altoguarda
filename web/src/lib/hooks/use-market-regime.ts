@@ -15,7 +15,7 @@ export interface RegimeData {
   reasoning: string;
   scanGuidance: string;
   timestamp: string;
-  source: "agent" | "fallback";
+  source: "broker";
 }
 
 export function useMarketRegime() {

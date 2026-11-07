@@ -95,7 +95,7 @@ Mode is set server-side via environment variable. Cannot be changed by the AI ag
 4. Verify protective stops exist
 5. Reconcile cash balances
 6. Record discrepancies
-7. If CRITICAL discrepancy → close trading gate
+7. If CRITICAL discrepancy → close the PostgreSQL trading gate. A clean run opens it only when a kill switch is not active. The gate starts closed.
 8. Create alerts for any mismatches
 
 ---
@@ -129,7 +129,7 @@ Mode is set server-side via environment variable. Cannot be changed by the AI ag
 | Alpaca adapter (paper + live) | ✅ Built |
 | IBKR adapter | ✅ Built |
 | Rate limiter | ✅ Built |
-| Trading gate (Redis) | ✅ Built |
+| Trading gate (PostgreSQL decision row) | ✅ Built |
 | Reconciliation (startup + periodic + EOD) | ✅ Built |
 | Background jobs (60s cycle) | ✅ Built |
 | Positions page | ✅ Built |

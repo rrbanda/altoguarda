@@ -8,6 +8,7 @@
 import { getBroker } from "@/lib/broker";
 import { redis } from "@/lib/redis";
 import type { BrokerQuote } from "@/lib/broker/types";
+import { recordFreshness } from "@/lib/services/health-service";
 
 const QUOTE_TTL = 5; // seconds
 const BATCH_TTL = 3;
@@ -21,6 +22,7 @@ export class QuoteService {
 
     const broker = getBroker();
     const quote = await broker.getQuote(symbol);
+    await recordFreshness("quotes");
     await this.toCache(symbol, quote, QUOTE_TTL);
     return quote;
   }
@@ -47,6 +49,7 @@ export class QuoteService {
     if (missingSymbols.length > 0) {
       const broker = getBroker();
       const freshQuotes = await broker.getQuotes(missingSymbols);
+      await recordFreshness("quotes");
       const quoteMap = new Map(freshQuotes.map((q) => [q.symbol, q]));
 
       for (const idx of missingIndices) {

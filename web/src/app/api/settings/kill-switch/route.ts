@@ -23,7 +23,13 @@ export async function POST(req: NextRequest) {
     const action = body.action ?? "activate";
 
     if (action === "deactivate") {
-      await openTradingGate();
+      const opened = await openTradingGate();
+      if (!opened.opened) {
+        return NextResponse.json(
+          { success: false, error: opened.reason },
+          { status: 409 }
+        );
+      }
       return NextResponse.json({
         success: true,
         message: "Kill switch deactivated. Trading gate reopened.",

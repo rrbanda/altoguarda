@@ -24,7 +24,7 @@ The regime classifier determines overall market conditions using SPY trend and V
 | `DEFENSIVE` | SPY falling, VIX > 25 | New entries blocked, protect existing |
 
 **Data sources:** SPY daily change, VIX level, breadth indicators
-**Cache:** Redis, 5-minute TTL
+**Store:** one PostgreSQL snapshot from broker tape, reused for 15 minutes. Redis is not the regime store. The agent does not set the label.
 **Route:** `GET /api/market/clock` (includes regime data)
 
 ---

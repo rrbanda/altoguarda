@@ -17,18 +17,16 @@ data:
       enabled: true
     tools:
       code_execution:
-        enabled: "on"
-        backend: local
+        enabled: "off"
       file_operations:
-        enabled: "on"
+        enabled: "off"
       web_search:
         enabled: "off"
       browser:
         enabled: "off"
     terminal:
-      env_passthrough:
-        - ALTOGUARDA_API_URL
-        - ALTOGUARDA_API_KEY
+      enabled: false
+      env_passthrough: []
     toolsets:
       skills: true
       memory: true
@@ -47,18 +45,12 @@ data:
         schedule: "0 8 * * 1-5"
         timezone: "America/New_York"
         no_agent: true
+        script: pre-market-scan.sh
         prompt: >
           Trigger the web Discover pipeline (deterministic SEPA + optional
-          evaluate-candidate enrichment). Do not scan or invent candidates here.
+          evaluate-candidate enrichment). Runs pre-market-scan.sh which
+          POSTs /api/discover/scan. HTTP 409 = scan already running (no-op).
           Do NOT submit broker orders.
-
-          curl -s -X POST "$ALTOGUARDA_API_URL/api/discover/scan" \
-            -H "Content-Type: application/json" \
-            -H "x-api-key: $ALTOGUARDA_API_KEY" \
-            -d '{}'
-
-          Treat HTTP 409 as "scan already running" (success/no-op). Log the
-          response body. Do not fall back to POST /api/discover with a candidate array.
         deliver: origin
       morning-briefing:
         schedule: "30 8 * * 1-5"

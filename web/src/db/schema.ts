@@ -18,6 +18,7 @@ import {
   date,
   inet,
   index,
+  uniqueIndex,
   primaryKey,
 } from "drizzle-orm/pg-core";
 
@@ -336,10 +337,11 @@ export const alerts = pgTable("alerts", {
   actionHref: text("action_href"),
   acknowledged: boolean("acknowledged").notNull().default(false),
   acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
+  dedupKey: text("dedup_key"),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
-});
+}, (t) => [uniqueIndex("alerts_dedup_key_idx").on(t.dedupKey)]);
 
 // ── Scan Results (Discovery candidates) ──
 
@@ -674,6 +676,34 @@ export const riskEvents = pgTable(
     index("idx_risk_events_type").on(t.eventType),
   ]
 );
+
+// ── Trading controls (singleton decision row) ──
+// Redis is not the authority for these values. A missing row means CLOSED.
+
+export const tradingControls = pgTable("trading_controls", {
+  id: integer("id").primaryKey().default(1),
+  gateStatus: text("gate_status").notNull().default("CLOSED"),
+  gateReason: text("gate_reason"),
+  gateSource: text("gate_source").notNull().default("STARTUP"),
+  peakEquity: numeric("peak_equity", { precision: 14, scale: 2 }),
+  regime: text("regime"),
+  regimeAsOf: timestamp("regime_as_of", { withTimezone: true }),
+  regimePayload: jsonb("regime_payload"),
+  lastReconciliationAt: timestamp("last_reconciliation_at", { withTimezone: true }),
+  lastReconciliationClean: boolean("last_reconciliation_clean"),
+  quotesAsOf: timestamp("quotes_as_of", { withTimezone: true }),
+  positionsAsOf: timestamp("positions_as_of", { withTimezone: true }),
+  ordersAsOf: timestamp("orders_as_of", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const jobHeartbeats = pgTable("job_heartbeats", {
+  name: text("name").primaryKey(),
+  lastRun: timestamp("last_run", { withTimezone: true }),
+  nextRun: timestamp("next_run", { withTimezone: true }),
+  lastResult: text("last_result").notNull().default("UNKNOWN"),
+  intervalSeconds: integer("interval_seconds").notNull().default(0),
+});
 
 // ── Auth (next-auth) ──
 

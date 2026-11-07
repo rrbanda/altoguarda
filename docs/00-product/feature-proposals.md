@@ -109,7 +109,7 @@ Each check returns PASS/FAIL with explanation. Any FAIL blocks the proposal.
 - Entry price drift > 2% from proposal price requires re-approval
 - Proposals expire after 30 minutes; approvals expire after 5 minutes
 - Risk gate is purely deterministic — no LLM involvement
-- Trading gate (Redis-backed) blocks all orders if reconciliation fails
+- Trading gate (PostgreSQL decision row) starts closed and blocks new orders until reconciliation is clean. Redis is not the authority.
 
 ---
 

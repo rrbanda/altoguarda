@@ -8,10 +8,8 @@
  * See: docs/03-contracts/broker-adapter.md — GAP-B3
  */
 
-import { redis } from "@/lib/redis";
-
-const CACHE_TTL = 86400; // 24 hours
-const CACHE_PREFIX = "conid:";
+const CACHE_TTL_MS = 86_400_000;
+const conidCache = new Map<string, { conid: number; at: number }>();
 
 export class ConidResolutionError extends Error {
   constructor(message: string) {
@@ -29,12 +27,11 @@ export class ConidResolver {
 
   /**
    * Resolve a ticker symbol to an IBKR conid.
-   * Uses Redis cache with 24h TTL.
+   * Uses an in-process cache with a 24 hour TTL. A cache miss still resolves.
    */
   async resolve(symbol: string): Promise<number> {
-    // Check Redis cache
-    const cached = await redis.get(`${CACHE_PREFIX}${symbol}`);
-    if (cached) return parseInt(cached, 10);
+    const cached = conidCache.get(symbol);
+    if (cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.conid;
 
     // Search IBKR contract database
     const searchRes = await fetch(
@@ -87,8 +84,7 @@ export class ConidResolver {
       );
     }
 
-    // Cache in Redis
-    await redis.setex(`${CACHE_PREFIX}${symbol}`, CACHE_TTL, conid.toString());
+    conidCache.set(symbol, { conid, at: Date.now() });
 
     return conid;
   }
@@ -118,6 +114,6 @@ export class ConidResolver {
    * Invalidate cached conid for a symbol.
    */
   async invalidate(symbol: string): Promise<void> {
-    await redis.del(`${CACHE_PREFIX}${symbol}`);
+    conidCache.delete(symbol);
   }
 }

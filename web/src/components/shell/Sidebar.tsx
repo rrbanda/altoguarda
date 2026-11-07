@@ -21,6 +21,7 @@ import {
   MessageSquare,
   PanelLeftClose,
   PanelLeftOpen,
+  Workflow,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Tooltip } from "@/components/ui/Tooltip";
@@ -44,6 +45,7 @@ const navItems: NavItem[] = [
   { label: "Performance", href: "/performance", icon: BarChart3 },
   { label: "Reflections", href: "/reflections", icon: Brain },
   { label: "Risk", href: "/risk", icon: ShieldAlert },
+  { label: "Pipeline", href: "/pipeline", icon: Workflow },
   { label: "Health", href: "/health", icon: Activity, separator: true },
   { label: "Alerts", href: "/alerts", icon: Bell },
   { label: "Briefings", href: "/briefings", icon: Newspaper },

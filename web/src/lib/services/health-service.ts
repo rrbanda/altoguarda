@@ -6,6 +6,8 @@ import { db } from "@/lib/db";
 import { redis } from "@/lib/redis";
 import { getBroker } from "@/lib/broker";
 import { sql } from "drizzle-orm";
+import { getControls, listHeartbeats, markFreshness, saveHeartbeat } from "@/lib/services/trading-controls";
+import { isQuoteFeedStale, RECONCILIATION_MAX_AGE_MS } from "@/lib/trading/decision-rules";
 
 export type ServiceStatus = "UP" | "DOWN" | "DEGRADED";
 
@@ -31,9 +33,6 @@ export interface CronJobStatus {
   lastResult: "OK" | "ERROR" | "UNKNOWN";
   intervalSeconds: number;
 }
-
-const FRESHNESS_PREFIX = "freshness:";
-const CRON_PREFIX = "cron:";
 
 /** Check all services */
 export async function checkAllServices(): Promise<ServiceHealth[]> {
@@ -120,116 +119,102 @@ async function checkBroker(): Promise<ServiceHealth> {
   }
 }
 
-/** Record data freshness update */
+/** Record a successful broker read. Unknown sources are ignored. */
 export async function recordFreshness(source: string): Promise<void> {
+  if (source !== "quotes" && source !== "positions" && source !== "orders") return;
   try {
-    await redis.set(
-      `${FRESHNESS_PREFIX}${source}`,
-      new Date().toISOString()
-    );
+    await markFreshness(source);
   } catch {
     // Non-fatal
   }
 }
 
-/** Get data freshness for all tracked sources */
+/** Freshness from the decision row. Quote staleness applies during the cash session. */
 export async function getDataFreshness(): Promise<DataFreshnessEntry[]> {
-  const sources: { name: string; maxAge: number }[] = [
-    { name: "quotes", maxAge: 30 },
-    { name: "positions", maxAge: 60 },
-    { name: "orders", maxAge: 30 },
-    { name: "reconciliation", maxAge: 120 },
-    { name: "watchlist", maxAge: 60 },
-  ];
-
-  const entries: DataFreshnessEntry[] = [];
-
-  for (const source of sources) {
-    try {
-      const lastUpdated = await redis.get(
-        `${FRESHNESS_PREFIX}${source.name}`
-      );
-      const isStale = lastUpdated
-        ? (Date.now() - new Date(lastUpdated).getTime()) / 1000 > source.maxAge
-        : true;
-
-      entries.push({
-        source: source.name,
-        lastUpdated,
-        maxAgeSeconds: source.maxAge,
-        isStale,
-      });
-    } catch {
-      entries.push({
-        source: source.name,
-        lastUpdated: null,
-        maxAgeSeconds: source.maxAge,
-        isStale: true,
-      });
-    }
+  const now = new Date();
+  try {
+    const row = await getControls();
+    const quoteAsOf = row.quotesAsOf?.getTime() ?? null;
+    const positionsAsOf = row.positionsAsOf?.getTime() ?? null;
+    const ordersAsOf = row.ordersAsOf?.getTime() ?? null;
+    const reconAsOf = row.lastReconciliationAt?.getTime() ?? null;
+    const reconMax = RECONCILIATION_MAX_AGE_MS / 1000;
+    return [
+      {
+        source: "quotes",
+        lastUpdated: row.quotesAsOf?.toISOString() ?? null,
+        maxAgeSeconds: 15 * 60,
+        isStale: isQuoteFeedStale(quoteAsOf, now),
+      },
+      {
+        source: "positions",
+        lastUpdated: row.positionsAsOf?.toISOString() ?? null,
+        maxAgeSeconds: 120,
+        isStale: positionsAsOf == null || now.getTime() - positionsAsOf > 120_000,
+      },
+      {
+        source: "orders",
+        lastUpdated: row.ordersAsOf?.toISOString() ?? null,
+        maxAgeSeconds: 120,
+        isStale: ordersAsOf == null || now.getTime() - ordersAsOf > 120_000,
+      },
+      {
+        source: "reconciliation",
+        lastUpdated: row.lastReconciliationAt?.toISOString() ?? null,
+        maxAgeSeconds: reconMax,
+        isStale:
+          reconAsOf == null ||
+          now.getTime() - reconAsOf > RECONCILIATION_MAX_AGE_MS ||
+          row.lastReconciliationClean === false,
+      },
+    ];
+  } catch {
+    return [
+      { source: "quotes", lastUpdated: null, maxAgeSeconds: 15 * 60, isStale: true },
+      { source: "positions", lastUpdated: null, maxAgeSeconds: 120, isStale: true },
+      { source: "orders", lastUpdated: null, maxAgeSeconds: 120, isStale: true },
+      { source: "reconciliation", lastUpdated: null, maxAgeSeconds: 300, isStale: true },
+    ];
   }
-
-  return entries;
 }
 
-/** Record cron job execution */
+/** Record cron job execution on the job heartbeat table. */
 export async function recordCronRun(
   name: string,
   result: "OK" | "ERROR",
   intervalSeconds: number
 ): Promise<void> {
   try {
-    const now = new Date();
-    const data = JSON.stringify({
-      lastRun: now.toISOString(),
-      nextRun: new Date(
-        now.getTime() + intervalSeconds * 1000
-      ).toISOString(),
-      lastResult: result,
-      intervalSeconds,
-    });
-    await redis.set(`${CRON_PREFIX}${name}`, data);
+    await saveHeartbeat({ name, result, intervalSeconds });
   } catch {
     // Non-fatal
   }
 }
 
-/** Get cron job statuses */
+const HEARTBEAT_JOBS = [
+  "reconciliation",
+  "watchlist_eval",
+  "proposal_expiry",
+  "settlement",
+  "time_stop_check",
+  "auto_promote",
+  "discover_eval",
+  "risk_snapshot",
+  "briefing_gen",
+  "bot_auto_approve",
+];
+
+/** Status of the jobs the web process actually runs. */
 export async function getCronStatuses(): Promise<CronJobStatus[]> {
-  const jobs = [
-    "reconciliation",
-    "watchlist_eval",
-    "quote_refresh",
-    "proposal_expiry",
-  ];
-
-  const statuses: CronJobStatus[] = [];
-
-  for (const job of jobs) {
-    try {
-      const raw = await redis.get(`${CRON_PREFIX}${job}`);
-      if (raw) {
-        const data = JSON.parse(raw);
-        statuses.push({ name: job, ...data });
-      } else {
-        statuses.push({
-          name: job,
-          lastRun: null,
-          nextRun: null,
-          lastResult: "UNKNOWN",
-          intervalSeconds: 0,
-        });
-      }
-    } catch {
-      statuses.push({
-        name: job,
-        lastRun: null,
-        nextRun: null,
-        lastResult: "UNKNOWN",
-        intervalSeconds: 0,
-      });
-    }
+  try {
+    return await listHeartbeats(HEARTBEAT_JOBS);
+  } catch {
+    return HEARTBEAT_JOBS.map((name) => ({
+      name,
+      lastRun: null,
+      nextRun: null,
+      lastResult: "UNKNOWN" as const,
+      intervalSeconds: 0,
+    }));
   }
-
-  return statuses;
 }

@@ -1,50 +1,62 @@
 /**
- * Trading Gate — global gate that blocks new orders until reconciliation passes
- *
- * Must be checked before any order submission or proposal approval.
+ * Trading gate. PostgreSQL is the authority.
+ * A missing row, a closed row, or a database error blocks new entries.
  */
 
-import { redis } from "@/lib/redis";
+import { gateAfterReconciliation, operatorMayOpen } from "@/lib/trading/decision-rules";
+import { getControls, saveGate, saveReconciliationVerdict } from "@/lib/services/trading-controls";
 
-const GATE_KEY = "trading:gate";
-const GATE_REASON_KEY = "trading:gate_reason";
-
-export type GateStatus = "OPEN" | "CLOSED";
-
-/** Check if trading is allowed */
 export async function isTradingAllowed(): Promise<{
   allowed: boolean;
   reason?: string;
 }> {
   try {
-    const status = await redis.get(GATE_KEY);
-    if (status === "CLOSED") {
-      const reason =
-        (await redis.get(GATE_REASON_KEY)) ?? "Trading is currently halted";
-      return { allowed: false, reason };
+    const row = await getControls();
+    if (row.gateStatus !== "OPEN") {
+      return {
+        allowed: false,
+        reason: row.gateReason ?? "Trading is closed until a clean reconciliation",
+      };
     }
     return { allowed: true };
   } catch {
-    // If Redis is down, fail closed
     return { allowed: false, reason: "Cannot verify trading gate status" };
   }
 }
 
-/** Open the trading gate */
-export async function openTradingGate(): Promise<void> {
-  await redis.set(GATE_KEY, "OPEN");
-  await redis.del(GATE_REASON_KEY);
+export async function openTradingGate(): Promise<{ opened: boolean; reason: string }> {
+  const row = await getControls();
+  const decision = operatorMayOpen({
+    reconciliationClean: row.lastReconciliationClean,
+    reconciliationAt: row.lastReconciliationAt?.getTime() ?? null,
+    now: Date.now(),
+  });
+  if (!decision.opened) return decision;
+  await saveGate({ status: "OPEN", source: "RECONCILIATION", reason: "" });
+  return decision;
 }
 
-/** Close the trading gate */
-export async function closeTradingGate(reason: string): Promise<void> {
-  await redis.set(GATE_KEY, "CLOSED");
-  await redis.set(GATE_REASON_KEY, reason);
+export async function closeTradingGate(
+  reason: string,
+  source: "RECONCILIATION" | "KILL_SWITCH" = "KILL_SWITCH"
+): Promise<void> {
+  await saveGate({ status: "CLOSED", source, reason });
 }
 
-/** Kill switch — close gate + reason */
 export async function activateKillSwitch(): Promise<void> {
   await closeTradingGate(
-    "KILL SWITCH activated — all new orders blocked. Existing protective stops preserved."
+    "KILL SWITCH activated — all new orders blocked. Existing protective stops preserved.",
+    "KILL_SWITCH"
   );
+}
+
+export async function applyReconciliationVerdict(
+  discrepancies: Array<{ severity: string }>,
+  at: Date = new Date()
+): Promise<void> {
+  const critical = discrepancies.some((d) => d.severity === "CRITICAL");
+  await saveReconciliationVerdict(at, !critical);
+  const row = await getControls();
+  const next = gateAfterReconciliation(row.gateSource, critical);
+  await saveGate(next);
 }

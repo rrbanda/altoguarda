@@ -21,6 +21,8 @@ import { getBroker } from "@/lib/broker";
 import { getOrphanedEntries, reconcileWalEntry } from "./order-wal";
 import { transitionOrder } from "./order-state-machine";
 import { emitEvent } from "./event-emitter";
+import { applyReconciliationVerdict } from "./trading-gate";
+import { recordFreshness } from "./health-service";
 
 export interface Discrepancy {
   type: "POSITION_MISMATCH" | "ORDER_MISMATCH" | "MISSING_STOP" | "CASH_MISMATCH" | "ORPHANED_WAL";
@@ -117,7 +119,6 @@ export async function runStartupReconciliation(): Promise<ReconciliationResult> 
     discrepancies: discrepancies as unknown as Record<string, unknown>,
   });
 
-  // Emit alerts for critical discrepancies
   for (const d of discrepancies) {
     if (d.severity === "CRITICAL") {
       await emitEvent("reconciliation.critical", {
@@ -127,6 +128,8 @@ export async function runStartupReconciliation(): Promise<ReconciliationResult> 
       });
     }
   }
+
+  await applyReconciliationVerdict(discrepancies);
 
   return result;
 }
@@ -166,6 +169,8 @@ export async function runPeriodicReconciliation(): Promise<ReconciliationResult>
     discrepancies: discrepancies as unknown as Record<string, unknown>,
   });
 
+  await applyReconciliationVerdict(discrepancies);
+
   return result;
 }
 
@@ -192,6 +197,7 @@ async function reconcilePositions(): Promise<Discrepancy[]> {
   try {
     const broker = getBroker();
     const brokerPositions = await broker.getPositions();
+    await recordFreshness("positions");
     const localPositions = await db
       .select()
       .from(positions)
@@ -350,6 +356,7 @@ async function reconcileOrders(): Promise<Discrepancy[]> {
 
     // 2. Check for untracked open broker orders
     const brokerOpenOrders = await broker.getOpenOrders();
+    await recordFreshness("orders");
     const localClientIds = new Set(localPending.map((o) => o.clientOrderId));
     for (const bo of brokerOpenOrders) {
       if (bo.clientOrderId && !localClientIds.has(bo.clientOrderId)) {

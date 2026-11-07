@@ -9,7 +9,7 @@ import { getBroker } from "@/lib/broker";
 import { db } from "@/lib/db";
 import { positions as positionsTable } from "@/db/schema";
 import { eq } from "drizzle-orm";
-import { redis } from "@/lib/redis";
+import { resolvePeakEquity } from "@/lib/services/trading-controls";
 import {
   computeHeat,
   computeDailyPnl,
@@ -21,8 +21,6 @@ import {
 } from "@/lib/services/risk-engine";
 import { getCurrentRegime } from "@/lib/services/regime-classifier";
 import { getLatestConfig } from "@/lib/services/config-reader";
-
-const PEAK_EQUITY_KEY = "risk:peak_equity";
 
 export async function GET(req: NextRequest) {
   const { error } = await requireAuth();
@@ -56,14 +54,7 @@ export async function GET(req: NextRequest) {
 
     const { totalPnl, totalPnlPct } = computeDailyPnl(brokerPositions);
 
-    let peakEquity = balances.equity;
-    try {
-      const stored = await redis.get(PEAK_EQUITY_KEY);
-      if (stored) {
-        peakEquity = Math.max(parseFloat(stored), balances.equity);
-      }
-      await redis.set(PEAK_EQUITY_KEY, peakEquity.toString());
-    } catch { /* non-fatal */ }
+    const peakEquity = await resolvePeakEquity(balances.equity);
 
     const heatLimit = getHeatLimit(regimeData.regime, config);
 

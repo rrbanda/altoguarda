@@ -122,22 +122,7 @@ export async function POST(_req: NextRequest) {
   // ── STEP 1: Regime Assessment ─────────────────────────
   // Forward caller auth (cookie and/or API key). Cron uses x-api-key only —
   // without it, /api/market/regime returns 401 JSON and regime.regime is undefined.
-  const fallbackRegime = (): RegimeAssessment => ({
-    regime: "MODERATE",
-    spyChange: 0,
-    qqqChange: 0,
-    vix: 20,
-    breadthAbove200: 50,
-    breadthAbove50: 50,
-    sectorLeaders: [],
-    sectorLaggards: [],
-    reasoning: "Regime check unavailable — proceeding with neutral.",
-    scanGuidance: "Evaluate all setup types.",
-    timestamp: new Date().toISOString(),
-    source: "fallback",
-  });
-
-  let regime: RegimeAssessment = fallbackRegime();
+  let regime: RegimeAssessment | null = null;
   try {
     const baseUrl =
       process.env.INTERNAL_APP_URL ||
@@ -171,11 +156,32 @@ export async function POST(_req: NextRequest) {
         regimeResp.status,
         body?.error ?? body?.regime
       );
-      regime = fallbackRegime();
+      regime = null;
     }
   } catch (err) {
     console.warn("[discover/scan] Regime fetch failed:", err);
-    regime = fallbackRegime();
+    regime = null;
+  }
+
+  if (!regime) {
+    const run = await createScanRun("user", {
+      regime: "OFF",
+      regimeData: "Regime snapshot unavailable",
+    });
+    await completeScanRun({
+      scanId: run.scanId,
+      status: "NO_TRADE",
+      regime: "OFF",
+      regimeData: "Regime snapshot unavailable",
+      noTradeReason: "Regime snapshot is unavailable. No scan performed.",
+      scanDurationMs: 0,
+    });
+    return NextResponse.json({
+      scanId: run.scanId,
+      status: "NO_TRADE",
+      message: "Regime snapshot is unavailable — no scan performed.",
+      regime: "OFF",
+    });
   }
 
   // Regime gate: RISK_OFF → immediate NO_TRADE
