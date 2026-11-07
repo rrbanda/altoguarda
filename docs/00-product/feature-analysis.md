@@ -80,15 +80,36 @@ TradingAgents ends with a **Portfolio Manager agent** that can green-light simul
 
 ## Relationship to other features
 
-```
-Discover pipeline          Analysis (this)              Proposal / Risk / Approval
-─────────────────          ───────────────              ──────────────────────────
-Qualified / On Deck /  →   Deep Analyze one symbol  →   User starts draft proposal
-Actionable + plan          Committee + conviction       Risk gate → human approve
-     │                            │                              │
-     └──── optional context ──────┘                              │
-           (setup, entry/stop/target)                            ▼
-                                                          Broker (paper/live)
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"15px","lineColor":"#0F172A"}}}%%
+flowchart LR
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:3px
+  classDef agent fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:3px
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:3px
+  classDef broker fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:3px
+  Disc["Discover<br/>Qualified, On Deck, Actionable"]
+  Ana["Analysis<br/>committee and conviction"]
+  Prop["Draft proposal<br/>then the risk gate"]
+  You(["You approve"])
+  Broker(["Broker"])
+
+  Disc ==> Ana
+  Disc -.->|"setup, entry, stop, target"| Ana
+  Ana ==> Prop
+  Prop ==> You
+  You ==> Broker
+
+
+  class Disc,Prop web
+  class Ana agent
+  class You you
+  class Broker broker
+
+  linkStyle 0 stroke:#059669,stroke-width:3px
+  linkStyle 1 stroke:#EA580C,stroke-width:2px
+  linkStyle 2 stroke:#EA580C,stroke-width:3px
+  linkStyle 3 stroke:#1D4ED8,stroke-width:3px
+  linkStyle 4 stroke:#7C3AED,stroke-width:3px
 ```
 
 - **Discover without Analysis:** allowed — trader may promote/plan from Discover alone.  

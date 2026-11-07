@@ -24,101 +24,60 @@ have a journal entry — the system prompts for one at EOD if missing.**
 
 ## Layout
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│  [PAPER]  Trade Journal      42 entries     [+ New Entry]   │
-├──────────┬──────────────────────────────────────────────────┤
-│          │                                                  │
-│ FILTERS  │  JOURNAL ENTRIES                                 │
-│ ┌──────┐ │  ┌────────────────────────────────────────────┐  │
-│ │Date  │ │  │ #42  AAPL  +1.2R  VCP  Closed 10/31       │  │
-│ │Range │ │  │ ✅ Followed plan. Trail worked.            │  │
-│ │      │ │  │ Tags: #discipline #trail-stop              │  │
-│ │Setup │ │  ├────────────────────────────────────────────┤  │
-│ │Type  │ │  │ #41  TSLA  -1.0R  Breakout  Closed 10/30  │  │
-│ │      │ │  │ ❌ Entered on low volume. Lesson: check    │  │
-│ │Result│ │  │ Tags: #mistake #volume-confirm             │  │
-│ │      │ │  ├────────────────────────────────────────────┤  │
-│ │Tags  │ │  │ #40  NVDA  +2.3R  VCP  Closed 10/29       │  │
-│ │      │ │  │ ✅ Best trade of the month. Held runner.   │  │
-│ │Search│ │  │ Tags: #patience #runner                    │  │
-│ └──────┘ │  └────────────────────────────────────────────┘  │
-│          │                                                  │
-└──────────┴──────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart LR
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:2px
+  classDef agent fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:2px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:2px
+  classDef ask fill:#F59E0B,stroke:#B45309,color:#1C1917,stroke-width:2px
+  classDef stop fill:#DC2626,stroke:#7F1D1D,color:#FFFFFF,stroke-width:2px
+  classDef go fill:#16A34A,stroke:#14532D,color:#FFFFFF,stroke-width:2px
+  classDef db fill:#0F172A,stroke:#020617,color:#F8FAFC,stroke-width:2px
+  classDef broker fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:2px
+  subgraph filters["Filters"]
+    direction TB
+    D["Date range"]
+    S["Setup type"]
+    R["Result"]
+    T["Tags"]
+    Q["Search"]
+  end
+  List["Journal entries<br/>symbol, R, setup, close date, note, tags"]
+  filters --> List
+  class D,S,R,T,Q you
+  class List web
+  style filters fill:#EFF6FF,stroke:#1D4ED8,stroke-width:2px,color:#1E3A8A
+
 ```
 
 ## Journal Entry Detail
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│  TRADE JOURNAL — #42 AAPL  VCP  +1.2R                      │
-├─────────────────────────────────────────────────────────────┤
-│                                                             │
-│  ┌── TRADE SUMMARY ────────────────────────────────────┐    │
-│  │ Symbol:    AAPL         Setup:     VCP               │    │
-│  │ Entry:     $196.20      Exit:      $203.60           │    │
-│  │ Quantity:  85           Hold:      4 days            │    │
-│  │ Risk:      $525.70      P&L:       $629.00           │    │
-│  │ R-multiple: +1.2R       Exit reason: Target hit      │    │
-│  │ Initial stop: $190.00   Final stop:  $199.50         │    │
-│  └──────────────────────────────────────────────────────┘    │
-│                                                             │
-│  ┌── SETUP SNAPSHOT ───────────────────────────────────┐    │
-│  │ (Daily chart at time of entry with annotations)      │    │
-│  │  - Buy point marked                                  │    │
-│  │  - VCP contractions labeled                          │    │
-│  │  - Volume pattern highlighted                        │    │
-│  │  - Moving averages visible                           │    │
-│  │  - RS line overlay                                   │    │
-│  └──────────────────────────────────────────────────────┘    │
-│                                                             │
-│  ┌── ENTRY RATIONALE ─────────────────────────────────┐    │
-│  │ Why I took this trade:                               │    │
-│  │ - 4 contractions, final squeeze to 3.2% range        │    │
-│  │ - RS rating 84, new all-time RS high                 │    │
-│  │ - Post-earnings drift after 10/28 beat               │    │
-│  │ - RISK_ON regime, 64% breadth                        │    │
-│  │ - SEPA 8/8 criteria met                              │    │
-│  │                                                      │    │
-│  │ What could go wrong:                                  │    │
-│  │ - Market-wide pullback (VIX rising)                   │    │
-│  │ - Sector rotation out of tech                         │    │
-│  │ - Gap down on macro news                              │    │
-│  └──────────────────────────────────────────────────────┘    │
-│                                                             │
-│  ┌── EXIT ANALYSIS ───────────────────────────────────┐    │
-│  │ Exit reason: Take-profit hit at $208.40 (partial)    │    │
-│  │ Remaining runner: 25 shares with trail at $199.50    │    │
-│  │ MFE: $210.80 (+7.4%)   Capture: 83% of MFE          │    │
-│  │ MAE: $194.10 (-1.1%)   Never seriously threatened    │    │
-│  └──────────────────────────────────────────────────────┘    │
-│                                                             │
-│  ┌── RULE ADHERENCE ──────────────────────────────────┐    │
-│  │ ✅ Position size within risk limits                   │    │
-│  │ ✅ Stop placed immediately after entry                │    │
-│  │ ✅ Setup met SEPA criteria                            │    │
-│  │ ✅ Regime was RISK_ON                                 │    │
-│  │ ✅ Not within earnings blackout                       │    │
-│  │ ✅ Volume confirmed on breakout day                   │    │
-│  │ ⬜ Not applicable: sector limit (only 1 tech open)    │    │
-│  └──────────────────────────────────────────────────────┘    │
-│                                                             │
-│  ┌── LESSONS LEARNED ─────────────────────────────────┐    │
-│  │ What I did well:                                      │    │
-│  │ - Patient entry, waited for tight squeeze             │    │
-│  │ - Trailed stop properly, didn't sell too early        │    │
-│  │                                                       │    │
-│  │ What I could improve:                                 │    │
-│  │ - Could have sized up (only used 0.6% risk)           │    │
-│  │ - Next time trust the trail more on a runner          │    │
-│  │                                                       │    │
-│  │ Would I take this trade again? YES                    │    │
-│  └──────────────────────────────────────────────────────┘    │
-│                                                             │
-│  Tags: #discipline #trail-stop #vcp #earnings-drift         │
-│                                                             │
-│  [Edit]  [View Position Detail]  [View Approval]            │
-└─────────────────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart TB
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:2px
+  classDef agent fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:2px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:2px
+  classDef ask fill:#F59E0B,stroke:#B45309,color:#1C1917,stroke-width:2px
+  classDef stop fill:#DC2626,stroke:#7F1D1D,color:#FFFFFF,stroke-width:2px
+  classDef go fill:#16A34A,stroke:#14532D,color:#FFFFFF,stroke-width:2px
+  classDef db fill:#0F172A,stroke:#020617,color:#F8FAFC,stroke-width:2px
+  classDef broker fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:2px
+  Head["Journal entry"]
+  Sum["Trade summary"]
+  Snap["Setup snapshot"]
+  Entry["Entry rationale"]
+  Exit["Exit analysis"]
+  Rules["Rule adherence"]
+  Lesson["Lessons learned"]
+  Head ==> Sum ==> Snap ==> Entry ==> Exit ==> Rules ==> Lesson
+  class Head,Sum you
+  class Snap,Entry web
+  class Exit ask
+  class Rules stop
+  class Lesson agent
+
 ```
 
 ## Filters

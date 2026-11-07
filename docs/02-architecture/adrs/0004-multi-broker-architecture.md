@@ -27,22 +27,30 @@ Paper and live modes run as **independent Hermes agent instances**, each loading
 only the skills relevant to its mode. This enforces hard separation at the agent
 level — not just at the broker adapter level.
 
-```
-┌──────────────────────────────────┐    ┌──────────────────────────────────┐
-│     PAPER Hermes Agent           │    │      LIVE Hermes Agent           │
-│                                  │    │                                  │
-│  Skills loaded:                  │    │  Skills loaded:                  │
-│    product-skills/common/*  (28) │    │    product-skills/common/*  (28) │
-│    product-skills/paper/*   (5)  │    │    product-skills/live/*    (5)  │
-│                                  │    │                                  │
-│  Broker: Alpaca paper endpoint   │    │  Broker: IBKR / Schwab / Alpaca  │
-│  Approval: chat / auto (bot)     │    │  Approval: Ed25519 via gateway   │
-│  Credentials: paper API keys     │    │  Credentials: live keys (isolated)│
-│  Config: relaxed change controls │    │  Config: locked, versioned       │
-└──────────┬───────────────────────┘    └──────────┬───────────────────────┘
-           │                                       │
-           ▼                                       ▼
-   paper-api.alpaca.markets              api.ibkr.com / api.schwab.com
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart TB
+  classDef agent fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:3px
+  classDef broker fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:3px
+  subgraph paper["Paper Hermes"]
+    direction TB
+    PSkills["common and paper skills"]
+    PBroker(["paper-api.alpaca.markets"])
+    PSkills ==> PBroker
+  end
+  subgraph live["Live Hermes"]
+    direction TB
+    LSkills["common and live skills"]
+    LBroker(["IBKR, Schwab, or Alpaca live"])
+    LSkills ==> LBroker
+  end
+
+
+  class PSkills,LSkills agent
+  class PBroker,LBroker broker
+
+  style paper fill:#ECFEFF,stroke:#0284C7,stroke-width:3px,color:#0C4A6E
+  style live fill:#FFF1F2,stroke:#E11D48,stroke-width:3px,color:#9F1239
 ```
 
 **Why separate instances (not mode flag):**
@@ -61,12 +69,31 @@ level — not just at the broker adapter level.
    mode switching impossible — there is no switch, just two different processes.
 
 **Skill folder layout:**
-```
-product-skills/
-├── common/     # 28 skills — both agents load
-├── paper/      # 5 skills  — paper agent only
-├── live/       # 5 skills  — live agent only
-└── dashboard/  # 14 skills — web app (not loaded by agents)
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"15px","lineColor":"#0F172A"}}}%%
+flowchart LR
+  classDef root fill:#0F172A,stroke:#020617,color:#F8FAFC,stroke-width:3px
+  classDef both fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:3px
+  classDef paper fill:#0284C7,stroke:#075985,color:#FFFFFF,stroke-width:3px
+  classDef live fill:#E11D48,stroke:#9F1239,color:#FFFFFF,stroke-width:3px
+  classDef web fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:3px
+  Root["product-skills"]
+  Common["common<br/>both agents"]
+  Paper["paper<br/>paper agent only"]
+  Live["live<br/>live agent only"]
+  Dash["dashboard<br/>web app only"]
+
+  Root ==> Common
+  Root ==> Paper
+  Root ==> Live
+  Root ==> Dash
+
+
+  class Root root
+  class Common both
+  class Paper paper
+  class Live live
+  class Dash web
 ```
 
 Mode-specific skills (`approve-trade`, `onboard-account`, `configure-strategy`)
@@ -164,26 +191,27 @@ IBKR's Web API / Client Portal API supports full automated trading:
 
 ### Selected: Multi-broker adapter architecture with Alpaca for paper, IBKR/Schwab for live
 
-```
-                    ┌──────────────────────────────┐
-                    │     Broker Adapter Interface   │
-                    │  (common contract from         │
-                    │   broker-adapter.md)            │
-                    └──────┬──────────┬──────┬───────┘
-                           │          │      │
-              ┌────────────▼──┐ ┌─────▼───┐ ┌▼──────────────┐
-              │Alpaca Adapter │ │  IBKR   │ │ Schwab Adapter │
-              │ (primary      │ │ Adapter │ │ (secondary)    │
-              │  paper+live)  │ │  (alt)  │ │                │
-              │               │ │         │ │ Paper: NO      │
-              │ Paper: YES    │ │Paper:YES│ │ Live: YES      │
-              │ Live: YES     │ │Live: YES│ │ Bracket:       │
-              │ Bracket:      │ │UK: YES  │ │  TRIGGER→OCO   │
-              │  order_class  │ │cOID:    │ │ Token: 7-day   │
-              │  "bracket"    │ │ native  │ │  refresh       │
-              │ Auth: API key │ │Bracket: │ └────────────────┘
-              │  (long-lived) │ │ native  │
-              └───────────────┘ └─────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart TB
+  classDef face fill:#0F172A,stroke:#020617,color:#F8FAFC,stroke-width:3px
+  classDef paper fill:#0284C7,stroke:#075985,color:#FFFFFF,stroke-width:3px
+  classDef both fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:3px
+  classDef live fill:#E11D48,stroke:#9F1239,color:#FFFFFF,stroke-width:3px
+  Face["Broker adapter interface"]
+  Alpaca["Alpaca<br/>paper and live<br/>bracket order class"]
+  IBKR["IBKR<br/>paper and live<br/>native client order id"]
+  Schwab["Schwab<br/>live only<br/>no paper API"]
+
+  Face ==> Alpaca
+  Face ==> IBKR
+  Face ==> Schwab
+
+
+  class Face face
+  class Alpaca paper
+  class IBKR both
+  class Schwab live
 ```
 
 ### Rationale

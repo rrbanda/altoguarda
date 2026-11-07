@@ -68,30 +68,37 @@ When a setup is actionable, Discover hands evidence into Altoguarda’s trade pl
 
 ### Candidate State Machine
 
-```
-            ┌──────────┐
-   scan ──→ │ WATCHLIST │ ←── manual add
-            └────┬─────┘
-                 │ promote (setup forming, within 15% of pivot)
-                 ▼
-            ┌──────────┐
-            │ ON DECK  │ ←── auto-promote (within 10% of pivot)
-            └────┬─────┘
-                 │ promote (trade plan complete, within 5%)
-                 ▼
-            ┌────────────┐
-            │ ACTIONABLE │ ←── alert set at entry level
-            └────┬───────┘
-                 │ alert fires → hand off to trade planning
-                 ▼
-            ┌──────────┐
-            │ EXECUTED  │ → trade proposal workflow
-            └──────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"15px","lineColor":"#0F172A"}}}%%
+flowchart TD
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:3px
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:3px
+  classDef hot fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:3px
+  classDef go fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:3px
+  classDef stop fill:#DC2626,stroke:#7F1D1D,color:#FFFFFF,stroke-width:3px
+  Scan["Scan or manual add"]
+  Watch["Qualified<br/>stored as WATCHLIST"]
+  Deck["On Deck"]
+  Act["Actionable"]
+  Done["Executed<br/>trade proposal"]
+  Out["Removed"]
 
-  At any stage:
-    REJECT (with reason) → removed, logged for learning
-    DEMOTE ← (setup deteriorated) → previous stage
-    INVALIDATE (SEPA broke, stop hit, earnings) → removed with flag
+  Scan ==> Watch
+  Watch ==>|"promote, setup forming"| Deck
+  Deck ==>|"plan complete, near entry"| Act
+  Act ==>|"hand off"| Done
+  Watch -.->|"reject or invalidate"| Out
+  Deck -.->|"reject, demote, or invalidate"| Out
+  Act -.->|"reject, demote, or invalidate"| Out
+  Deck -.->|"demote"| Watch
+  Act -.->|"demote"| Deck
+
+
+  class Scan,Watch web
+  class Deck you
+  class Act hot
+  class Done go
+  class Out stop
 ```
 
 ---
@@ -180,38 +187,41 @@ Agent generates a reflection. Tracks which setup types and pipeline stages produ
 
 **Page Structure:**
 
-```
-┌──────────────────────────────────────────────────────────────┐
-│  MARKET CONTEXT BAR                                          │
-│  MODERATE · SPY +0.4% · QQQ +0.6% · VIX 14.2 · 64% >200MA │
-├──────────────────────────────────────────────────────────────┤
-│  MORNING BRIEFING (collapsible)                              │
-│  "2 new candidates overnight. NVDA 3% from pivot. ONON      │
-│   has earnings in 5 days — consider reviewing."              │
-│  [Review New] [Check Alerts] [Refresh Pipeline]              │
-├──────────────────────────────────────────────────────────────┤
-│                                                              │
-│  ┌─────────────┐ ┌─────────────┐ ┌─────────────┐           │
-│  │ QUALIFIED    │ │  ON DECK    │ │ ACTIONABLE  │           │
-│  │ 23 stocks    │ │  8 stocks   │ │  3 stocks   │           │
-│  │              │ │             │ │             │           │
-│  │ ┌─────────┐ │ │ ┌─────────┐│ │ ┌─────────┐│           │
-│  │ │ NVDA 61 │ │ │ │ META 72 ││ │ │ AEHR 85 ││           │
-│  │ │ 7/8 ▁▃▅ │ │ │ │ Plan ✓  ││ │ │ 🔔 Alert││           │
-│  │ │ 8% away │ │ │ │ 4% away ││ │ │ At pivot ││           │
-│  │ │ [→] [✕] │ │ │ │ [→] [📝]││ │ │ [Execute]││           │
-│  │ └─────────┘ │ │ └─────────┘│ │ └─────────┘│           │
-│  │ ┌─────────┐ │ │ ┌─────────┐│ │ ┌─────────┐│           │
-│  │ │ AAPL 57 │ │ │ │ CELH 68 ││ │ │ ONON 82 ││           │
-│  │ │ 7/8 ▁▂▃ │ │ │ │ Plan ✓  ││ │ │ ⚠ Earn5d││           │
-│  │ │ 12% away│ │ │ │ 7% away ││ │ │ 2% away ││           │
-│  │ │ [→] [✕] │ │ │ │ [→] [📝]││ │ │ [Execute]││           │
-│  │ └─────────┘ │ │ └─────────┘│ │ └─────────┘│           │
-│  │  ...more    │ │  ...more   │ │             │           │
-│  └─────────────┘ └─────────────┘ └─────────────┘           │
-│                                                              │
-│  Clicking any card opens the DETAIL PANEL (right side-over) │
-└──────────────────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart TB
+  classDef ctx fill:#0F172A,stroke:#020617,color:#F8FAFC,stroke-width:3px
+  classDef agent fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:3px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:3px
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:3px
+  classDef hot fill:#DC2626,stroke:#7F1D1D,color:#FFFFFF,stroke-width:3px
+  Bar["Market context<br/>regime, SPY, QQQ, breadth"]
+  Note["Morning briefing<br/>Review new · Check alerts · Refresh"]
+  subgraph cols["The three lists"]
+    direction LR
+    Q["Qualified<br/>score, SEPA, distance<br/>promote or reject"]
+    D["On Deck<br/>plan, distance<br/>promote or edit"]
+    A["Actionable<br/>alert, at the pivot<br/>trade"]
+  end
+  Detail["Detail panel<br/>opens from any card"]
+
+  Bar ==> Note
+  Note ==> Q
+  Note ==> D
+  Note ==> A
+  Q ==> Detail
+  D ==> Detail
+  A ==> Detail
+
+
+  class Bar ctx
+  class Note agent
+  class Q web
+  class D you
+  class A hot
+  class Detail agent
+
+  style cols fill:#F8FAFC,stroke:#334155,stroke-width:2px,color:#0F172A
 ```
 
 **Candidate Card (per stock, per list):**
@@ -424,38 +434,41 @@ The Discover UI follows a **dense terminal aesthetic** — optimized for informa
 
 ### Page Layout (Desktop ≥1280px)
 
-```
-┌──────────────────────────────────────────────────────────────────┐
-│ MARKET CONTEXT BAR (full width, sticky top, 40px height)        │
-│ ● MODERATE  SPY +0.42%  QQQ +0.67%  VIX 14.2  >200MA 64%     │
-├──────────────────────────────────────────────────────────────────┤
-│ BRIEFING (collapsible, 60-80px when open, 0 when collapsed)     │
-│ "2 new overnight. NVDA 3% from pivot. Earnings alert: ONON 5d" │
-│ [Review New] [Check Alerts] [↻ Refresh]                         │
-├──────────────────────────────────────────────────────────────────┤
-│                                                                  │
-│ ┌────────────────┐ ┌────────────────┐ ┌────────────────┐        │
-│ │ WATCHLIST  (23) │ │ ON DECK    (8) │ │ ACTIONABLE (3) │        │
-│ │ ▸ sorted by     │ │ ▸ sorted by    │ │ ▸ sorted by    │        │
-│ │   score desc    │ │   distance %   │ │   urgency      │        │
-│ ├────────────────┤ ├────────────────┤ ├────────────────┤        │
-│ │ ╭────────────╮ │ │ ╭────────────╮│ │ ╭────────────╮ │        │
-│ │ │ NVDA    61 │ │ │ │ META    72 ││ │ │ AEHR    85 │ │        │
-│ │ │ Tech · 7/8 │ │ │ │ Plan ✓ 4% ││ │ │ 🔔 At pivot│ │        │
-│ │ │ ▁▂▃▅▇ -8% │ │ │ │ ▁▃▅▇█ -4% ││ │ │ ▁▃▅▇█▇ 0% │ │        │
-│ │ │  [→]  [✕]  │ │ │ │  [→]  [📝] ││ │ │  [▶ Trade] │ │        │
-│ │ ╰────────────╯ │ │ ╰────────────╯│ │ ╰────────────╯ │        │
-│ │ ╭────────────╮ │ │ ╭────────────╮│ │ ╭────────────╮ │        │
-│ │ │ AAPL    57 │ │ │ │ CELH    68 ││ │ │ ONON    82 │ │        │
-│ │ │ Tech · 7/8 │ │ │ │ Plan ✓ 7% ││ │ │ ⚠ Earn 5d  │ │        │
-│ │ │ ▁▂▃▄▅ -12%│ │ │ │ ▁▂▄▅▇ -7% ││ │ │ ▁▃▅▇█ -2% │ │        │
-│ │ │  [→]  [✕]  │ │ │ │  [→]  [📝] ││ │ │  [▶ Trade] │ │        │
-│ │ ╰────────────╯ │ │ ╰────────────╯│ │ ╰────────────╯ │        │
-│ │   ... scroll   │ │   ... scroll  │ │                 │        │
-│ └────────────────┘ └────────────────┘ └────────────────┘        │
-│                                                                  │
-│ [+ Add Stock]                    pipeline stats: 23→8→3 (13%)   │
-└──────────────────────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart TB
+  classDef ctx fill:#0F172A,stroke:#020617,color:#F8FAFC,stroke-width:3px
+  classDef agent fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:3px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:3px
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:3px
+  classDef hot fill:#DC2626,stroke:#7F1D1D,color:#FFFFFF,stroke-width:3px
+  Bar["Sticky context bar<br/>regime and index tape"]
+  Brief["Collapsible briefing"]
+  subgraph board["Desktop, three scrolling columns"]
+    direction LR
+    W["Qualified<br/>sorted by score"]
+    O["On Deck<br/>sorted by distance"]
+    A["Actionable<br/>sorted by urgency"]
+  end
+  Foot["Add a name · funnel counts"]
+
+  Bar ==> Brief
+  Brief ==> W
+  Brief ==> O
+  Brief ==> A
+  W ==> Foot
+  O ==> Foot
+  A ==> Foot
+
+
+  class Bar ctx
+  class Brief agent
+  class W web
+  class O you
+  class A hot
+  class Foot ctx
+
+  style board fill:#ECFDF5,stroke:#059669,stroke-width:2px,color:#064E3B
 ```
 
 ### Page Layout (Tablet 768-1279px)
@@ -476,13 +489,18 @@ Same tab view, cards full-width, detail panel is a full-screen modal.
 Each card is a compact, information-dense row. Three variants by stage:
 
 **Watchlist Card (80px):**
-```
-╭──────────────────────────────────────────────╮
-│  NVDA  61                     ▁▂▃▅▇ · -8%   │
-│  Technology · SEPA 7/8 · 3d                  │
-│  "Consolidating below $380 pivot, vol..."    │
-│                          [Promote →] [✕]     │
-╰──────────────────────────────────────────────╯
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart TB
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:2px
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:2px
+  R1["Symbol and score · sparkline · distance"]
+  R2["Sector · SEPA count · days on the list"]
+  R3["One-line explanation"]
+  R4["Promote · Reject"]
+  R1 ==> R2 ==> R3 ==> R4
+  class R1,R2,R3 web
+  class R4 you
 ```
 - Row 1: Symbol (bold), score (color-coded right-aligned), sparkline + distance-to-pivot
 - Row 2: Sector, SEPA count, days in watchlist — all `--text-muted`
@@ -490,28 +508,38 @@ Each card is a compact, information-dense row. Three variants by stage:
 - Row 4: Actions — right-aligned, subtle until hover
 
 **On Deck Card (100px):**
-```
-╭──────────────────────────────────────────────╮
-│  META  72                     ▁▃▅▇█ · -4%   │
-│  VCP · SEPA 8/8 · Plan ✓ · 8d               │
-│  Entry $540-545 · Stop $520 · R:R 2.8:1     │
-│  "Tightening VCP, volume at 40% avg..."      │
-│                      [Promote →] [Edit Plan] │
-╰──────────────────────────────────────────────╯
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart TB
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:2px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:2px
+  R1["Symbol and score · sparkline · distance"]
+  R2["Setup · SEPA · plan present · days"]
+  R3["Entry, stop, and reward to risk"]
+  R4["Explanation"]
+  R5["Promote · Edit plan"]
+  R1 ==> R2 ==> R3 ==> R4 ==> R5
+  class R1,R2,R3,R4 you
+  class R5 web
 ```
 - Adds: setup type badge, trade plan summary, R:R
 - Plan indicator: ✓ if trade plan defined, ○ if not yet
 
 **Actionable Card (120px):**
-```
-╭──────────────────────────────────────────────╮
-│  AEHR  85  🔔                 ▁▃▅▇█▇ · 0%   │
-│  BREAKOUT · SEPA 8/8 · Alert set · 2d       │
-│  Entry $28.50 · Stop $26.80 · Target $33    │
-│  31 shares · $883 risk (0.75%) · R:R 2.6:1  │
-│  "At pivot, volume building. Breakout..."    │
-│              [▶ Start Trade] [Edit] [Demote] │
-╰──────────────────────────────────────────────╯
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart TB
+  classDef go fill:#16A34A,stroke:#14532D,color:#FFFFFF,stroke-width:2px
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:2px
+  R1["Symbol, score, alert · sparkline · distance"]
+  R2["Setup · SEPA · alert set · days"]
+  R3["Entry, stop, target"]
+  R4["Shares · risk · reward to risk"]
+  R5["Explanation"]
+  R6["Start trade · Edit · Demote"]
+  R1 ==> R2 ==> R3 ==> R4 ==> R5 ==> R6
+  class R1,R2,R3,R4,R5 go
+  class R6 you
 ```
 - Adds: position sizing, risk calculation, alert status
 - Primary action: "Start Trade" → hands off to trade planning workflow
@@ -538,77 +566,43 @@ action-btn:       10px, uppercase, --text-muted → --accent on hover
 
 Opens when clicking any card. Content adapts to which stage the stock is in.
 
-```
-┌────────────────────────────────────────────────────┐
-│  NVDA  61  Technology · SEPA 7/8 · Watchlist  [✕]  │
-│  $347.10 · RS 72 · Accum · Base 40/55 · 3 days    │
-├────────────────────────────────────────────────────┤
-│                                                    │
-│  ┌──────────────────────────────────────────────┐  │
-│  │          CANDLESTICK CHART (260px)           │  │
-│  │   with 21 EMA, 50 SMA, 200 SMA overlays     │  │
-│  │   + entry/stop/target lines if plan exists   │  │
-│  │               [D] [W] [4H]                   │  │
-│  └──────────────────────────────────────────────┘  │
-│                                                    │
-│  AGENT EXPLANATION                                 │
-│  "NVDA scores 61. Strong SEPA template (7/8)     │
-│   with price above all major MAs. Currently       │
-│   consolidating 8% below the $380 pivot..."       │
-│                                                    │
-│  SEPA TEMPLATE                            7/8     │
-│  ✅ Price > 150 SMA ($347 > $320)                 │
-│  ✅ Price > 200 SMA ($347 > $290)                 │
-│  ✅ 150 > 200 SMA ($320 > $290)                   │
-│  ✅ 200 SMA trending up 4 months                  │
-│  ✅ 50 > 150 & 200 ($338 > $320)                  │
-│  ✅ Price > 50 SMA ($347 > $338)                   │
-│  ✅ ≥25% above 52w low (+39%)                      │
-│  ❌ Within 25% of 52w high (-12%)                  │
-│                                                    │
-│  TRADE PLAN  (editable if On Deck or Actionable)  │
-│  Entry  [$375] - [$380]                           │
-│  Stop   [$352]            -6.4%                   │
-│  Target [$420]            +10.5%                  │
-│  R:R    2.5 : 1                                   │
-│  Size   31 shares · $11,780 · 47% of equity      │
-│  Risk   $187.50 (0.75%)                           │
-│                                                    │
-│  SCORE BREAKDOWN                                  │
-│  ██████████████░░░░░░  61/100                     │
-│  MA align  18/20 │ RS 10/15 │ Vol 7/10 │ Trend 5/10│
-│  + TV consensus 11/30 │ Fundamentals 10/15        │
-│                                                    │
-│  CATALYSTS                                        │
-│  📊 Earnings: Dec 15 (44 days)                    │
-│  📰 "NVDA new AI chip announcement" — 2d ago      │
-│                                                    │
-│  HISTORY                                          │
-│  Added Nov 1 · Score: 52→57→61 over 3 days       │
-│  Stage: Watchlist since Nov 1                     │
-│                                                    │
-│  ─────────────────────────────────────────────    │
-│  [Promote to On Deck →]  [Reject ✕]  [Analyze 🔬]│
-└────────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart TB
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:2px
+  classDef agent fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:2px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:2px
+  classDef ask fill:#F59E0B,stroke:#B45309,color:#1C1917,stroke-width:2px
+  Head["Symbol · score · sector · SEPA · stage"]
+  Chart["Price chart · 3M to 5Y · volume · moving averages"]
+  Why["Agent explanation"]
+  Sepa["SEPA checklist · eight criteria"]
+  Plan["Trade plan · entry, stop, target, shares, risk"]
+  Score["Score breakdown · 100 points"]
+  News["Catalysts and news"]
+  Hist["Stage history"]
+  Act["Promote · Demote · Reject · Edit plan · Add alert · Start trade"]
+  Head ==> Chart ==> Why ==> Sepa ==> Plan ==> Score ==> News ==> Hist ==> Act
+  class Head,Chart,Sepa,Score,News,Hist you
+  class Why agent
+  class Plan web
+  class Act ask
 ```
 
 ### Empty States
 
 **No candidates in Watchlist (first time / after refresh):**
-```
-╭──────────────────────────────────────╮
-│                                      │
-│         No candidates yet            │
-│                                      │
-│  Click "Refresh Watchlist" to run    │
-│  the nightly scan and populate       │
-│  your pipeline with SEPA-qualified   │
-│  stocks.                             │
-│                                      │
-│  Or add a stock manually:            │
-│  [+ Add Stock]                       │
-│                                      │
-╰──────────────────────────────────────╯
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"15px","lineColor":"#0F172A"}}}%%
+flowchart TB
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:3px
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:3px
+  Title["No candidates yet"]
+  Hint["Refresh Watchlist runs the nightly scan"]
+  Add["Or add a stock manually"]
+  Title ==> Hint ==> Add
+  class Title web
+  class Hint,Add you
 ```
 
 **No candidates On Deck:**

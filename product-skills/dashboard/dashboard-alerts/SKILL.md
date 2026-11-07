@@ -22,38 +22,40 @@ away to respond to an alert.**
 
 ## Layout
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│  [PAPER]  Alerts         3 unread    [Mark All Read]       │
-├──────────┬──────────────────────────────────────────────────┤
-│          │                                                  │
-│ FILTERS  │  ALERTS                                          │
-│ ┌──────┐ │                                                  │
-│ │Unread│ │  ┌── 🔴 CRITICAL ────────────────────────────┐  │
-│ │All   │ │  │ Circuit breaker: Daily loss at 1.8%       │  │
-│ │      │ │  │ 10:42 ET — 0.2% from 2.0% limit           │  │
-│ │─────-│ │  │ [View Risk Dashboard]  [Acknowledge]       │  │
-│ │🔴 Crit│ │  └──────────────────────────────────────────┘  │
-│ │🟡 Warn│ │                                                  │
-│ │🔵 Info│ │  ┌── 🟡 WARNING ─────────────────────────────┐  │
-│ │      │ │  │ ⏱ Trade approval expiring in 5 minutes     │  │
-│ │──────│ │  │ AAPL BUY 85 — approve before 10:12 ET      │  │
-│ │Trade │ │  │ [Go to Approval]  [Dismiss]                │  │
-│ │System│ │  └──────────────────────────────────────────┘  │
-│ │Data  │ │                                                  │
-│ │Watch │ │  ┌── 🔵 INFO ────────────────────────────────┐  │
-│ │      │ │  │ Watchlist: ONON entered buy zone            │  │
-│ │──────│ │  │ Current: $18.42  Zone: $18.00-$18.80       │  │
-│ │Today │ │  │ [View Candidate]  [Draft Plan]  [Dismiss]  │  │
-│ │Week  │ │  └──────────────────────────────────────────┘  │
-│ │Month │ │                                                  │
-│ └──────┘ │  ┌── 🔵 INFO — read ─────────────────────────┐  │
-│          │  │ Morning scan complete: 12 candidates        │  │
-│          │  │ 09:18 ET                                     │  │
-│          │  │ [View Candidates]                             │  │
-│          │  └──────────────────────────────────────────────┘  │
-│          │                                                  │
-└──────────┴──────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart LR
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:2px
+  classDef agent fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:2px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:2px
+  classDef ask fill:#F59E0B,stroke:#B45309,color:#1C1917,stroke-width:2px
+  classDef stop fill:#DC2626,stroke:#7F1D1D,color:#FFFFFF,stroke-width:2px
+  classDef go fill:#16A34A,stroke:#14532D,color:#FFFFFF,stroke-width:2px
+  classDef db fill:#0F172A,stroke:#020617,color:#F8FAFC,stroke-width:2px
+  classDef broker fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:2px
+  subgraph filters["Filters"]
+    direction TB
+    F1["Unread or all"]
+    F2["Critical · warning · info"]
+    F3["Trade · system · data · watchlist"]
+    F4["Today · week · month"]
+  end
+  subgraph feed["Alerts"]
+    direction TB
+    C["Critical"]
+    W["Warning"]
+    I["Info"]
+    R["Info, already read"]
+  end
+  filters --> feed
+  class F1,F2,F3,F4 you
+  class C stop
+  class W ask
+  class I you
+  class R web
+  style filters fill:#EFF6FF,stroke:#1D4ED8,stroke-width:2px,color:#1E3A8A
+  style feed fill:#FFF1F2,stroke:#E11D48,stroke-width:2px,color:#9F1239
+
 ```
 
 ## Alert Categories
@@ -132,22 +134,35 @@ Each alert includes:
 
 Quick-access settings panel:
 
-```
-┌── Notification Preferences ──────────────────────────────┐
-│                                                          │
-│  Category        In-App  Push  Email  Quiet Hours        │
-│  ──────────────  ──────  ────  ─────  ───────────        │
-│  Critical        ✅       ✅    ✅     Override           │
-│  Trade Alerts    ✅       ✅    ❌     Respect            │
-│  System Health   ✅       ❌    ❌     Respect            │
-│  Watchlist       ✅       ✅    ❌     Respect            │
-│  Info/Summary    ✅       ❌    ❌     Respect            │
-│                                                          │
-│  Quiet hours: 22:00 — 07:00 ET                           │
-│  Critical alerts ALWAYS override quiet hours             │
-│                                                          │
-│  [Save Preferences]                                       │
-└──────────────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart TB
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:2px
+  classDef agent fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:2px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:2px
+  classDef ask fill:#F59E0B,stroke:#B45309,color:#1C1917,stroke-width:2px
+  classDef stop fill:#DC2626,stroke:#7F1D1D,color:#FFFFFF,stroke-width:2px
+  classDef go fill:#16A34A,stroke:#14532D,color:#FFFFFF,stroke-width:2px
+  classDef db fill:#0F172A,stroke:#020617,color:#F8FAFC,stroke-width:2px
+  classDef broker fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:2px
+  Pref["Notification preferences"]
+  Crit["Critical · in-app, push, email · overrides quiet hours"]
+  Trade["Trade alerts · in-app and push · respects quiet hours"]
+  Sys["System health · in-app · respects quiet hours"]
+  Watch["Watchlist · in-app and push · respects quiet hours"]
+  Info["Info · in-app · respects quiet hours"]
+  Quiet["Quiet hours 22:00–07:00 ET"]
+  Pref --> Crit
+  Pref --> Trade
+  Pref --> Sys
+  Pref --> Watch
+  Pref --> Info
+  Pref --> Quiet
+  class Pref,Quiet db
+  class Crit stop
+  class Trade,Watch ask
+  class Sys,Info web
+
 ```
 
 ## Alert History

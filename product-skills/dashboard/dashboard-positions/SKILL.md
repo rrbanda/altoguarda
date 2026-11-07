@@ -25,40 +25,25 @@ timestamp is always visible. If stale, show degraded state banner.**
 
 When a position row is clicked from the overview, show the full detail:
 
-```
-┌─── AAPL — Apple Inc ──────────────────────────────────────┐
-│                                                            │
-│  Status: OPEN          Setup: VCP          Regime: RISK_ON │
-│  Entry: $196.20        Avg Cost: $196.20   Qty: 85 shares │
-│  Current: $199.80      P&L: +$306.00       R: +1.2R       │
-│                                                            │
-│  ┌── Protective Orders ──────────────────────────────────┐ │
-│  │ Stop-Loss:  $190.00 (ACTIVE, broker confirmed)        │ │
-│  │ Take-Profit: $208.40 (ACTIVE, broker confirmed)       │ │
-│  │ Stop method: Trailing (swing-low)                     │ │
-│  │ Last adjusted: 2026-10-30 14:22 ET                    │ │
-│  └───────────────────────────────────────────────────────┘ │
-│                                                            │
-│  ┌── Trade Plan ─────────────────────────────────────────┐ │
-│  │ Entry zone: $195.50-$197.00                           │ │
-│  │ Initial stop: $188.00  →  Current stop: $190.00       │ │
-│  │ Target 1: $208.40 (2:1 R:R)                          │ │
-│  │ Risk amount: $525.70 (0.75% of equity)                │ │
-│  │ Time stop: Day 4 of 15 (VCP)                          │ │
-│  └───────────────────────────────────────────────────────┘ │
-│                                                            │
-│  ┌── Audit Trail ────────────────────────────────────────┐ │
-│  │ 10/27 09:42  Proposal created  (proposal_id: abc123)  │ │
-│  │ 10/27 09:43  Risk gate: ALLOW  (policy_v: 1.0)        │ │
-│  │ 10/27 09:44  Approved          (hash: 7f3a...)        │ │
-│  │ 10/27 09:45  Order submitted   (client_oid: def456)   │ │
-│  │ 10/27 09:45  Filled 85 @ $196.20 (broker_id: ghi789) │ │
-│  │ 10/27 09:45  Stop confirmed    (broker_id: jkl012)    │ │
-│  │ 10/28 14:22  Stop trailed      $188.00 → $190.00     │ │
-│  └───────────────────────────────────────────────────────┘ │
-│                                                            │
-│  [Trail Stop]  [Exit Position]  [View Journal]             │
-└────────────────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart TB
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:2px
+  classDef stop fill:#DC2626,stroke:#7F1D1D,color:#FFFFFF,stroke-width:2px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:2px
+  classDef db fill:#0F172A,stroke:#020617,color:#F8FAFC,stroke-width:2px
+  classDef ask fill:#F59E0B,stroke:#B45309,color:#1C1917,stroke-width:2px
+  Head["Symbol<br/>status, setup, regime, entry, quantity, P&L, R"]
+  Protect["Protective orders<br/>stop, target, method, last adjustment"]
+  Plan["Trade plan<br/>zone, stops, target, risk, time stop"]
+  Audit["Audit trail<br/>proposal, risk, approval, fill, stop updates"]
+  Act["Trail stop · Exit · Journal"]
+  Head ==> Protect ==> Plan ==> Audit ==> Act
+  class Head you
+  class Protect stop
+  class Plan web
+  class Audit db
+  class Act ask
 ```
 
 ### Position Chart

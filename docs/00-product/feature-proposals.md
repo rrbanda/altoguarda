@@ -14,44 +14,36 @@ Proposals are the **authorization gate** between AI-generated trade ideas and br
 
 ## 2. Proposal Lifecycle
 
-```
-Agent creates proposal (POST /api/proposals)
-    │
-    ▼
-┌──────────────────────────────────┐
-│  12-CHECK RISK GATE (automatic)  │
-│  Heat, drawdown, concentration,  │
-│  daily loss, position count,     │
-│  stop verification, mode check   │
-└──────────────┬───────────────────┘
-               │
-    ┌──────────┴──────────┐
-    │                     │
-  PASS                  FAIL
-    │               (blocked with
-    ▼                explanation)
-┌──────────────┐
-│   PENDING    │ ← TTL: 30 min
-│  (awaiting   │
-│   approval)  │
-└──────┬───────┘
-       │ User clicks Approve
-       ▼
-┌──────────────────────────────────┐
-│  SHA-256 HASH VERIFICATION       │
-│  + Entry price drift check (2%)  │
-│  + Approval TTL: 5 min           │
-└──────────────┬───────────────────┘
-               │
-    ┌──────────┴──────────┐
-    │                     │
-  VALID               DRIFTED
-    │              (re-approval
-    ▼               required)
-┌──────────────┐
-│  APPROVED    │
-│  → Execute   │
-└──────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"15px","lineColor":"#0F172A"}}}%%
+flowchart TD
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:3px
+  classDef ask fill:#F59E0B,stroke:#B45309,color:#1C1917,stroke-width:3px
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:3px
+  classDef go fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:3px
+  classDef stop fill:#DC2626,stroke:#7F1D1D,color:#FFFFFF,stroke-width:3px
+  Create["Proposal created"]
+  Risk{"Risk gate"}
+  Block["Blocked, with the reason"]
+  Pending["Pending<br/>awaiting approval"]
+  Check{"Hash, drift, and expiry"}
+  Again["Needs a new approval"]
+  Approved["Approved, then execute"]
+
+  Create ==> Risk
+  Risk ==>|"fail"| Block
+  Risk ==>|"pass"| Pending
+  Pending ==>|"you approve"| Check
+  Check ==>|"drifted or expired"| Again
+  Check ==>|"valid"| Approved
+  Again -.-> Pending
+
+
+  class Create web
+  class Risk,Check ask
+  class Pending,Again you
+  class Approved go
+  class Block stop
 ```
 
 **States:** `PENDING` → `APPROVED` / `REJECTED` / `EXPIRED`

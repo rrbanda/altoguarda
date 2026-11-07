@@ -3,6 +3,21 @@
 > All documentation is DRAFT unless an approval record explicitly states otherwise.
 > Document text is not authorization to place orders.
 
+## Product manual (as built)
+
+The operator document is [the product manual](manual/README.md). The root [README](../README.md) is the front door. Architecture of the running system is [the desk](02-architecture/as-built-desk.md), [the agent](02-architecture/as-built-agent.md), and [the backend](02-architecture/as-built-backend.md).
+
+Use this index for requirements, accepted ADRs, and delivery notes. When a draft below disagrees with the manual, the manual describes the code and the draft remains the requirement or the historical design.
+
+Drafts that are not a description of the current build:
+
+| Document | Why it is not the build |
+|----------|-------------------------|
+| [System architecture](02-architecture/system-architecture.md) | Proposes an undecided stack and a separate execution gateway. The Next.js server is that path. |
+| [Implementation architecture](02-architecture/implementation-architecture.md) | Still specifies Redis pub/sub. The build does not. |
+| [UI implementation plan](04-delivery/ui-implementation-plan.md) | A build estimate. The screens that exist are in the manual. |
+| [Paper-mode gap analysis](04-delivery/paper-mode-gap-analysis.md) | A dated snapshot, not the source of truth. |
+
 ---
 
 ## Product (`00-product/`)
@@ -48,7 +63,10 @@
 
 | Document | Status | Purpose |
 |----------|--------|---------|
-| [System architecture](02-architecture/system-architecture.md) | DRAFT | 10 bounded contexts, trust boundaries, runtime path |
+| [Desk, as built](02-architecture/as-built-desk.md) | **AS BUILT** | Routes, shell, and what the browser may decide |
+| [Agent, as built](02-architecture/as-built-agent.md) | **AS BUILT** | Hermes startup, capability limits, and cron |
+| [Backend, as built](02-architecture/as-built-backend.md) | **AS BUILT** | Web services, PostgreSQL, Redis quote cache, broker |
+| [System architecture](02-architecture/system-architecture.md) | DRAFT | Original proposal. The as-built pages describe the code |
 | [Agent orchestration](02-architecture/agent-orchestration.md) | DRAFT | Agent roles, state machine, tool boundaries |
 | [Runtime agent skills](02-architecture/runtime-agent-skills.md) | APPROVED | 48-skill map, pipeline diagram, MCP dependency matrix |
 | [Threat model](02-architecture/threat-model.md) | DRAFT | 10 threats with controls and required negative tests |

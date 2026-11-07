@@ -1,5 +1,7 @@
 # System architecture — DRAFT, proposed reference design
 
+> **As built:** read [the desk](as-built-desk.md), [the agent](as-built-agent.md), and [the backend](as-built-backend.md). Those pages describe the code. The sections below are the original proposal. Where they disagree, the as-built pages win. This file is not authorization to add a second execution service or to leave the broker and framework undecided.
+
 ## Principle
 AI reasons about evidence and recommends actions; **deterministic policy + execution components** own risk, approvals and broker side effects.
 

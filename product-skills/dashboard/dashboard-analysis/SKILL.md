@@ -56,15 +56,24 @@ Live progress replaces the split brief until the run completes. On `analysis.com
 
 ## Layout
 
-```
-Header: Analysis · server mode · compact ticker
-┌─ slim archive ─┬─ decision panel ─────────────┬─ evidence ─────────────┐
-│ SYMBOL  Buy    │ SYMBOL · source · setup      │ Tech Fund Sent News    │
-│ SPY     Hold   │ conviction wordmark          │ Debate Risk Lessons    │
-│                │ one thesis                   │ magazine body          │
-│                │ entry / stop / target / R:R  │                        │
-│                │ Draft plan / Open proposal   │                        │
-└────────────────┴──────────────────────────────┴────────────────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart LR
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:2px
+  classDef agent fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:2px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:2px
+  Head["Header<br/>Analysis · server mode · ticker"]
+  subgraph desk["Brief"]
+    direction LR
+    Archive["Slim archive<br/>symbol and conviction"]
+    Decision["Decision panel<br/>thesis, levels, Draft plan"]
+    Evidence["Evidence<br/>tech, fund, sentiment, news, debate, risk, lessons"]
+  end
+  Head ==> desk
+  class Head,Archive you
+  class Decision agent
+  class Evidence web
+  style desk fill:#FFF7ED,stroke:#EA580C,stroke-width:2px,color:#9A3412
 ```
 
 Empty and Live do not show a competing history column. Archive chips must not wrap into a second dashboard.

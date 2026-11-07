@@ -30,20 +30,32 @@ Discover’s first column is labeled **Qualified** (internal stage may still be 
 
 ## Layout
 
-```
-┌──────────────────────────────────────────────────────────────┐
-│ MARKET CONTEXT BAR  ·  regime · SPY · QQQ · VIX · >200MA    │
-│ [Refresh]  Pipeline: N qualified → M on deck → K actionable │
-├──────────────────────────────────────────────────────────────┤
-│ Live scan progress (while Refresh runs): phase, universe, % │
-├──────────────┬──────────────────┬────────────────────────────┤
-│ QUALIFIED    │ ON DECK          │ ACTIONABLE                 │
-│ SEPA passers │ Setup forming    │ Near entry + plan          │
-│ promote →    │ promote / demote │ execute handoff / demote   │
-└──────────────┴──────────────────┴────────────────────────────┘
-│ Detail side-panel on card click: chart, SEPA, explanation,   │
-│ trade plan, risk                                             │
-└──────────────────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart TB
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:2px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:2px
+  classDef go fill:#16A34A,stroke:#14532D,color:#FFFFFF,stroke-width:2px
+  classDef ask fill:#F59E0B,stroke:#B45309,color:#1C1917,stroke-width:2px
+  Bar["Market context<br/>regime · SPY · QQQ · VIX · breadth"]
+  Refresh["Refresh and pipeline counts"]
+  Live["Scan progress while a refresh runs"]
+  subgraph board["Pipeline"]
+    direction LR
+    Q["Qualified<br/>SEPA passers"]
+    D["On Deck<br/>setup forming"]
+    A["Actionable<br/>near entry, plan ready"]
+  end
+  Detail["Detail<br/>chart, SEPA, explanation, plan, risk"]
+  Bar ==> Refresh ==> Live ==> board
+  Q -.-> Detail
+  D -.-> Detail
+  A -.-> Detail
+  class Bar,Refresh you
+  class Live,Q,D web
+  class A go
+  class Detail ask
+  style board fill:#ECFDF5,stroke:#059669,stroke-width:2px,color:#064E3B
 ```
 
 ## Section 1 — Market context

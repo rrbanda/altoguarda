@@ -35,18 +35,32 @@ Performance Analytics          [Paper ▾]  [Last 90 days ▾]  [Export CSV]
 
 ## Section 1 — Summary Statistics Cards
 
-```
-┌────────────┐ ┌────────────┐ ┌────────────┐ ┌────────────┐
-│ Total R    │ │ Win Rate   │ │ Profit     │ │ Expectancy │
-│ +12.3R     │ │ 47%        │ │ Factor     │ │ 0.24R      │
-│ (42 trades)│ │ (20W/22L)  │ │ 1.65       │ │ per trade  │
-└────────────┘ └────────────┘ └────────────┘ └────────────┘
-
-┌────────────┐ ┌────────────┐ ┌────────────┐ ┌────────────┐
-│ Max DD     │ │ Sharpe     │ │ Best Trade │ │ Worst Trade│
-│ -4.2%      │ │ 0.82       │ │ +3.1R AEHR │ │ -1.0R SMCI │
-│ (recovered)│ │ (ann.)     │ │ VCP 8 days │ │ Stop hit   │
-└────────────┘ └────────────┘ └────────────┘ └────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart TB
+  classDef go fill:#16A34A,stroke:#14532D,color:#FFFFFF,stroke-width:2px
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:2px
+  classDef stop fill:#DC2626,stroke:#7F1D1D,color:#FFFFFF,stroke-width:2px
+  classDef ask fill:#F59E0B,stroke:#B45309,color:#1C1917,stroke-width:2px
+  subgraph row1["Results"]
+    direction LR
+    R["Total R"]
+    W["Win rate"]
+    F["Profit factor"]
+    E["Expectancy"]
+  end
+  subgraph row2["Shape"]
+    direction LR
+    DD["Max drawdown"]
+    Sh["Sharpe"]
+    Best["Best trade"]
+    Worst["Worst trade"]
+  end
+  class R,W,F,E,Best go
+  class DD,Sh you
+  class Worst stop
+  style row1 fill:#ECFDF5,stroke:#059669,stroke-width:2px,color:#064E3B
+  style row2 fill:#EFF6FF,stroke:#1D4ED8,stroke-width:2px,color:#1E3A8A
 ```
 
 All metrics defined in `explain-performance` skill.

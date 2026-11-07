@@ -1,5 +1,7 @@
 # Runtime trading agent skills — agentskills.io format
 
+> **As built:** [the agent](as-built-agent.md). Startup does not copy `execute-entry` or `approve-trade` into the model skill directory, and it deletes leftover copies. The folder counts below are the files in `product-skills/`. They are not the set the running model is given.
+
 ## Separate the two kinds of skills
 - **Development skills** are in `.agents/skills` and `.claude/skills`; used by coding agents to plan, implement, review and test.
 - **Product/runtime skills** are comprehensive domain-knowledge procedures under `product-skills/`. They encode how a skilled swing trader thinks and acts, and are the primary intelligence layer of the Altoguarda agent. They follow the [agentskills.io specification](https://agentskills.io/specification) and are compatible with Hermes Agent, Claude Code, and any agentskills.io-compliant runtime.
@@ -8,12 +10,31 @@
 
 Skills are organized by trading mode to support two independent Hermes agent instances:
 
-```
-product-skills/
-├── common/          # Both agents load (30 skills)
-├── paper/           # Paper agent ONLY (5 skills)
-├── live/            # Live agent ONLY (5 skills)
-└── dashboard/       # Web app, not loaded by agents (16 skills)
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"15px","lineColor":"#0F172A"}}}%%
+flowchart LR
+  classDef root fill:#0F172A,stroke:#020617,color:#F8FAFC,stroke-width:3px
+  classDef both fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:3px
+  classDef paper fill:#0284C7,stroke:#075985,color:#FFFFFF,stroke-width:3px
+  classDef live fill:#E11D48,stroke:#9F1239,color:#FFFFFF,stroke-width:3px
+  classDef web fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:3px
+  Root["product-skills"]
+  Common["common<br/>both agents"]
+  Paper["paper<br/>paper agent only"]
+  Live["live<br/>live agent only"]
+  Dash["dashboard<br/>web app, not the trading agents"]
+
+  Root ==> Common
+  Root ==> Paper
+  Root ==> Live
+  Root ==> Dash
+
+
+  class Root root
+  class Common both
+  class Paper paper
+  class Live live
+  class Dash web
 ```
 
 | Hermes Instance | Loads | Total Skills |
@@ -30,87 +51,91 @@ which is already mode-aware — the adapter handles paper vs live URL routing.
 
 The skills form a complete operational lifecycle covering setup, daily trading, safety gates, reviews, maintenance, and a full UI/dashboard layer. The core daily pipeline:
 
-```
-                    ┌─────────────────────────────────────────────────────────────┐
-                    │                 ONE-TIME SETUP                              │
-                    │  onboard-account → configure-strategy                      │
-                    │  configure-notifications                                    │
-                    └──────────────────────┬──────────────────────────────────────┘
-                                           │
-                    ┌──────────────────────▼──────────────────────────────────────┐
-                    │              PRE-MARKET (8:00-9:30 AM ET)                   │
-                    │  morning-briefing → assess-market-regime → scan-market      │
-                    │        └── validate-data (data quality gate)                │
-                    └──────────────────────┬──────────────────────────────────────┘
-                                           │
-                    ┌──────────────────────▼──────────────────────────────────────┐
-                    │            MARKET HOURS (9:30 AM - 4:00 PM ET)              │
-                    │                                                             │
-                    │  evaluate-setup → analyze-catalysts → risk-sizing           │
-                    │        │                                                    │
-                    │        ▼                                                    │
-                    │  multi-perspective-analysis (identity → context → debate)   │
-                    │        │                                                    │
-                    │        ▼                                                    │
-                    │  draft-trade-plan                                           │
-                    │        │                                                    │
-                    │        ▼                                                    │
-                    │  portfolio-risk-gate (deterministic ALLOW/BLOCK)            │
-                    │        │                                                    │
-                    │        ▼                                                    │
-                    │  approve-trade (human approval with hash binding)           │
-                    │        │                                                    │
-                    │        ▼                                                    │
-                    │  validate-data → execute-entry                              │
-                    │        │                                                    │
-                    │        ▼                                                    │
-                    │  manage-position ←→ watchlist-alerts                        │
-                    │        │                                                    │
-                    │        ▼ (when needed)                                      │
-                    │  execute-exit → settlement → trade-reflection (learning)    │
-                    │                                                             │
-                    │  Error path: handle-order-error → reconcile-broker          │
-                    │  Emergency: emergency-procedures                            │
-                    └──────────────────────┬──────────────────────────────────────┘
-                                           │
-                    ┌──────────────────────▼──────────────────────────────────────┐
-                    │            END OF DAY (4:00-5:00 PM ET)                     │
-                    │  end-of-day-review → trade-journal → explain-performance    │
-                    └──────────────────────┬──────────────────────────────────────┘
-                                           │
-                    ┌──────────────────────▼──────────────────────────────────────┐
-                    │                PERIODIC REVIEWS                             │
-                    │  weekly-review (Saturday)                                   │
-                    │  monthly-review (1st Saturday of month)                     │
-                    │  quarterly-strategy-review (Jan/Apr/Jul/Oct)                │
-                    └──────────────────────┬──────────────────────────────────────┘
-                                           │
-                    ┌──────────────────────▼──────────────────────────────────────┐
-                    │            CONTINUOUS / EVENT-DRIVEN                        │
-                    │  market-calendar  corporate-action-handler  tax-tracking    │
-                    │  reconcile-broker  audit-trail  validate-data               │
-                    └──────────────────────┬──────────────────────────────────────┘
-                                           │
-                    ┌──────────────────────▼──────────────────────────────────────┐
-                    │                LIFECYCLE / SPECIAL                          │
-                    │  backtest-strategy  promote-to-live  demo-replay            │
-                    │  agent-conversation                                         │
-                    └──────────────────────┬──────────────────────────────────────┘
-                                           │
-                    ┌──────────────────────▼──────────────────────────────────────┐
-                    │                 UI / DASHBOARD LAYER                        │
-                    │                                                             │
-                    │  ui-shell (layout, nav, theme, WebSocket)                   │
-                    │  agent-chat-interface (conversation, tool rendering)         │
-                    │                                                             │
-                    │  dashboard-overview    dashboard-positions                   │
-                    │  dashboard-discovery   dashboard-performance                 │
-                    │  dashboard-risk        dashboard-approval                   │
-                    │  dashboard-orders      dashboard-journal                    │
-                    │  dashboard-health      dashboard-alerts                     │
-                    │  dashboard-briefing    dashboard-replay                     │
-                    │  dashboard-analysis    dashboard-audit                      │
-                    └────────────────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart TB
+  classDef agent fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:2px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:2px
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:2px
+  classDef stop fill:#DC2626,stroke:#7F1D1D,color:#FFFFFF,stroke-width:2px
+  classDef broker fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:2px
+  classDef db fill:#0F172A,stroke:#020617,color:#F8FAFC,stroke-width:2px
+  subgraph setup["One-time setup"]
+    direction LR
+    A1["onboard-account"] ==> A2["configure-strategy"]
+    A3["configure-notifications"]
+  end
+  subgraph pre["Pre-market"]
+    direction LR
+    B1["morning-briefing"] ==> B2["assess-market-regime"] ==> B3["scan-market"]
+    B4["validate-data"]
+  end
+  subgraph hours["Market hours"]
+    direction TB
+    C1["evaluate-setup"] ==> C2["analyze-catalysts"] ==> C3["risk-sizing"]
+    C4["multi-perspective-analysis"]
+    C5["draft-trade-plan"]
+    C6["portfolio-risk-gate"]
+    C7["approve-trade"]
+    C8["execute-entry"]
+    C9["manage-position"]
+    C10["watchlist-alerts"]
+    C11["execute-exit"]
+    C12["trade-reflection"]
+    C1 ==> C4 ==> C5 ==> C6 ==> C7 ==> C8 ==> C9
+    C9 <==> C10
+    C9 ==> C11 ==> C12
+    Err["handle-order-error → reconcile-broker"]
+    Em["emergency-procedures"]
+  end
+  subgraph eod["End of day"]
+    direction LR
+    D1["end-of-day-review"] ==> D2["trade-journal"] ==> D3["explain-performance"]
+  end
+  subgraph reviews["Periodic reviews"]
+    direction LR
+    E1["weekly-review"]
+    E2["monthly-review"]
+    E3["quarterly-strategy-review"]
+  end
+  subgraph always["Continuous"]
+    direction LR
+    F1["market-calendar"]
+    F2["corporate-action-handler"]
+    F3["reconcile-broker"]
+    F4["audit-trail"]
+  end
+  subgraph life["Lifecycle"]
+    direction LR
+    G1["backtest-strategy"]
+    G2["promote-to-live"]
+    G3["agent-conversation"]
+  end
+  subgraph ui["Desk skills, not loaded by the trading agents"]
+    direction LR
+    H1["ui-shell"]
+    H2["agent-chat-interface"]
+    H3["dashboard screens"]
+  end
+
+  setup ==> pre ==> hours ==> eod ==> reviews ==> always ==> life ==> ui
+
+
+  class A1,A2,A3,B1,B2,D1,D2,D3,E1,E2,E3,G3 agent
+  class B3,B4,C1,C2,C3,C4,C5,C6,F1,F3,F4,H1,H2,H3 web
+  class C7 you
+  class C8,C11 stop
+  class C9,C10,C12,G1,G2 broker
+  class Err,Em,F2 db
+
+  style setup fill:#FFF7ED,stroke:#EA580C,stroke-width:2px,color:#9A3412
+  style pre fill:#ECFDF5,stroke:#059669,stroke-width:2px,color:#064E3B
+  style hours fill:#EFF6FF,stroke:#1D4ED8,stroke-width:2px,color:#1E3A8A
+  style eod fill:#F5F3FF,stroke:#7C3AED,stroke-width:2px,color:#4C1D95
+  style reviews fill:#FFF7ED,stroke:#D97706,stroke-width:2px,color:#92400E
+  style always fill:#F1F5F9,stroke:#334155,stroke-width:2px,color:#0F172A
+  style life fill:#FDF2F8,stroke:#BE185D,stroke-width:2px,color:#9D174D
+  style ui fill:#ECFEFF,stroke:#0E7490,stroke-width:2px,color:#155E75
 ```
 
 ## Complete skill map (56 skill files across 4 folders)

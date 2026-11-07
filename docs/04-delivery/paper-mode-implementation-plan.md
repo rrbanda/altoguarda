@@ -448,30 +448,43 @@ the same `proposals` table. The approval/execution flow is identical.
 
 ## Dependency Graph
 
-```
-Phase 0: Infrastructure
-   ├── Phase 1: Auth ───────────────────────────────────┐
-   └── Phase 2: IBKR Adapter ──────┐                    │
-                                    │                    │
-                    Phase 3: Account & Portfolio ◄───────┘
-                         │
-                    Phase 4: Quotes
-                         │
-                    Phase 5: Orders
-                         │
-                    Phase 6: Risk Engine
-                         │
-                    Phase 7: Proposals & Approvals
-                         │
-                    Phase 8: Reconciliation
-                    ┌────┴────┐
-                    │         │
-              Phase 9:   Phase 10:   Phase 11:    Phase 12:   Phase 13:
-              Alerts     Watchlist   Health       Journal     Settings
-                    │         │         │            │           │
-                    └─────────┴─────────┴────────────┴───────────┘
-                                        │
-                               Phase 14: Integration
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart TD
+  classDef base fill:#0F172A,stroke:#020617,color:#F8FAFC,stroke-width:2px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:2px
+  classDef broker fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:2px
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:2px
+  P0["0 Infrastructure"]
+  P1["1 Auth"]
+  P2["2 IBKR adapter"]
+  P3["3 Account and portfolio"]
+  P4["4 Quotes"]
+  P5["5 Orders"]
+  P6["6 Risk engine"]
+  P7["7 Proposals and approvals"]
+  P8["8 Reconciliation"]
+  P9["9 Alerts"]
+  P10["10 Watchlist"]
+  P11["11 Health"]
+  P12["12 Journal"]
+  P13["13 Settings"]
+  P14["14 Integration"]
+
+  P0 ==> P1 ==> P3
+  P0 ==> P2 ==> P3
+  P3 ==> P4 ==> P5 ==> P6 ==> P7 ==> P8
+  P8 ==> P9 ==> P14
+  P8 ==> P10 ==> P14
+  P8 ==> P11 ==> P14
+  P8 ==> P12 ==> P14
+  P8 ==> P13 ==> P14
+
+
+  class P0,P14 base
+  class P1,P3,P4,P5,P6,P7,P8 web
+  class P2 broker
+  class P9,P10,P11,P12,P13 you
 ```
 
 ---

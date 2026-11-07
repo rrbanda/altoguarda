@@ -41,17 +41,35 @@ Analysis should feel like **opening a research brief and deciding**—clear enou
 
 ## 3. Information architecture
 
-```
-Header: Analysis · PAPER · compact ticker command
-┌─ Runs (slim rail) ─┬─ Decision panel ──────────┬─ Evidence panel ──────────┐
-│ SYMBOL  Buy   4h   │ SYMBOL · Manual · setup   │ Tabs Tech…Lessons         │
-│ SPY     Hold  4h   │ BUY (display)             │ Magazine body fills       │
-│ …                  │ Thesis                    │ horizontal estate         │
-│                    │ Entry/Stop/Target/R:R     │                           │
-│                    │ Draft / Open proposal …   │                           │
-└────────────────────┴───────────────────────────┴───────────────────────────┘
-Live: progress strip replaces the split until complete.
-Empty: centered one-composition (no rail).
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart LR
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:3px
+  classDef agent fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:3px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:3px
+  classDef mute fill:#475569,stroke:#1E293B,color:#F8FAFC,stroke-width:3px
+  Head["Header<br/>Analysis and server mode"]
+  subgraph desk["Complete brief"]
+    direction LR
+    Rail["Runs<br/>symbol and conviction"]
+    Decision["Decision<br/>thesis, prices, Draft Plan"]
+    Evidence["Evidence<br/>technical through lessons"]
+  end
+  Live["Live run<br/>progress replaces the split"]
+  Empty["Empty<br/>one composition, no rail"]
+
+  Head ==> Rail
+  Rail ==> Decision
+  Decision ==> Evidence
+
+
+  class Head,Rail you
+  class Decision agent
+  class Evidence web
+  class Live agent
+  class Empty mute
+
+  style desk fill:#F8FAFC,stroke:#334155,stroke-width:2px,color:#0F172A
 ```
 
 No wrapping Recent chip soup. No centered 52rem column that wastes the right half of the screen.

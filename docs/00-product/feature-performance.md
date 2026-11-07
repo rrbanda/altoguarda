@@ -34,35 +34,29 @@ Computed from closed positions (broker-confirmed fills only):
 
 The TradingAgents-inspired learning loop:
 
-```
-Position closed (broker-confirmed)
-    │
-    ▼
-┌──────────────────────────────────┐
-│  Settlement Service (background)  │
-│  1. Detect unsettled positions    │
-│  2. Compute: raw return, alpha    │
-│     vs SPY, R-multiple, hold days │
-│  3. Create trade reflection       │
-└──────────────┬───────────────────┘
-               │
-               ▼
-┌──────────────────────────────────┐
-│  Agent Reflection (Hermes)       │
-│  1. Fetch trade outcome data     │
-│  2. Write thesis assessment      │
-│     (CONFIRMED / INVALIDATED)    │
-│  3. Extract reusable lesson      │
-│  4. POST to /api/reflections     │
-└──────────────┬───────────────────┘
-               │
-               ▼
-┌──────────────────────────────────┐
-│  Future Analyses                  │
-│  GET /api/reflections/context     │
-│  → Injected as "Past Lessons"    │
-│  → Informs scoring & debate      │
-└──────────────────────────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"15px","lineColor":"#0F172A"}}}%%
+flowchart TD
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:3px
+  classDef agent fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:3px
+  classDef book fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:3px
+  Closed["Position closed<br/>broker-confirmed"]
+  Settle["Settlement service<br/>return, alpha vs SPY, R, hold days"]
+  Agent["Hermes reflection<br/>thesis and lesson"]
+  Next["Later analysis<br/>past lessons in the brief"]
+
+  Closed ==> Settle
+  Settle ==> Agent
+  Agent ==> Next
+
+
+  class Closed,Settle web
+  class Agent agent
+  class Next book
+
+  linkStyle 0 stroke:#059669,stroke-width:3px
+  linkStyle 1 stroke:#EA580C,stroke-width:3px
+  linkStyle 2 stroke:#7C3AED,stroke-width:3px
 ```
 
 ### Reflection Fields

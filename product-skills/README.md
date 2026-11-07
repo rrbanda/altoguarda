@@ -3,13 +3,31 @@
 Skills are organized by **trading mode** so each Hermes agent instance
 loads only the skills it needs. No mixing of paper and live concerns.
 
-```
-product-skills/
-├── common/          # Both agents load these
-├── paper/           # Paper agent ONLY
-├── live/            # Live agent ONLY
-├── dashboard/       # Web app (not loaded by trading agents)
-└── README.md        # This file
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"15px","lineColor":"#0F172A"}}}%%
+flowchart LR
+  classDef root fill:#0F172A,stroke:#020617,color:#F8FAFC,stroke-width:3px
+  classDef both fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:3px
+  classDef paper fill:#0284C7,stroke:#075985,color:#FFFFFF,stroke-width:3px
+  classDef live fill:#E11D48,stroke:#9F1239,color:#FFFFFF,stroke-width:3px
+  classDef web fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:3px
+  Root["product-skills"]
+  Common["common<br/>both agents"]
+  Paper["paper<br/>paper agent only"]
+  Live["live<br/>live agent only"]
+  Dash["dashboard<br/>web app only"]
+
+  Root ==> Common
+  Root ==> Paper
+  Root ==> Live
+  Root ==> Dash
+
+
+  class Root root
+  class Common both
+  class Paper paper
+  class Live live
+  class Dash web
 ```
 
 ## Agent Instance → Skill Mapping

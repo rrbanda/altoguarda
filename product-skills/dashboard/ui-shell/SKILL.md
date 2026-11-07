@@ -37,37 +37,41 @@ within. It is NOT a page itself — it is the persistent infrastructure.**
 
 ## Application Layout
 
-```
-┌────────────────────────────────────────────────────────────┐
-│ HEADER BAR (persistent)                                    │
-│ ┌──────┐  Altoguarda    [PAPER]           🔔 3    👤 User │
-│ │ Logo │               ▲ mode badge      alerts  avatar   │
-│ └──────┘                                                   │
-├──────────┬─────────────────────────────────────────────────┤
-│          │                                                 │
-│ SIDEBAR  │  PAGE CONTENT                                   │
-│ (nav)    │  (rendered by specific dashboard skill)          │
-│          │                                                 │
-│ Overview │                                                 │
-│ Discover │                                                 │
-│ Watchlist│                                                 │
-│ Proposals│                                                 │
-│ Approvals│                                                 │
-│ Orders   │                                                 │
-│ Positions│                                                 │
-│ Perform. │                                                 │
-│ Journal  │                                                 │
-│ Risk     │                                                 │
-│ Health   │                                                 │
-│ Replay   │                                                 │
-│ ──────── │                                                 │
-│ Alerts   │                                                 │
-│ Briefings│                                                 │
-│ Settings │                                                 │
-│ ──────── │                                                 │
-│ 💬 Agent │ (opens chat panel)                              │
-│          │                                                 │
-└──────────┴─────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart TB
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:2px
+  classDef ask fill:#F59E0B,stroke:#B45309,color:#1C1917,stroke-width:2px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:2px
+  classDef agent fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:2px
+  subgraph head["Header, always visible"]
+    direction LR
+    Logo["Logo"]
+    Name["Altoguarda"]
+    Mode["PAPER or LIVE badge"]
+    Bell["Alerts"]
+    Who["Operator"]
+  end
+  subgraph frame["Frame"]
+    direction LR
+    subgraph nav["Sidebar"]
+      direction TB
+      N1["Overview · Discover · Watchlist"]
+      N2["Proposals · Approvals · Orders · Positions"]
+      N3["Performance · Journal · Risk · Health · Replay"]
+      N4["Alerts · Briefings · Settings"]
+      N5["Agent chat"]
+    end
+    Page["Page content<br/>the screen for the current route"]
+  end
+  head ==> frame
+  class Logo,Name,N1,N2,N3,N4 you
+  class Mode,Bell ask
+  class Who,Page web
+  class N5 agent
+  style head fill:#EFF6FF,stroke:#1D4ED8,stroke-width:2px,color:#1E3A8A
+  style frame fill:#F8FAFC,stroke:#334155,stroke-width:2px,color:#0F172A
+  style nav fill:#ECFDF5,stroke:#059669,stroke-width:2px,color:#064E3B
 ```
 
 ## Header Bar

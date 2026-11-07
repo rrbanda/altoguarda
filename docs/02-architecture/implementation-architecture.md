@@ -1,5 +1,7 @@
 # Implementation Architecture — Technical Specification
 
+> **As built:** persistence, the trading gate, quotes, and events are described in [the backend](as-built-backend.md). Redis in this repository is the short-lived quote display cache. The trading gate, peak equity, regime, and alert dedup are PostgreSQL. Events are in-process listeners plus Postgres `NOTIFY`. Sections below that specify Redis pub/sub are the original proposal, not the build.
+
 **Status:** DRAFT  
 **Resolves:** GAP-O2 (WAL), GAP-A1 (event bus), GAP-A2 (state machine),
 GAP-A3 (position tagging), GAP-A4 (database schema), GAP-A5 (auth),

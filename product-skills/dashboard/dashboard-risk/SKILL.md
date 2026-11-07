@@ -23,47 +23,35 @@ gate's output, there is a bug.**
 
 ## Layout
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│  [PAPER]  Risk Monitor                    Regime: RISK_ON   │
-├─────────────────────────────────────────────────────────────┤
-│                                                             │
-│  ┌── CIRCUIT BREAKERS ──────────────────────────────────┐   │
-│  │                                                      │   │
-│  │  Daily P&L     ████████░░░░░░░░░░░░  -0.8% / -2.0%  │   │
-│  │  Drawdown      ███░░░░░░░░░░░░░░░░░  -1.2% / -6.0%  │   │
-│  │  Portfolio Heat █████████░░░░░░░░░░░   1.8% /  3.0%  │   │
-│  │  Open Positions ████░░░░░░░░░░░░░░░░   3   /    6    │   │
-│  │                                                      │   │
-│  │  Status: ALL CLEAR                                   │   │
-│  └──────────────────────────────────────────────────────┘   │
-│                                                             │
-│  ┌── POSITION HEAT MAP ──┐  ┌── SECTOR EXPOSURE ────────┐  │
-│  │  AAPL: 0.6% ████      │  │  Technology:  65% ████████│  │
-│  │  MSFT: 0.5% ███       │  │  Healthcare:  20% ███     │  │
-│  │  NVDA: 0.7% █████     │  │  Consumer:    15% ██      │  │
-│  │  Total: 1.8%          │  │                           │  │
-│  └────────────────────────┘  └──────────────────────────┘  │
-│                                                             │
-│  ┌── CORRELATION MATRIX ────────────────────────────────┐  │
-│  │       AAPL  MSFT  NVDA                               │  │
-│  │ AAPL  1.00  0.82  0.75                               │  │
-│  │ MSFT  0.82  1.00  0.71                               │  │
-│  │ NVDA  0.75  0.71  1.00                               │  │
-│  │ ⚠️ AAPL-MSFT correlation > 0.7 threshold             │  │
-│  └──────────────────────────────────────────────────────┘  │
-│                                                             │
-│  ┌── BUYING POWER ──────────────────────────────────────┐  │
-│  │ Cash: $18,420   Unsettled: $1,200 (avail tomorrow)   │  │
-│  │ Buying power: $17,220   Next position max: $3,444    │  │
-│  └──────────────────────────────────────────────────────┘  │
-│                                                             │
-│  ┌── RISK POLICY (current) ─────────────────────────────┐  │
-│  │ Risk per trade: 0.75%  Max heat: 3.0%  Max pos: 6    │  │
-│  │ Strategy: v1.0  Policy: v1.0  Last change: 2026-10-15│  │
-│  │ [View Full CONFIG.md]                                 │  │
-│  └──────────────────────────────────────────────────────┘  │
-└─────────────────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart TB
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:2px
+  classDef agent fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:2px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:2px
+  classDef ask fill:#F59E0B,stroke:#B45309,color:#1C1917,stroke-width:2px
+  classDef stop fill:#DC2626,stroke:#7F1D1D,color:#FFFFFF,stroke-width:2px
+  classDef go fill:#16A34A,stroke:#14532D,color:#FFFFFF,stroke-width:2px
+  classDef db fill:#0F172A,stroke:#020617,color:#F8FAFC,stroke-width:2px
+  classDef broker fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:2px
+  Head["Risk monitor · regime"]
+  Br["Circuit breakers"]
+  subgraph mid["Exposure"]
+    direction LR
+    Heat["Position heat map"]
+    Sec["Sector exposure"]
+  end
+  Corr["Correlation matrix"]
+  Bp["Buying power"]
+  Pol["Risk policy"]
+  Head ==> Br ==> mid ==> Corr ==> Bp ==> Pol
+  class Head,Bp you
+  class Br stop
+  class Heat,Sec ask
+  class Corr broker
+  class Pol db
+  style mid fill:#FFF7ED,stroke:#EA580C,stroke-width:2px,color:#9A3412
+
 ```
 
 ## Section 1 — Circuit Breaker Dashboard

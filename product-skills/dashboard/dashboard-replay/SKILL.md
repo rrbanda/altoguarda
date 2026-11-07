@@ -23,40 +23,22 @@ current CONFIG.md parameters.**
 
 ## Layout
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│  [REPLAY]  Historical Replay                                │
-│  Date: [Oct 15, 2026 ▾]  Speed: [1x ▾]  [▶ Play] [⏸ Pause]│
-├─────────────────────────────────────────────────────────────┤
-│                                                             │
-│  ┌── TIMELINE ────────────────────────────────────────┐    │
-│  │  |----●----|-----|-----|-----|-----|                │    │
-│  │  09:30    10:00  11:00  12:00  13:00  16:00        │    │
-│  │  ▲ Scan   ▲ Entry AAPL  ▲ Stop trail              │    │
-│  └──────────────────────────────────────────────────────┘    │
-│                                                             │
-│  ┌── REPLAY VIEW ────────────────────────────────────┐     │
-│  │                                                      │    │
-│  │  (same layout as dashboard-overview but with         │    │
-│  │   historical data at the replay timestamp)           │    │
-│  │                                                      │    │
-│  │  Current replay time: 10:15 ET                       │    │
-│  │  Regime: RISK_ON  Positions: 2  Heat: 1.2%           │    │
-│  │                                                      │    │
-│  └──────────────────────────────────────────────────────┘    │
-│                                                             │
-│  ┌── DECISION LOG ───────────────────────────────────┐     │
-│  │                                                      │    │
-│  │  09:18  SCAN    Found 8 candidates                   │    │
-│  │  09:42  EVAL    AAPL: VCP score 87, SEPA 8/8        │    │
-│  │  09:44  RISK    ALLOW (heat 0.6% → 1.3%)            │    │
-│  │  09:45  ENTRY   AAPL BUY 85 @ $196.20               │    │
-│  │  09:45  STOP    SELL 85 @ STOP $190.00 confirmed     │    │
-│  │  ► 10:15 ...    (replay paused here)                 │    │
-│  │                                                      │    │
-│  └──────────────────────────────────────────────────────┘    │
-│                                                             │
-└─────────────────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart TB
+  classDef ask fill:#F59E0B,stroke:#B45309,color:#1C1917,stroke-width:2px
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:2px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:2px
+  classDef agent fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:2px
+  Controls["REPLAY badge · date · speed · play · pause"]
+  Time["Timeline<br/>scan, entry, stop trail"]
+  View["Replay view<br/>overview layout at the replay clock"]
+  Log["Decision log<br/>scan, eval, risk, entry, stop"]
+  Controls ==> Time ==> View ==> Log
+  class Controls ask
+  class Time you
+  class View web
+  class Log agent
 ```
 
 ## Timeline Controls

@@ -17,25 +17,23 @@ Altoguarda and takes action when it fails.
 
 ### Architecture
 
-```
-┌─────────────────────────────┐
-│  Altoguarda (main process)  │
-│  - Agent runtime            │
-│  - Order management         │
-│  - Dashboard                │
-└──────────┬──────────────────┘
-           │ heartbeat (every 30s)
-           ▼
-┌─────────────────────────────┐
-│  Watchdog (separate process) │
-│  - Heartbeat listener       │
-│  - READ-ONLY broker access  │
-│  - Position monitor         │
-│  - Alert escalation         │
-└──────────┬──────────────────┘
-           │ alerts
-           ▼
-    Push notification / SMS / phone call
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"15px","lineColor":"#0F172A"}}}%%
+flowchart TD
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:3px
+  classDef ask fill:#F59E0B,stroke:#B45309,color:#1C1917,stroke-width:3px
+  classDef stop fill:#DC2626,stroke:#7F1D1D,color:#FFFFFF,stroke-width:3px
+  App["Altoguarda<br/>agent, orders, desk"]
+  Dog["Watchdog<br/>read-only broker, positions, escalation"]
+  Page["Push, SMS, or phone"]
+
+  App ==>|"heartbeat every 30s"| Dog
+  Dog ==>|"alerts"| Page
+
+
+  class App web
+  class Dog ask
+  class Page stop
 ```
 
 ### Watchdog responsibilities
@@ -114,22 +112,24 @@ IBKR's Client Portal Gateway or IB Gateway requires:
 
 ### Gateway lifecycle
 
-```
-┌─────────────┐
-│  STARTING   │ → Java process launching
-└──────┬──────┘
-       ▼
-┌─────────────┐
-│  CONNECTED  │ → Authenticated, API ready
-└──────┬──────┘
-       ▼ (24 hours or session timeout)
-┌─────────────┐
-│  EXPIRING   │ → Session about to expire (15 min warning)
-└──────┬──────┘
-       ▼
-┌─────────────┐
-│  EXPIRED    │ → Must restart + re-authenticate
-└─────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"15px","lineColor":"#0F172A"}}}%%
+flowchart LR
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:3px
+  classDef ask fill:#F59E0B,stroke:#B45309,color:#1C1917,stroke-width:3px
+  classDef stop fill:#DC2626,stroke:#7F1D1D,color:#FFFFFF,stroke-width:3px
+  Start["STARTING<br/>process launching"]
+  Up["CONNECTED<br/>API ready"]
+  Soon["EXPIRING<br/>15 minute warning"]
+  Down["EXPIRED<br/>restart and sign in again"]
+
+  Start ==> Up ==>|"24 hours or timeout"| Soon ==> Down
+
+
+  class Start web
+  class Up web
+  class Soon ask
+  class Down stop
 ```
 
 ### Daily restart procedure
@@ -201,20 +201,32 @@ Fallback sources (read-only, for validation):
 
 ### Data flow
 
-```
-IBKR Gateway
-     │
-     ▼
-┌──────────────┐     ┌──────────────┐
-│ Quote Service │────▶│ Redis Cache  │
-│ (normalizer)  │     │ (quotes:*)   │
-└──────┬───────┘     └──────────────┘
-       │                      │
-       ▼                      ▼
-┌──────────────┐     ┌──────────────┐
-│  PostgreSQL  │     │  Dashboard   │
-│ (daily bars) │     │  (real-time) │
-└──────────────┘     └──────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"15px","lineColor":"#0F172A"}}}%%
+flowchart TB
+  classDef broker fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:3px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:3px
+  classDef cache fill:#475569,stroke:#1E293B,color:#F8FAFC,stroke-width:3px
+  classDef db fill:#0F172A,stroke:#020617,color:#F8FAFC,stroke-width:3px
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:3px
+  Gw(["IBKR gateway"])
+  Q["Quote service"]
+  R[("Redis quote cache")]
+  DB[("PostgreSQL daily bars")]
+  Desk["Desk"]
+
+  Gw ==> Q
+  Q ==> R
+  Q ==> DB
+  R ==> Desk
+  DB ==> Desk
+
+
+  class Gw broker
+  class Q web
+  class R cache
+  class DB db
+  class Desk you
 ```
 
 ### Data freshness requirements

@@ -321,28 +321,41 @@ Compare US round-trip for $5,000: $0 (commission-free, no tax on purchase).
 
 ### Multi-Market Architecture
 
-```
-                     ┌──────────────────┐
-                     │  Strategy Engine  │ ← Market-agnostic
-                     │  (SEPA/VCP rules) │
-                     └────────┬─────────┘
-                              │
-              ┌───────────────┼───────────────┐
-              │               │               │
-     ┌────────▼─────┐  ┌─────▼──────┐  ┌─────▼──────┐
-     │ Market Config │  │Risk Policy │  │  Approval  │
-     │  US / UK      │  │ (unified)  │  │  (unified) │
-     └────────┬─────┘  └─────┬──────┘  └─────┬──────┘
-              │               │               │
-     ┌────────▼───────────────▼───────────────▼──────┐
-     │              Broker Adapter Interface          │
-     │         (abstract — broker-agnostic)           │
-     └────────┬───────────────────────────┬──────────┘
-              │                           │
-     ┌────────▼────────┐        ┌────────▼────────┐
-     │  Alpaca Adapter  │        │  IBKR Adapter   │
-     │  (US equities)   │        │  (UK equities)  │
-     └─────────────────┘        └─────────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"15px","lineColor":"#0F172A"}}}%%
+flowchart TB
+  classDef agent fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:3px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:3px
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:3px
+  classDef ask fill:#F59E0B,stroke:#B45309,color:#1C1917,stroke-width:3px
+  classDef db fill:#0F172A,stroke:#020617,color:#F8FAFC,stroke-width:3px
+  classDef broker fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:3px
+  Eng["Strategy engine<br/>market-agnostic SEPA and VCP"]
+  US["Market config<br/>US"]
+  UK["Market config<br/>UK"]
+  Risk["Risk policy"]
+  Ok["Approval"]
+  Face["Broker adapter interface"]
+  Alpaca["Alpaca<br/>US equities"]
+  IBKR["IBKR<br/>UK equities"]
+
+  Eng ==> US
+  Eng ==> UK
+  Eng ==> Risk
+  Eng ==> Ok
+  US ==> Face
+  UK ==> Face
+  Risk ==> Face
+  Ok ==> Face
+  Face ==> Alpaca
+  Face ==> IBKR
+
+
+  class Eng agent
+  class US,UK you
+  class Risk,Ok ask
+  class Face db
+  class Alpaca,IBKR broker
 ```
 
 ### CONFIG.md Extension Pattern

@@ -22,36 +22,25 @@ shows with a "submitting..." indicator.**
 
 ## Layout
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│  [PAPER]  Orders       Active: 4   Today: 8    [Filters ▾] │
-├─────────────────────────────────────────────────────────────┤
-│                                                             │
-│  ┌── ACTIVE ORDERS ────────────────────────────────────┐    │
-│  │                                                      │    │
-│  │  📦 AAPL BUY 85 — Bracket (FILLED → watching legs)   │    │
-│  │  ├ Entry:       BUY 85 @ MKT    → FILLED $196.20    │    │
-│  │  ├ Stop-Loss:   SELL 85 @ STOP $190.00  → HELD       │    │
-│  │  └ Take-Profit: SELL 85 @ LMT $208.40  → HELD       │    │
-│  │                                                      │    │
-│  │  📦 NVDA BUY 120 — Bracket (FILLED → watching legs)   │    │
-│  │  ├ Entry:       BUY 120 @ MKT   → FILLED $141.50    │    │
-│  │  ├ Stop-Loss:   SELL 120 @ STOP $135.00 → HELD       │    │
-│  │  └ Take-Profit: SELL 120 @ LMT $152.00 → HELD       │    │
-│  │                                                      │    │
-│  └──────────────────────────────────────────────────────┘    │
-│                                                             │
-│  ┌── TODAY'S COMPLETED ────────────────────────────────┐    │
-│  │  MSFT SELL 50 @ MKT — FILLED $412.30 (time stop)    │    │
-│  │  META BUY 70 — REJECTED (insufficient buying power)  │    │
-│  └──────────────────────────────────────────────────────┘    │
-│                                                             │
-│  ORDER DETAIL (click any order)                             │
-│  ┌──────────────────────────────────────────────────────┐   │
-│  │  ...                                                  │   │
-│  └──────────────────────────────────────────────────────┘   │
-│                                                             │
-└─────────────────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart TB
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:2px
+  classDef agent fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:2px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:2px
+  classDef ask fill:#F59E0B,stroke:#B45309,color:#1C1917,stroke-width:2px
+  classDef stop fill:#DC2626,stroke:#7F1D1D,color:#FFFFFF,stroke-width:2px
+  classDef go fill:#16A34A,stroke:#14532D,color:#FFFFFF,stroke-width:2px
+  classDef db fill:#0F172A,stroke:#020617,color:#F8FAFC,stroke-width:2px
+  classDef broker fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:2px
+  Head["Orders · active count · today's count"]
+  Active["Active orders"]
+  Done["Today's completed"]
+  Head ==> Active ==> Done
+  class Head you
+  class Active ask
+  class Done go
+
 ```
 
 ## Active Orders Section
@@ -86,51 +75,28 @@ States:
 
 When an order is clicked, show:
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│  ORDER DETAIL                                               │
-├─────────────────────────────────────────────────────────────┤
-│                                                             │
-│  ┌── IDENTIFICATION ────────────────────────────────────┐   │
-│  │ Client Order ID:  ar-2026-10-31-aapl-buy-abc123      │   │
-│  │ Broker Order ID:  ibkr-xyz-789-def                    │   │
-│  │ Proposal ID:      prop-2026-10-31-aapl-buy-abc123    │   │
-│  │ Approval Hash:    7f3a2b1c... (verified ✅)           │   │
-│  └──────────────────────────────────────────────────────┘   │
-│                                                             │
-│  ┌── ORDER PARAMETERS ─────────────────────────────────┐   │
-│  │ Symbol:    AAPL           Side:      BUY             │   │
-│  │ Qty:       85             Type:      Market          │   │
-│  │ TIF:       Day            Account:   PAPER-xxxx      │   │
-│  │ Mode:      PAPER                                     │   │
-│  └──────────────────────────────────────────────────────┘   │
-│                                                             │
-│  ┌── FILL DETAILS ─────────────────────────────────────┐   │
-│  │ Filled qty:     85 / 85                              │   │
-│  │ Avg fill price: $196.20                              │   │
-│  │ Fill time:      2026-10-31 09:45:12.342 ET           │   │
-│  │                                                       │   │
-│  │ Fill breakdown:                                       │   │
-│  │  Fill 1: 85 @ $196.20 at 09:45:12.342                │   │
-│  │                                                       │   │
-│  │ Slippage: $0.00 (market order at open)                │   │
-│  │ Commission: $0.43 (IBKR $0.005/share × 85)            │   │
-│  └──────────────────────────────────────────────────────┘   │
-│                                                             │
-│  ┌── EVENT TIMELINE ───────────────────────────────────┐   │
-│  │ 09:44:58  Proposal created                           │   │
-│  │ 09:44:59  Risk gate: ALLOW                           │   │
-│  │ 09:45:01  Approved (hash: 7f3a...)                   │   │
-│  │ 09:45:02  Submitted to broker                        │   │
-│  │ 09:45:02  Broker accepted                            │   │
-│  │ 09:45:12  Filled 85 @ $196.20                        │   │
-│  │ 09:45:13  Stop-loss submitted                        │   │
-│  │ 09:45:13  Stop-loss accepted (HELD)                  │   │
-│  │ 09:45:13  Take-profit submitted                      │   │
-│  │ 09:45:14  Take-profit accepted (HELD)                │   │
-│  └──────────────────────────────────────────────────────┘   │
-│                                                             │
-└─────────────────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart TB
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:2px
+  classDef agent fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:2px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:2px
+  classDef ask fill:#F59E0B,stroke:#B45309,color:#1C1917,stroke-width:2px
+  classDef stop fill:#DC2626,stroke:#7F1D1D,color:#FFFFFF,stroke-width:2px
+  classDef go fill:#16A34A,stroke:#14532D,color:#FFFFFF,stroke-width:2px
+  classDef db fill:#0F172A,stroke:#020617,color:#F8FAFC,stroke-width:2px
+  classDef broker fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:2px
+  Head["Order detail"]
+  Id["Identification"]
+  Params["Order parameters"]
+  Fill["Fill details"]
+  Time["Event timeline"]
+  Head ==> Id ==> Params ==> Fill ==> Time
+  class Head,Id you
+  class Params web
+  class Fill go
+  class Time db
+
 ```
 
 ## Order State Machine Visualization
@@ -138,23 +104,37 @@ When an order is clicked, show:
 Interactive visualization of the order state machine for the
 selected order:
 
-```
-                         ┌──────────┐
-                    ┌───→│ REJECTED │
-                    │    └──────────┘
-┌─────────────┐    │    ┌──────────┐       ┌────────┐
-│ PENDING_NEW │───→├───→│ ACCEPTED │──────→│ FILLED │
-└─────────────┘    │    └──────────┘       └────────┘
-                    │         │                 ▲
-                    │         ▼                 │
-                    │    ┌──────────────┐       │
-                    │    │PARTIALLY_FILL│───────┘
-                    │    └──────────────┘
-                    │         │
-                    │         ▼
-                    │    ┌──────────┐
-                    └───→│CANCELLED │
-                         └──────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"15px","lineColor":"#0F172A"}}}%%
+flowchart LR
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:3px
+  classDef go fill:#16A34A,stroke:#14532D,color:#FFFFFF,stroke-width:3px
+  classDef ask fill:#F59E0B,stroke:#B45309,color:#1C1917,stroke-width:3px
+  classDef stop fill:#DC2626,stroke:#7F1D1D,color:#FFFFFF,stroke-width:3px
+  Pending["PENDING_NEW"]
+  Accepted["ACCEPTED"]
+  Partial["PARTIALLY_FILLED"]
+  Filled["FILLED"]
+  Rejected["REJECTED"]
+  Cancelled["CANCELLED"]
+
+  Pending ==> Accepted
+  Pending -.-> Rejected
+  Pending -.-> Cancelled
+  Accepted ==> Partial
+  Accepted ==> Filled
+  Accepted -.-> Cancelled
+  Partial ==> Filled
+  Partial -.-> Cancelled
+
+
+  class Pending web
+  class Accepted,Partial ask
+  class Filled go
+  class Rejected,Cancelled stop
+
+  linkStyle 0,3,4,6 stroke:#16A34A,stroke-width:3px
+  linkStyle 1,2,5,7 stroke:#DC2626,stroke-width:2px
 ```
 
 Current state highlighted. Completed transitions shown with green

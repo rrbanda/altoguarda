@@ -14,11 +14,33 @@ Execution handles the **order submission, tracking, and position management** af
 
 ## 2. Order Lifecycle
 
-```
-PENDING_NEW → SUBMITTED → PARTIALLY_FILLED → FILLED
-                       → REJECTED
-                       → CANCELLED
-                       → EXPIRED
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"15px","lineColor":"#0F172A"}}}%%
+flowchart LR
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:3px
+  classDef go fill:#16A34A,stroke:#14532D,color:#FFFFFF,stroke-width:3px
+  classDef stop fill:#DC2626,stroke:#7F1D1D,color:#FFFFFF,stroke-width:3px
+  classDef mute fill:#475569,stroke:#1E293B,color:#F8FAFC,stroke-width:3px
+  New["PENDING_NEW"]
+  Sub["SUBMITTED"]
+  Part["PARTIALLY_FILLED"]
+  Fill["FILLED"]
+  Rej["REJECTED"]
+  Can["CANCELLED"]
+  Exp["EXPIRED"]
+
+  New ==> Sub
+  Sub ==> Part
+  Part ==> Fill
+  Sub -.-> Rej
+  Sub -.-> Can
+  Sub -.-> Exp
+
+
+  class New,Sub,Part web
+  class Fill go
+  class Rej stop
+  class Can,Exp mute
 ```
 
 ### Bracket Orders
@@ -32,11 +54,26 @@ Every entry order is submitted as a bracket (OCO):
 
 Before any broker submission, a WAL record is written to PostgreSQL. If the process crashes mid-submission, the WAL is replayed on startup to determine if the order reached the broker. This prevents the dangerous "did my order go through?" ambiguity.
 
-```
-1. Write WAL intent (proposalId, clientOrderId, payload)
-2. Submit to broker
-3. Write WAL response (brokerOrderId, status)
-4. On crash: replay WAL → check broker for clientOrderId
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"15px","lineColor":"#0F172A"}}}%%
+flowchart LR
+  classDef db fill:#0F172A,stroke:#020617,color:#F8FAFC,stroke-width:3px
+  classDef broker fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:3px
+  classDef stop fill:#DC2626,stroke:#7F1D1D,color:#FFFFFF,stroke-width:3px
+  Intent[("Write the intent")]
+  Send(["Submit to the broker"])
+  Reply[("Write the broker id")]
+  Crash["On restart<br/>replay, then ask the broker"]
+
+  Intent ==> Send
+  Send ==> Reply
+  Send -.-> Crash
+  Crash -.-> Reply
+
+
+  class Intent,Reply db
+  class Send broker
+  class Crash stop
 ```
 
 ---

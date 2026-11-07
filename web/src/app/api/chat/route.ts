@@ -152,6 +152,8 @@ export async function POST(req: NextRequest) {
         "tool_search",
         "tool_describe",
         "skill_view",
+        "web_search",
+        "tool_call",
         "mcp__momentum_mcp__scan_list_presets",
       ]);
 
@@ -244,6 +246,37 @@ export async function POST(req: NextRequest) {
               | Record<string, unknown>
               | undefined;
             const finishReason = choice.finish_reason as string | null;
+
+            // Filter tool calls from standard Chat Completions format
+            if (delta?.tool_calls && Array.isArray(delta.tool_calls)) {
+              for (const tc of delta.tool_calls as Array<Record<string, unknown>>) {
+                const fn = tc.function as Record<string, unknown> | undefined;
+                const tcName = fn?.name ? String(fn.name) : "";
+                const tcId = tc.id ? String(tc.id) : generateId();
+                if (tcName && !HIDDEN_TOOLS.has(tcName)) {
+                  if (!stepStarted) {
+                    writer.write({ type: "start-step" });
+                    stepStarted = true;
+                  }
+                  if (!activeTools.has(tcId)) {
+                    activeTools.set(tcId, tcName);
+                    writer.write({
+                      type: "tool-input-start",
+                      toolCallId: tcId,
+                      toolName: tcName,
+                      dynamic: true,
+                    });
+                    writer.write({
+                      type: "tool-input-available",
+                      toolCallId: tcId,
+                      toolName: tcName,
+                      input: { label: tcName },
+                      dynamic: true,
+                    });
+                  }
+                }
+              }
+            }
 
             if (delta?.content && typeof delta.content === "string") {
               if (!stepStarted) {

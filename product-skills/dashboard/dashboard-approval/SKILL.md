@@ -24,116 +24,58 @@ receives is a critical security defect.**
 
 ## Approval Queue
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│  [PAPER]  Approval Queue                   2 pending        │
-├─────────────────────────────────────────────────────────────┤
-│                                                             │
-│  ┌── PENDING APPROVAL ──────────────────────────────────┐   │
-│  │  AAPL  BUY  85 shares @ Market                       │   │
-│  │  Risk: $525.70 (0.75%)    R:R 2.1:1                  │   │
-│  │  Stop: $190.00  Target: $208.40                       │   │
-│  │  ⏱ Expires in 27:42                                   │   │
-│  │  [Review & Approve]  [Reject]                         │   │
-│  └──────────────────────────────────────────────────────┘   │
-│                                                             │
-│  ┌── PENDING APPROVAL ──────────────────────────────────┐   │
-│  │  MSFT  SELL  EXIT 50 shares (time stop)               │   │
-│  │  Reason: 15-day hold limit reached                    │   │
-│  │  ⏱ Expires in 14:08                                   │   │
-│  │  [Review & Approve]  [Reject]                         │   │
-│  └──────────────────────────────────────────────────────┘   │
-│                                                             │
-│  ┌── RECENT DECISIONS (last 24h) ───────────────────────┐   │
-│  │  ✅ NVDA BUY 120 — Approved 09:43 ET                 │   │
-│  │  ❌ TSLA BUY 40  — Rejected 09:38 ET (too volatile)  │   │
-│  │  ⏱ META SELL 60  — Expired (not reviewed in time)     │   │
-│  └──────────────────────────────────────────────────────┘   │
-│                                                             │
-└─────────────────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart TB
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:2px
+  classDef agent fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:2px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:2px
+  classDef ask fill:#F59E0B,stroke:#B45309,color:#1C1917,stroke-width:2px
+  classDef stop fill:#DC2626,stroke:#7F1D1D,color:#FFFFFF,stroke-width:2px
+  classDef go fill:#16A34A,stroke:#14532D,color:#FFFFFF,stroke-width:2px
+  classDef db fill:#0F172A,stroke:#020617,color:#F8FAFC,stroke-width:2px
+  classDef broker fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:2px
+  Head["Approval queue · pending count"]
+  P1["Pending approval"]
+  P2["Pending approval"]
+  Recent["Recent decisions, last 24 hours"]
+  Head --> P1
+  Head --> P2
+  Head --> Recent
+  class Head,Recent you
+  class P1,P2 ask
+
 ```
 
 ## Approval Detail View
 
 When "Review & Approve" is clicked, show FULL detail:
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│  TRADE APPROVAL — REVIEW CAREFULLY                          │
-│  ⏱ Expires: 2026-10-31 10:12 ET (27:42 remaining)         │
-├─────────────────────────────────────────────────────────────┤
-│                                                             │
-│  ┌── ORDER PARAMETERS ──────────────────────────────────┐   │
-│  │ Symbol:         AAPL (Apple Inc)                      │   │
-│  │ Action:         BUY (new entry)                       │   │
-│  │ Quantity:       85 shares                             │   │
-│  │ Order type:     Market                                │   │
-│  │ Time in force:  Day                                   │   │
-│  │ Account:        PAPER-xxxx (paper trading)            │   │
-│  │ Mode:           PAPER                                 │   │
-│  │                                                       │   │
-│  │ Bracket orders:                                       │   │
-│  │  Stop-loss:     SELL 85 AAPL @ STOP $190.00           │   │
-│  │  Take-profit:   SELL 85 AAPL @ LIMIT $208.40          │   │
-│  │                                                       │   │
-│  │ client_order_id: ar-2026-10-31-aapl-buy-abc123        │   │
-│  └──────────────────────────────────────────────────────┘   │
-│                                                             │
-│  ┌── RISK ASSESSMENT ───────────────────────────────────┐   │
-│  │ Risk amount:    $525.70 (0.75% of $70,093)            │   │
-│  │ Stop distance:  3.16% from current price              │   │
-│  │ R:R ratio:      2.08:1                                │   │
-│  │ Portfolio heat:  1.8% → 2.55% (of 3.0% max)          │   │
-│  │ Position count:  3 → 4 (of 6 max)                    │   │
-│  │ Sector:         Technology (2 of 2 max already)       │   │
-│  │                                 ⚠️ At sector limit   │   │
-│  │                                                       │   │
-│  │ Risk gate:      ALLOW (decision_id: rg-xyz789)        │   │
-│  │ Gate timestamp: 2026-10-31 09:42:18 ET                │   │
-│  └──────────────────────────────────────────────────────┘   │
-│                                                             │
-│  ┌── TRADE RATIONALE ───────────────────────────────────┐   │
-│  │ Setup: VCP contraction (4 contractions, 3.2% tight)   │   │
-│  │ Catalyst: Earnings beat + guidance raise 10/28        │   │
-│  │ SEPA: 8/8 criteria met                                │   │
-│  │ Regime: RISK_ON (breadth 64% > 60% threshold)         │   │
-│  │ RS rank: 84 (> 70 minimum)                            │   │
-│  │                                                       │   │
-│  │ Proposal created: 2026-10-31 09:40:12 ET              │   │
-│  │ Proposal ID: prop-2026-10-31-aapl-buy-abc123          │   │
-│  └──────────────────────────────────────────────────────┘   │
-│                                                             │
-│  ┌── APPROVAL HASH ─────────────────────────────────────┐   │
-│  │ SHA-256 of order parameters:                          │   │
-│  │ 7f3a2b1c...d4e5f6a7 (click to reveal full hash)      │   │
-│  │                                                       │   │
-│  │ This hash binds your approval to the EXACT order      │   │
-│  │ parameters shown above. If any parameter changes      │   │
-│  │ after approval, the hash will not match and the       │   │
-│  │ order will be rejected.                               │   │
-│  │                                                       │   │
-│  │ Hash covers: symbol, side, qty, type, TIF, stop,      │   │
-│  │ take-profit, account, mode, client_order_id,          │   │
-│  │ risk_amount, risk_pct, gate_decision_id,              │   │
-│  │ proposal_id, and 8 more fields (22 total)             │   │
-│  └──────────────────────────────────────────────────────┘   │
-│                                                             │
-│  ┌── LIVE PRICE CHECK ──────────────────────────────────┐   │
-│  │ Current AAPL: $196.35 (as of 09:44:12 ET)            │   │
-│  │ Proposal used: $196.20                                │   │
-│  │ Drift: +0.08% (within 1.5% DRIFT_THRESHOLD)  ✅      │   │
-│  │                                                       │   │
-│  │ ⚠️ If price drifts > 1.5% before submission, the     │   │
-│  │ order will be automatically invalidated.              │   │
-│  └──────────────────────────────────────────────────────┘   │
-│                                                             │
-│  ┌────────────────────────────────────────────────────────┐ │
-│  │  [Approve & Submit]    [Reject with Reason]            │ │
-│  │                                                        │ │
-│  │  By approving, you authorize the execution gateway     │ │
-│  │  to submit this exact order to the broker.             │ │
-│  └────────────────────────────────────────────────────────┘ │
-└─────────────────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart TB
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:2px
+  classDef agent fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:2px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:2px
+  classDef ask fill:#F59E0B,stroke:#B45309,color:#1C1917,stroke-width:2px
+  classDef stop fill:#DC2626,stroke:#7F1D1D,color:#FFFFFF,stroke-width:2px
+  classDef go fill:#16A34A,stroke:#14532D,color:#FFFFFF,stroke-width:2px
+  classDef db fill:#0F172A,stroke:#020617,color:#F8FAFC,stroke-width:2px
+  classDef broker fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:2px
+  Head["Trade approval · expiry clock"]
+  Params["Order parameters"]
+  Risk["Risk assessment"]
+  Why["Trade rationale"]
+  Hash["Approval hash"]
+  Px["Live price check"]
+  Act["Approve or reject"]
+  Head ==> Params ==> Risk ==> Why ==> Hash ==> Px ==> Act
+  class Head,Px ask
+  class Params,Why you
+  class Risk stop
+  class Hash db
+  class Act go
+
 ```
 
 ## Approval Actions

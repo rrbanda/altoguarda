@@ -24,57 +24,28 @@ state, no new trades should be entered.**
 
 ## Layout
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│  [PAPER]  System Health         Overall: ✅ HEALTHY          │
-├─────────────────────────────────────────────────────────────┤
-│                                                             │
-│  ┌── SERVICE STATUS ───────────────────────────────────┐    │
-│  │                                                      │    │
-│  │  ✅ Broker (IBKR)      Connected    Latency: 42ms    │    │
-│  │  ✅ Market Data (SIP)  Streaming    Delay: <1s       │    │
-│  │  ✅ momentum-mcp       Healthy      v1.2.3           │    │
-│  │  ✅ Equibles MCP       Healthy      Rate: 45/100     │    │
-│  │  ✅ Finviz MCP         Healthy      Rate: 12/50      │    │
-│  │  ✅ PostgreSQL         Connected    Pool: 3/20       │    │
-│  │  ✅ Redis              Connected    Memory: 42MB     │    │
-│  │  ✅ Hermes             Running      Agents: 2        │    │
-│  │                                                      │    │
-│  └──────────────────────────────────────────────────────┘    │
-│                                                             │
-│  ┌── DATA FRESHNESS ──────────────────────────────────┐    │
-│  │                                                      │    │
-│  │  Quotes:      <1s old   ✅ (threshold: 30s)         │    │
-│  │  Positions:   12s old   ✅ (threshold: 60s)         │    │
-│  │  Account:     45s old   ✅ (threshold: 120s)        │    │
-│  │  Breadth:     3m old    ✅ (threshold: 5m)          │    │
-│  │  Fundamentals: 2h old   ✅ (threshold: 24h)         │    │
-│  │  Reconciled:  09:30 ET  ✅ (threshold: daily)       │    │
-│  │                                                      │    │
-│  └──────────────────────────────────────────────────────┘    │
-│                                                             │
-│  ┌── SCHEDULED JOBS ──────────────────────────────────┐    │
-│  │                                                      │    │
-│  │  Morning Scan    ✅ 09:18 ET  (next: tomorrow 09:15) │    │
-│  │  EOD Review      ⏳ Pending   (scheduled: 16:15 ET)  │    │
-│  │  Reconciliation  ✅ 09:30 ET  (next: tomorrow 09:30) │    │
-│  │  Data Validation ✅ 09:00 ET  (runs every 15m)       │    │
-│  │  Watchlist Check  ✅ 09:35 ET  (runs every 5m mkt)   │    │
-│  │                                                      │    │
-│  └──────────────────────────────────────────────────────┘    │
-│                                                             │
-│  ┌── RECENT EVENTS ───────────────────────────────────┐    │
-│  │                                                      │    │
-│  │  09:35  INFO   Watchlist check: 0 alerts triggered   │    │
-│  │  09:30  INFO   Reconciliation: all positions match   │    │
-│  │  09:18  INFO   Morning scan: 12 candidates found     │    │
-│  │  09:00  INFO   Data validation: all sources PASS     │    │
-│  │  08:55  INFO   Market open countdown: 35 minutes     │    │
-│  │  08:50  WARN   Equibles rate limit at 80%            │    │
-│  │                                                      │    │
-│  └──────────────────────────────────────────────────────┘    │
-│                                                             │
-└─────────────────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart TB
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:2px
+  classDef agent fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:2px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:2px
+  classDef ask fill:#F59E0B,stroke:#B45309,color:#1C1917,stroke-width:2px
+  classDef stop fill:#DC2626,stroke:#7F1D1D,color:#FFFFFF,stroke-width:2px
+  classDef go fill:#16A34A,stroke:#14532D,color:#FFFFFF,stroke-width:2px
+  classDef db fill:#0F172A,stroke:#020617,color:#F8FAFC,stroke-width:2px
+  classDef broker fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:2px
+  Head["System health · overall status"]
+  Svc["Service status"]
+  Fresh["Data freshness"]
+  Jobs["Scheduled jobs"]
+  Ev["Recent events"]
+  Head ==> Svc ==> Fresh ==> Jobs ==> Ev
+  class Head,Svc go
+  class Fresh ask
+  class Jobs you
+  class Ev db
+
 ```
 
 ## Section 1 — Overall Health Status
@@ -160,19 +131,31 @@ with color transition (green → yellow → red).
 
 ### Last Reconciliation Results
 
-```
-┌── RECONCILIATION (2026-10-31 09:30:12 ET) ─────────────┐
-│                                                          │
-│  Positions:  ✅ Match (3 open, broker confirmed)        │
-│  Orders:     ✅ Match (6 active orders)                 │
-│  Cash:       ✅ Match ($18,420.00 ± $0.01)             │
-│  Day P&L:    ✅ Match ($0.00 — market just opened)     │
-│                                                          │
-│  Discrepancies: 0                                       │
-│  Duration: 1.2s                                          │
-│                                                          │
-│  [Run Reconciliation Now]  [View History]               │
-└──────────────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart TB
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:2px
+  classDef agent fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:2px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:2px
+  classDef ask fill:#F59E0B,stroke:#B45309,color:#1C1917,stroke-width:2px
+  classDef stop fill:#DC2626,stroke:#7F1D1D,color:#FFFFFF,stroke-width:2px
+  classDef go fill:#16A34A,stroke:#14532D,color:#FFFFFF,stroke-width:2px
+  classDef db fill:#0F172A,stroke:#020617,color:#F8FAFC,stroke-width:2px
+  classDef broker fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:2px
+  Head["Last reconciliation"]
+  Pos["Positions"]
+  Ord["Orders"]
+  Cash["Cash"]
+  Pnl["Day P&L"]
+  Act["Run now · history"]
+  Head --> Pos
+  Head --> Ord
+  Head --> Cash
+  Head --> Pnl
+  Head --> Act
+  class Head,Act db
+  class Pos,Ord,Cash,Pnl go
+
 ```
 
 If discrepancies exist, show each one with:

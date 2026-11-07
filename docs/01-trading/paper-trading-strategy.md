@@ -183,26 +183,29 @@ These metrics from paper trading should not be used for live trading decisions.
 
 ### What to test, and where each test type fits
 
-```
-                    ┌─────────────────────────────────────────────────┐
-                    │           EVIDENCE LADDER                       │
-                    │                                                 │
-                    │   Unit tests     → Logic correct?               │
-                    │        ↓                                        │
-                    │   Integration    → Components connect?          │
-                    │        ↓                                        │
-                    │   Backtest       → Strategy has edge?           │
-                    │        ↓                                        │
-                    │   Demo/Replay    → Pipeline end-to-end?         │
-                    │        ↓                                        │
-                    │   Paper (supervised) → Real market, human loop? │
-                    │        ↓                                        │
-                    │   Paper (bot)    → Sustained autonomous ops?    │
-                    │        ↓                                        │
-                    │   Live (test)    → Real fills, small size?      │
-                    │        ↓                                        │
-                    │   Live (scaled)  → Production operation         │
-                    └─────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"15px","lineColor":"#0F172A"}}}%%
+flowchart TD
+  classDef low fill:#475569,stroke:#1E293B,color:#F8FAFC,stroke-width:3px
+  classDef mid fill:#0284C7,stroke:#075985,color:#FFFFFF,stroke-width:3px
+  classDef paper fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:3px
+  classDef live fill:#E11D48,stroke:#9F1239,color:#FFFFFF,stroke-width:3px
+  Unit["Unit tests<br/>is the logic correct?"]
+  Integ["Integration<br/>do the parts connect?"]
+  Back["Backtest<br/>does the strategy have an edge?"]
+  Demo["Demo and replay<br/>does the pipeline run?"]
+  Paper["Paper, supervised<br/>real market, human loop"]
+  Bot["Paper, bot<br/>sustained operation"]
+  Live["Live, small<br/>real fills"]
+  Scale["Live, scaled<br/>production size"]
+
+  Unit ==> Integ ==> Back ==> Demo ==> Paper ==> Bot ==> Live ==> Scale
+
+
+  class Unit,Integ,Back low
+  class Demo mid
+  class Paper,Bot paper
+  class Live,Scale live
 ```
 
 ### Specific test scenarios and where they belong

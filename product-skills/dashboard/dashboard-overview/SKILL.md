@@ -26,33 +26,34 @@ cannot be dismissed. Use distinct colors: blue for PAPER, red for LIVE.**
 
 ## Layout Structure
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│  [PAPER]  Altoguarda        🟢 System Health    ⚙️  👤     │
-├─────────────────────────────────────────────────────────────┤
-│                                                             │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────────┐  │
-│  │ EQUITY       │  │ TODAY P&L    │  │ REGIME           │  │
-│  │ $25,142.30   │  │ -$47.20     │  │ 🟡 MODERATE      │  │
-│  │ +0.57%       │  │ (-0.19%)    │  │ Heat: 1.8/2.0%   │  │
-│  └──────────────┘  └──────────────┘  └──────────────────┘  │
-│                                                             │
-│  ┌─── POSITIONS (3 open) ──────────────────────────────┐   │
-│  │ AAPL  +1.2R  ▲ trailing   │ MSFT  -0.3R  ● initial │   │
-│  │ NVDA  +0.5R  ▲ breakeven  │                         │   │
-│  └─────────────────────────────────────────────────────┘   │
-│                                                             │
-│  ┌─── PENDING ────────────┐  ┌─── ALERTS ─────────────┐   │
-│  │ 1 approval waiting     │  │ 2 watchlist triggers    │   │
-│  │ 0 unprotected positions│  │ 0 urgent alerts         │   │
-│  └────────────────────────┘  └─────────────────────────┘   │
-│                                                             │
-│  ┌─── CIRCUIT BREAKERS ───────────────────────────────┐    │
-│  │ Daily P&L: -0.19% / -2.0% limit    ████░░░░░  OK  │    │
-│  │ Drawdown:  -1.2% / -6.0% pause     ██░░░░░░░  OK  │    │
-│  │ Heat:       1.8% / 2.0% max        █████████░ WARN│    │
-│  └────────────────────────────────────────────────────┘    │
-└─────────────────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart TB
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:2px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:2px
+  classDef ask fill:#F59E0B,stroke:#B45309,color:#1C1917,stroke-width:2px
+  classDef stop fill:#DC2626,stroke:#7F1D1D,color:#FFFFFF,stroke-width:2px
+  Head["Mode badge · name · health · settings · operator"]
+  subgraph cards["Snapshot"]
+    direction LR
+    Eq["Equity"]
+    Pnl["Today P&L"]
+    Regime["Regime and heat"]
+  end
+  Pos["Open positions<br/>R multiple and stop method"]
+  subgraph row["Needs a look"]
+    direction LR
+    Pending["Approvals waiting<br/>unprotected positions"]
+    Alerts["Watchlist triggers<br/>urgent alerts"]
+  end
+  Break["Circuit breakers<br/>daily P&L · drawdown · heat"]
+  Head ==> cards ==> Pos ==> row ==> Break
+  class Head,Eq,Pnl you
+  class Regime,Pos,Pending web
+  class Alerts ask
+  class Break stop
+  style cards fill:#EFF6FF,stroke:#1D4ED8,stroke-width:2px,color:#1E3A8A
+  style row fill:#FFF7ED,stroke:#EA580C,stroke-width:2px,color:#9A3412
 ```
 
 ## Section 1 — Header Bar

@@ -26,16 +26,26 @@ chat messages.**
 
 ## Architecture Overview
 
-```
-┌─────────────┐    SSE/fetch     ┌──────────────┐    WebSocket
-│  Browser     │ ←──────────────→ │  Next.js API  │ ←──────────→ Hermes
-│  (React)     │   POST /api/chat │  route.ts     │   Agent runtime
-│              │                  │  (relay)      │
-│ @assistant-ui│                  │               │
-│  /react      │                  │  Translates   │
-│  primitives  │                  │  Hermes events│
-│              │                  │  to UI events │
-└─────────────┘                  └──────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"15px","lineColor":"#0F172A"}}}%%
+flowchart LR
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:3px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:3px
+  classDef agent fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:3px
+  Browser["Browser<br/>assistant-ui"]
+  Api["Next.js relay<br/>POST /api/chat"]
+  Hermes["Hermes"]
+
+  Browser <==>|"SSE and fetch"| Api
+  Api <==>|"WebSocket"| Hermes
+
+
+  class Browser you
+  class Api web
+  class Hermes agent
+
+  linkStyle 0 stroke:#1D4ED8,stroke-width:3px
+  linkStyle 1 stroke:#EA580C,stroke-width:3px
 ```
 
 ### Server-Side Relay (route.ts)
@@ -81,35 +91,39 @@ Events received from Hermes WebSocket and translated:
 
 ## Chat Thread Layout
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│  [PAPER]  Altoguarda Agent                    [New Chat]    │
-├──────────┬──────────────────────────────────────────────────┤
-│          │                                                  │
-│ SESSIONS │  THREAD                                          │
-│ ┌──────┐ │                                                  │
-│ │Today │ │  ┌── USER ────────────────────────────────────┐ │
-│ │  Morn-│ │  │ What does my portfolio look like today?    │ │
-│ │  ing  │ │  └───────────────────────────────────────────┘ │
-│ │  brief│ │                                                  │
-│ │      │ │  ┌── AGENT ───────────────────────────────────┐ │
-│ │Yester│ │  │ Let me check your current positions...      │ │
-│ │  Why  │ │  │                                             │ │
-│ │  did  │ │  │ ┌─ 🔧 get_portfolio ──────────────────┐   │ │
-│ │  AAPL │ │  │ │ ✅ Retrieved 3 positions             │   │ │
-│ │  ...  │ │  │ │ AAPL: +1.2R  NVDA: +0.3R  MSFT: -0.2R│  │ │
-│ │      │ │  │ └──────────────────────────────────────┘   │ │
-│ │Last  │ │  │                                             │ │
-│ │  Week │ │  │ You have 3 open positions with a total     │ │
-│ │  ...  │ │  │ heat of 1.8%. Portfolio is healthy...       │ │
-│ │      │ │  └───────────────────────────────────────────┘ │
-│ └──────┘ │                                                  │
-│          │  ┌── COMPOSER ────────────────────────────────┐ │
-│          │  │ Ask about your portfolio, market, or trades │ │
-│          │  │                                    [Send ↑] │ │
-│          │  └───────────────────────────────────────────┘ │
-│          │                                                  │
-└──────────┴──────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart LR
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:2px
+  classDef agent fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:2px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:2px
+  classDef ask fill:#F59E0B,stroke:#B45309,color:#1C1917,stroke-width:2px
+  classDef stop fill:#DC2626,stroke:#7F1D1D,color:#FFFFFF,stroke-width:2px
+  classDef go fill:#16A34A,stroke:#14532D,color:#FFFFFF,stroke-width:2px
+  classDef db fill:#0F172A,stroke:#020617,color:#F8FAFC,stroke-width:2px
+  classDef broker fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:2px
+  subgraph side["Sessions"]
+    direction TB
+    Today["Today"]
+    Yest["Yesterday"]
+    Week["Last week"]
+  end
+  subgraph thread["Thread"]
+    direction TB
+    User["You"]
+    Agent["Agent"]
+    Tool["Tool result"]
+    Box["Composer"]
+  end
+  side --> thread
+  User ==> Agent ==> Tool ==> Box
+  class Today,Yest,Week,User you
+  class Agent agent
+  class Tool web
+  class Box ask
+  style side fill:#EFF6FF,stroke:#1D4ED8,stroke-width:2px,color:#1E3A8A
+  style thread fill:#FFF7ED,stroke:#EA580C,stroke-width:2px,color:#9A3412
+
 ```
 
 ## Component Architecture
@@ -167,34 +181,60 @@ Create a Hermes-compatible runtime that:
 ### Tool Call Card States
 
 #### Running State
-```
-┌─ 🔧 scan_market ──────────────────────────────────┐
-│ ⏳ Scanning universe for VCP and pullback setups... │
-│ ░░░░░░░░░░░░░░░░░░░░ (indeterminate spinner)      │
-└────────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart LR
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:2px
+  classDef agent fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:2px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:2px
+  classDef ask fill:#F59E0B,stroke:#B45309,color:#1C1917,stroke-width:2px
+  classDef stop fill:#DC2626,stroke:#7F1D1D,color:#FFFFFF,stroke-width:2px
+  classDef go fill:#16A34A,stroke:#14532D,color:#FFFFFF,stroke-width:2px
+  classDef db fill:#0F172A,stroke:#020617,color:#F8FAFC,stroke-width:2px
+  classDef broker fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:2px
+  Run["Tool running"]
+  class Run ask
+
 ```
 
 #### Complete State (success)
-```
-┌─ 🔧 scan_market ──────────────────────────── ✅ ──┐
-│ Found 12 candidates                                │
-│ ┌──────────────────────────────────────────────┐   │
-│ │ Top 5:                                       │   │
-│ │ AEHR (87) · ONON (82) · CELH (78)          │   │
-│ │ SMCI (75) · PLTR (72)                       │   │
-│ │                                              │   │
-│ │ [View All in Discovery →]                    │   │
-│ └──────────────────────────────────────────────┘   │
-└────────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart TB
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:2px
+  classDef agent fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:2px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:2px
+  classDef ask fill:#F59E0B,stroke:#B45309,color:#1C1917,stroke-width:2px
+  classDef stop fill:#DC2626,stroke:#7F1D1D,color:#FFFFFF,stroke-width:2px
+  classDef go fill:#16A34A,stroke:#14532D,color:#FFFFFF,stroke-width:2px
+  classDef db fill:#0F172A,stroke:#020617,color:#F8FAFC,stroke-width:2px
+  classDef broker fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:2px
+  Ok["Tool succeeded"]
+  List["Result list and a link onward"]
+  Ok ==> List
+  class Ok go
+  class List web
+
 ```
 
 #### Complete State (error)
-```
-┌─ 🔧 get_account ──────────────────────────── ❌ ──┐
-│ Error: Authentication failed                       │
-│ The broker API returned 401. Check credentials.    │
-│ [View Health Dashboard →]                          │
-└────────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart TB
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:2px
+  classDef agent fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:2px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:2px
+  classDef ask fill:#F59E0B,stroke:#B45309,color:#1C1917,stroke-width:2px
+  classDef stop fill:#DC2626,stroke:#7F1D1D,color:#FFFFFF,stroke-width:2px
+  classDef go fill:#16A34A,stroke:#14532D,color:#FFFFFF,stroke-width:2px
+  classDef db fill:#0F172A,stroke:#020617,color:#F8FAFC,stroke-width:2px
+  classDef broker fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:2px
+  Bad["Tool failed"]
+  Why["Error and a link to Health"]
+  Bad ==> Why
+  class Bad stop
+  class Why ask
+
 ```
 
 ### Tool-Specific Rich Cards
@@ -241,19 +281,23 @@ const alphaRadarToolkit = defineToolkit({
 
 When the agent shows its reasoning:
 
-```
-┌─ 💭 Thinking ──────────────────────────────────────┐
-│ ▼ (click to expand)                                │
-│                                                     │
-│ The user wants to know about portfolio health.      │
-│ I should check:                                     │
-│ 1. Current positions and P&L                        │
-│ 2. Stop-loss verification status                    │
-│ 3. Portfolio heat vs limits                          │
-│ 4. Any upcoming earnings or events                   │
-│                                                     │
-│ I'll start with get_portfolio to see positions...    │
-└─────────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart TB
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:2px
+  classDef agent fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:2px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:2px
+  classDef ask fill:#F59E0B,stroke:#B45309,color:#1C1917,stroke-width:2px
+  classDef stop fill:#DC2626,stroke:#7F1D1D,color:#FFFFFF,stroke-width:2px
+  classDef go fill:#16A34A,stroke:#14532D,color:#FFFFFF,stroke-width:2px
+  classDef db fill:#0F172A,stroke:#020617,color:#F8FAFC,stroke-width:2px
+  classDef broker fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:2px
+  Think["Thinking, collapsed until opened"]
+  Steps["Checks positions, stops, heat, and events"]
+  Think ==> Steps
+  class Think agent
+  class Steps you
+
 ```
 
 - Collapsible by default (user preference)
@@ -306,12 +350,20 @@ These are rendered as clickable action buttons in the message:
 ### Suggested Prompts
 On empty thread, show suggestion chips:
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│  Suggested:                                                  │
-│  [Morning briefing]  [Scan for setups]  [Portfolio status]  │
-│  [Review yesterday]  [Trail AAPL stop]  [Risk summary]      │
-└─────────────────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"ui-sans-serif, system-ui, sans-serif","fontSize":"14px","lineColor":"#0F172A"}}}%%
+flowchart LR
+  classDef you fill:#1D4ED8,stroke:#1E3A8A,color:#FFFFFF,stroke-width:2px
+  classDef agent fill:#EA580C,stroke:#9A3412,color:#FFFFFF,stroke-width:2px
+  classDef web fill:#059669,stroke:#064E3B,color:#FFFFFF,stroke-width:2px
+  classDef ask fill:#F59E0B,stroke:#B45309,color:#1C1917,stroke-width:2px
+  classDef stop fill:#DC2626,stroke:#7F1D1D,color:#FFFFFF,stroke-width:2px
+  classDef go fill:#16A34A,stroke:#14532D,color:#FFFFFF,stroke-width:2px
+  classDef db fill:#0F172A,stroke:#020617,color:#F8FAFC,stroke-width:2px
+  classDef broker fill:#7C3AED,stroke:#4C1D95,color:#FFFFFF,stroke-width:2px
+  S["Suggested prompts on an empty thread"]
+  class S you
+
 ```
 
 ### Context-Aware Suggestions
