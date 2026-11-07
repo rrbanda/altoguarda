@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/Dialog";
 import { cn, formatCurrency, formatPct } from "@/lib/utils";
 import { regimeBgColor } from "@/lib/utils";
+import { AskAgentButton } from "@/components/ui/AskAgentButton";
 import { useProposals } from "@/lib/hooks/use-proposals";
 import { useQuotes } from "@/lib/hooks/use-quotes";
 import type { BrokerQuote } from "@/lib/broker/types";
@@ -411,6 +412,10 @@ function ProposalCard({
           {isPending && <ExpiryCountdown expiresAt={proposal.expiresAt} />}
           {isPending && (
             <>
+              <AskAgentButton
+                prompt={`Walk me through this ${proposal.symbol} proposal: ${proposal.setupType} setup, entry $${proposal.entryPrice}, R:R ${proposal.rewardToRisk?.toFixed(1) ?? "?"}`}
+                label="Ask Agent"
+              />
               <button
                 type="button"
                 onClick={() => onApprove(proposal.proposalId)}

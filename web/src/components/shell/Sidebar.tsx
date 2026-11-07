@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard,
+  Bot,
   Search,
   Microscope,
   Eye,
@@ -18,7 +19,6 @@ import {
   Newspaper,
   ScrollText,
   Settings,
-  MessageSquare,
   PanelLeftClose,
   PanelLeftOpen,
   Workflow,
@@ -36,21 +36,21 @@ interface NavItem {
 
 const navItems: NavItem[] = [
   { label: "Overview", href: "/", icon: LayoutDashboard },
-  { label: "Discover", href: "/discover", icon: Search },
-  { label: "Analysis", href: "/analysis", icon: Microscope },
+  { label: "Agent", href: "/chat", icon: Bot },
+  { label: "Discover", href: "/discover", icon: Search, separator: true },
   { label: "Watchlist", href: "/watchlist", icon: Eye },
   { label: "Proposals", href: "/proposals", icon: FileText },
   { label: "Orders", href: "/orders", icon: ClipboardList },
   { label: "Positions", href: "/positions", icon: Wallet },
-  { label: "Performance", href: "/performance", icon: BarChart3 },
-  { label: "Reflections", href: "/reflections", icon: Brain },
-  { label: "Risk", href: "/risk", icon: ShieldAlert },
+  { label: "Risk", href: "/risk", icon: ShieldAlert, separator: true },
   { label: "Pipeline", href: "/pipeline", icon: Workflow },
-  { label: "Health", href: "/health", icon: Activity, separator: true },
-  { label: "Alerts", href: "/alerts", icon: Bell },
+  { label: "Analysis", href: "/analysis", icon: Microscope },
+  { label: "Performance", href: "/performance", icon: BarChart3 },
+  { label: "Alerts", href: "/alerts", icon: Bell, separator: true },
   { label: "Briefings", href: "/briefings", icon: Newspaper },
+  { label: "Reflections", href: "/reflections", icon: Brain },
+  { label: "Health", href: "/health", icon: Activity },
   { label: "Audit Trail", href: "/audit", icon: ScrollText },
-  { label: "Chat", href: "/chat", icon: MessageSquare },
   { label: "Settings", href: "/settings", icon: Settings },
 ];
 
@@ -58,17 +58,20 @@ interface SidebarProps {
   collapsed: boolean;
   onToggle: () => void;
   unreadAlerts?: number;
+  pendingProposals?: number;
 }
 
 export function Sidebar({
   collapsed,
   onToggle,
   unreadAlerts = 0,
+  pendingProposals = 0,
 }: SidebarProps) {
   const pathname = usePathname();
 
   const getBadge = (href: string): number | undefined => {
     if (href === "/alerts" && unreadAlerts > 0) return unreadAlerts;
+    if (href === "/chat" && pendingProposals > 0) return pendingProposals;
     return undefined;
   };
 

@@ -16,7 +16,7 @@ import {
   Activity,
   Bell,
   Settings,
-  MessageSquare,
+  Bot,
   Moon,
   Sun,
   Power,
@@ -39,7 +39,7 @@ const PAGES = [
   { name: "Alerts", href: "/alerts", icon: Bell, keywords: "notifications" },
   { name: "Briefings", href: "/briefings", icon: Newspaper, keywords: "morning news" },
   { name: "Settings", href: "/settings", icon: Settings, keywords: "config preferences" },
-  { name: "Agent Chat", href: "/chat", icon: MessageSquare, keywords: "ai assistant" },
+  { name: "Agent", href: "/chat", icon: Bot, keywords: "ai assistant agent help chat morning scan" },
 ];
 
 export function CommandPalette() {
@@ -117,6 +117,30 @@ export function CommandPalette() {
                   </Command.Item>
                 );
               })}
+            </Command.Group>
+
+            <Command.Separator className="my-1 h-px bg-border" />
+
+            <Command.Group
+              heading="Agent"
+              className="[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-muted-foreground"
+            >
+              {[
+                { name: "Morning Routine", prompt: "Run my morning routine: market regime, overnight developments, and what the pipeline found", keywords: "morning briefing routine daily" },
+                { name: "Find Setups", prompt: "Scan the market for swing trade setups. Show me what the pipeline found and any new opportunities.", keywords: "scan search discover stocks" },
+                { name: "Check Portfolio", prompt: "How are my open positions doing? Any that need attention?", keywords: "positions portfolio holdings" },
+                { name: "Risk Summary", prompt: "Summarize my current risk exposure, circuit breaker status, and market regime", keywords: "risk heat breakers drawdown" },
+              ].map((action) => (
+                <Command.Item
+                  key={action.name}
+                  value={`${action.name} ${action.keywords}`}
+                  onSelect={() => navigate(`/chat?prompt=${encodeURIComponent(action.prompt)}`)}
+                  className="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-foreground transition-colors aria-selected:bg-accent/10 aria-selected:text-accent"
+                >
+                  <Bot className="h-4 w-4 text-muted-foreground" />
+                  {action.name}
+                </Command.Item>
+              ))}
             </Command.Group>
 
             <Command.Separator className="my-1 h-px bg-border" />

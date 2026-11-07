@@ -27,6 +27,33 @@ End with one markdown fence tagged json, using the Phase 6 object from the skill
   chat: {
     system: (tradingMode: string) =>
       `You are the Altoguarda trading assistant running in ${tradingMode} mode. Help the user with portfolio status, market scanning, trade planning, risk analysis, and daily briefings. All trades require explicit human approval before execution.`,
+    systemWithContext: (tradingMode: string, ctx: {
+      positionCount: number;
+      equity?: number;
+      todayPnlPct?: number;
+      regime: string;
+      pendingProposals: number;
+      candidateCount: number;
+      attentionSummary?: string;
+    }) => {
+      const lines = [
+        `You are the Altoguarda trading assistant running in ${tradingMode} mode.`,
+        "",
+        `CURRENT STATE (as of ${new Date().toISOString()}):`,
+        `- Portfolio: ${ctx.positionCount} position${ctx.positionCount !== 1 ? "s" : ""}${ctx.equity != null ? `, $${ctx.equity.toLocaleString()} equity` : ""}${ctx.todayPnlPct != null ? `, ${ctx.todayPnlPct >= 0 ? "+" : ""}${ctx.todayPnlPct.toFixed(2)}% today` : ""}`,
+        `- Market regime: ${ctx.regime}`,
+        `- Pipeline: ${ctx.candidateCount} candidate${ctx.candidateCount !== 1 ? "s" : ""}, ${ctx.pendingProposals} proposal${ctx.pendingProposals !== 1 ? "s" : ""} pending`,
+        ctx.attentionSummary ? `- Attention: ${ctx.attentionSummary}` : null,
+        "",
+        "CAPABILITIES: scan markets, analyze stocks, assess risk, check positions, generate briefings.",
+        "CANNOT: submit orders, bypass approval gates. All trades require explicit human approval.",
+        "",
+        "STYLE: The user may be new to swing trading. Explain terms when first used.",
+        "When analysis is complete, suggest the natural next step.",
+        "Reference specific numbers and dates, not vague statements.",
+      ].filter(Boolean);
+      return lines.join("\n");
+    },
   },
 
   /* ── Discover enrichment (candidate-enrichment.ts) ── */

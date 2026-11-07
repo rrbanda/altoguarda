@@ -5,6 +5,7 @@ import { ArrowUp, Zap, Circle, Clock, Wallet, X, ArrowUpRight, Brain } from "luc
 import { Card } from "@/components/ui/Card";
 import { CardSkeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { AskAgentButton } from "@/components/ui/AskAgentButton";
 
 import {
   cn,
@@ -292,6 +293,10 @@ function PositionCard({
           <X className="h-3 w-3" />
           Close Position
         </button>
+        <AskAgentButton
+          prompt={`How is my ${position.symbol} position doing? ${unrealizedPnlPct >= 0 ? "+" : ""}${unrealizedPnlPct.toFixed(1)}% P&L, ${stop > 0 ? `${distToStop.toFixed(1)}% from stop` : "no stop set"}`}
+          label="Ask Agent"
+        />
         <a
           href={`/reflections?symbol=${position.symbol}`}
           className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent/10 hover:text-accent"

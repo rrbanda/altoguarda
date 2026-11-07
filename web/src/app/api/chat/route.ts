@@ -13,6 +13,11 @@ import { NextRequest } from "next/server";
 import { allowRequest, clientAddress } from "@/lib/rate-limit";
 import { requireAuth } from "@/lib/api/auth-guard";
 import { HERMES_PROMPTS } from "@/lib/hermes-prompts.config";
+import { getControls } from "@/lib/services/trading-controls";
+import { listProposals } from "@/lib/services/proposal-service";
+import { computeDiscoverFunnel } from "@/lib/services/discover-funnel";
+import { db } from "@/lib/db";
+import { sql } from "drizzle-orm";
 
 export const maxDuration = 120;
 
@@ -28,8 +33,31 @@ const RATE_LIMIT_WINDOW = parseInt(
   10
 );
 
-function systemPrompt() {
-  return HERMES_PROMPTS.chat.system(process.env.TRADING_MODE ?? "PAPER");
+async function systemPrompt(): Promise<string> {
+  const mode = process.env.TRADING_MODE ?? "PAPER";
+  try {
+    const [controls, proposalList, funnel, posCount] = await Promise.all([
+      getControls().catch(() => null),
+      listProposals({ status: "PENDING" }).catch(() => []),
+      computeDiscoverFunnel().catch(() => null),
+      db.execute(sql`SELECT count(*)::int AS c FROM tracked_positions WHERE status = 'OPEN'`)
+        .then((r) => {
+          const rows = r.rows ?? r;
+          return Number((rows as Record<string, unknown>[])[0]?.c ?? 0);
+        })
+        .catch(() => 0),
+    ]);
+    const stages = funnel?.stages ?? { WATCHLIST: 0, ON_DECK: 0, ACTIONABLE: 0 };
+    const totalCandidates = stages.WATCHLIST + stages.ON_DECK + stages.ACTIONABLE;
+    return HERMES_PROMPTS.chat.systemWithContext(mode, {
+      positionCount: posCount,
+      regime: controls?.regime ?? "UNKNOWN",
+      pendingProposals: Array.isArray(proposalList) ? proposalList.length : 0,
+      candidateCount: totalCandidates,
+    });
+  } catch {
+    return HERMES_PROMPTS.chat.system(mode);
+  }
 }
 
 interface UIMessage {
@@ -78,7 +106,7 @@ async function agentApiMode(messages: UIMessage[]) {
   }
 
   const apiMessages: Array<{ role: string; content: string }> = [];
-  apiMessages.push({ role: "system", content: systemPrompt() });
+  apiMessages.push({ role: "system", content: await systemPrompt() });
 
   for (const msg of messages) {
     const content = msg.parts

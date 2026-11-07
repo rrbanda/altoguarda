@@ -1,9 +1,13 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { ChatThread } from "@/components/chat/ChatThread";
 import { AgentStatusButton } from "@/components/shell/AgentStatusButton";
 
 export default function ChatPage() {
+  const searchParams = useSearchParams();
+  const initialPrompt = searchParams.get("prompt") ?? undefined;
+
   return (
     <div className="flex h-full flex-col overflow-hidden">
       {/* Chat header */}
@@ -17,7 +21,7 @@ export default function ChatPage() {
 
       {/* Thread fills remaining space */}
       <div className="min-h-0 flex-1">
-        <ChatThread />
+        <ChatThread initialPrompt={initialPrompt} />
       </div>
     </div>
   );

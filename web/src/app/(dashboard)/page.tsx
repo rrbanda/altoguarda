@@ -403,6 +403,7 @@ export default function OverviewPage() {
         latestLessonSetupType={latestRef?.setupType ?? null}
         latestLessonR={latestRef?.rMultiple ?? null}
         latestLessonOutcome={latestRef?.thesisOutcome ?? null}
+        pendingProposals={pendingCount}
       />
     </div>
   );

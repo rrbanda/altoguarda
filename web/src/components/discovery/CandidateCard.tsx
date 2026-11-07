@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Sparkline } from "@/components/ui/Sparkline";
+import { AskAgentButton } from "@/components/ui/AskAgentButton";
 import type { DiscoverCandidate } from "@/lib/hooks/use-discover-pipeline";
 
 interface CandidateCardProps {
@@ -206,6 +207,11 @@ export function CandidateCard({
             ← Back
           </button>
         )}
+        <span onClick={(e) => e.stopPropagation()}>
+          <AskAgentButton
+            prompt={`Analyze ${c.symbol} — pipeline score ${c.score ?? ""}, setup type ${c.setupType ?? "unknown"}`}
+          />
+        </span>
         {onReject && (
           <button
             onClick={(e) => { e.stopPropagation(); onReject(); }}

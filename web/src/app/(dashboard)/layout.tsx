@@ -7,6 +7,7 @@ import { CommandPalette } from "@/components/shell/CommandPalette";
 import { cn } from "@/lib/utils";
 import { useUnreadAlertCount } from "@/lib/hooks/use-alerts";
 import { useHealth } from "@/lib/hooks/use-health";
+import { useProposals } from "@/lib/hooks/use-proposals";
 import type { ServiceHealth } from "@/types/trading";
 
 export default function DashboardLayout({
@@ -18,6 +19,8 @@ export default function DashboardLayout({
 
   const { count: unreadAlerts } = useUnreadAlertCount();
   const { data: healthData } = useHealth();
+  const { data: pendingData } = useProposals({ status: "PENDING" });
+  const pendingProposals = pendingData?.proposals?.length ?? 0;
 
   // Map API health status to the ServiceHealth type the Header expects
   const systemHealth: ServiceHealth =
@@ -37,6 +40,7 @@ export default function DashboardLayout({
         collapsed={sidebarCollapsed}
         onToggle={() => setSidebarCollapsed(!sidebarCollapsed)}
         unreadAlerts={unreadAlerts}
+        pendingProposals={pendingProposals}
       />
       <main
         className={cn(

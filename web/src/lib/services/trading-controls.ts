@@ -38,41 +38,53 @@ function asGateSource(value: string): GateSource {
   return "STARTUP";
 }
 
+const CLOSED_DEFAULT: ControlsRow = {
+  gateStatus: "CLOSED",
+  gateReason: "Awaiting a clean reconciliation",
+  gateSource: "STARTUP",
+  peakEquity: null,
+  regime: null,
+  regimeAsOf: null,
+  regimePayload: null,
+  lastReconciliationAt: null,
+  lastReconciliationClean: null,
+  quotesAsOf: null,
+  positionsAsOf: null,
+  ordersAsOf: null,
+};
+
+let tableExists = true;
+
 async function ensureRow(): Promise<void> {
-  await db
-    .insert(tradingControls)
-    .values({
-      id: 1,
-      gateStatus: "CLOSED",
-      gateReason: "Awaiting a clean reconciliation",
-      gateSource: "STARTUP",
-    })
-    .onConflictDoNothing();
+  if (!tableExists) return;
+  try {
+    await db
+      .insert(tradingControls)
+      .values({
+        id: 1,
+        gateStatus: "CLOSED",
+        gateReason: "Awaiting a clean reconciliation",
+        gateSource: "STARTUP",
+      })
+      .onConflictDoNothing();
+  } catch (err: unknown) {
+    if (err instanceof Error && err.message?.includes("42P01")) {
+      tableExists = false;
+      return;
+    }
+    throw err;
+  }
 }
 
 export async function getControls(): Promise<ControlsRow> {
   await ensureRow();
+  if (!tableExists) return { ...CLOSED_DEFAULT };
   const [row] = await db
     .select()
     .from(tradingControls)
     .where(eq(tradingControls.id, 1))
     .limit(1);
-  if (!row) {
-    return {
-      gateStatus: "CLOSED",
-      gateReason: "Awaiting a clean reconciliation",
-      gateSource: "STARTUP",
-      peakEquity: null,
-      regime: null,
-      regimeAsOf: null,
-      regimePayload: null,
-      lastReconciliationAt: null,
-      lastReconciliationClean: null,
-      quotesAsOf: null,
-      positionsAsOf: null,
-      ordersAsOf: null,
-    };
-  }
+  if (!row) return { ...CLOSED_DEFAULT };
   return {
     gateStatus: asGateStatus(row.gateStatus),
     gateReason: row.gateReason,
@@ -95,6 +107,7 @@ export async function saveGate(next: {
   reason: string;
 }): Promise<void> {
   await ensureRow();
+  if (!tableExists) return;
   await db
     .update(tradingControls)
     .set({
@@ -111,6 +124,7 @@ export async function saveReconciliationVerdict(
   clean: boolean
 ): Promise<void> {
   await ensureRow();
+  if (!tableExists) return;
   await db
     .update(tradingControls)
     .set({
@@ -127,6 +141,7 @@ export async function saveRegimeSnapshot(input: {
   payload: unknown;
 }): Promise<void> {
   await ensureRow();
+  if (!tableExists) return;
   await db
     .update(tradingControls)
     .set({
@@ -140,6 +155,7 @@ export async function saveRegimeSnapshot(input: {
 
 export async function clearRegimeSnapshot(): Promise<void> {
   await ensureRow();
+  if (!tableExists) return;
   await db
     .update(tradingControls)
     .set({
@@ -154,6 +170,7 @@ export async function clearRegimeSnapshot(): Promise<void> {
 export async function resolvePeakEquity(current: number): Promise<number> {
   const { nextPeak } = await import("@/lib/trading/decision-rules");
   await ensureRow();
+  if (!tableExists) return current;
   const [maxRow] = await db
     .select({ peak: sql<string | null>`max(${riskSnapshots.peakEquity})` })
     .from(riskSnapshots);
@@ -179,6 +196,7 @@ export async function markFreshness(
   source: "quotes" | "positions" | "orders"
 ): Promise<void> {
   await ensureRow();
+  if (!tableExists) return;
   const column = FRESHNESS_COLUMN[source];
   await db
     .update(tradingControls)

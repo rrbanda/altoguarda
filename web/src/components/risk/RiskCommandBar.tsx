@@ -2,6 +2,7 @@
 
 import { cn } from "@/lib/utils";
 import { Power } from "lucide-react";
+import { AskAgentButton } from "@/components/ui/AskAgentButton";
 import type { RiskResponse } from "@/lib/hooks/use-risk";
 
 interface Props {
@@ -72,6 +73,12 @@ export function RiskCommandBar({ data, killSwitchActive, onKillSwitchClick }: Pr
       {/* Positions */}
       <span className="font-bold tabular-nums">{summary.positionCount}</span>
       <span className="text-muted-foreground text-[10px]">/ {summary.maxPositions} pos</span>
+
+      <AskAgentButton
+        prompt="Explain my current risk exposure, circuit breaker status, and market regime. What should I watch?"
+        label="Ask Agent"
+        className="hidden sm:inline-flex"
+      />
 
       <div className="risk-command-bar__divider" />
 

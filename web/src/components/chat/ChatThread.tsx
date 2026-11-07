@@ -20,6 +20,7 @@ import {
   type ErrorInfo,
   type ReactNode,
 } from "react";
+import { useRouter } from "next/navigation";
 import {
   ActionBarPrimitive,
   AssistantRuntimeProvider,
@@ -40,15 +41,17 @@ import { createPortal } from "react-dom";
 import { ChatMarkdown } from "./markdown";
 import { agentToolkit } from "./agent-toolkit";
 import { ThreadListSidebar } from "./ThreadListSidebar";
+import Link from "next/link";
 import { useTradingMode } from "@/providers/TradingModeProvider";
+import { useChatContext, type ChatContext } from "@/lib/hooks/use-chat-context";
 
 /* ── Public entry point ─────────────────────────────────── */
 
-export function ChatThread() {
+export function ChatThread({ initialPrompt }: { initialPrompt?: string } = {}) {
   return (
     <ChatErrorBoundary>
       <Suspense fallback={<ChatLoadingFallback />}>
-        <ChatThreadOuter />
+        <ChatThreadOuter initialPrompt={initialPrompt} />
       </Suspense>
     </ChatErrorBoundary>
   );
@@ -64,7 +67,7 @@ function ChatLoadingFallback() {
 
 /* ── Outer wrapper: manages session lifecycle ───────────── */
 
-function ChatThreadOuter() {
+function ChatThreadOuter({ initialPrompt }: { initialPrompt?: string }) {
   const [chatKey, setChatKey] = useState(0);
   const [showClearDialog, setShowClearDialog] = useState(false);
   const sessionIdRef = useRef<string | null>(null);
@@ -77,6 +80,7 @@ function ChatThreadOuter() {
         onSessionId={(id) => {
           sessionIdRef.current = id;
         }}
+        initialPrompt={initialPrompt}
       />
       {showClearDialog && (
         <ClearChatDialog
@@ -103,9 +107,11 @@ function ChatThreadOuter() {
 function ChatThreadInner({
   onNewChat,
   onSessionId,
+  initialPrompt,
 }: {
   onNewChat: () => void;
   onSessionId: (id: string) => void;
+  initialPrompt?: string;
 }) {
   const onSessionIdRef = useRef(onSessionId);
   onSessionIdRef.current = onSessionId;
@@ -161,9 +167,28 @@ function ChatThreadInner({
   return (
     <AssistantRuntimeProvider runtime={runtime} config={config}>
       <ThreadListSidebarPortal />
+      {initialPrompt && <AutoSendPrompt prompt={initialPrompt} />}
       <Thread onNewChat={onNewChat} />
     </AssistantRuntimeProvider>
   );
+}
+
+/* ── Auto-send initial prompt from URL ─────────────────── */
+
+function AutoSendPrompt({ prompt }: { prompt: string }) {
+  const aui = useAui();
+  const sentRef = useRef(false);
+  const router = useRouter();
+
+  useEffect(() => {
+    if (sentRef.current) return;
+    sentRef.current = true;
+    aui.composer.setText(prompt);
+    aui.composer.send();
+    router.replace("/chat");
+  }, [aui, prompt, router]);
+
+  return null;
 }
 
 /* ── Thread List Sidebar Portal ─────────────────────────── */
@@ -347,47 +372,140 @@ function Thread({ onNewChat }: { onNewChat: () => void }) {
 
 /* ── Empty State ────────────────────────────────────────── */
 
-const SUGGESTIONS = [
-  { prompt: "Give me the morning briefing", label: "☀️ Morning briefing" },
-  {
-    prompt: "Scan the market for VCP and pullback setups",
-    label: "🔍 Scan for setups",
-  },
-  {
-    prompt: "What does my portfolio look like today?",
-    label: "📊 Portfolio status",
-  },
-  {
-    prompt: "Show me the portfolio risk summary and circuit breaker status",
-    label: "🛡️ Risk summary",
-  },
-  {
-    prompt: "What's the current market regime and breadth?",
-    label: "🌡️ Market regime",
-  },
-  {
-    prompt: "Review yesterday's performance and any overnight developments",
-    label: "📅 Review yesterday",
-  },
-];
+interface SuggestionChip {
+  prompt: string;
+  label: string;
+}
+
+function selectChips(ctx: ChatContext | undefined): SuggestionChip[] {
+  const chips: SuggestionChip[] = [
+    {
+      prompt:
+        "Based on the current time, my positions, market regime, and pipeline state, what should I focus on right now? Give me a prioritized action list.",
+      label: "What should I do?",
+    },
+  ];
+
+  if (!ctx) {
+    chips.push(
+      { prompt: "Give me the morning briefing", label: "Morning briefing" },
+      {
+        prompt: "Scan the market for swing trade setups",
+        label: "Find setups",
+      },
+    );
+    return chips.slice(0, 4);
+  }
+
+  if (ctx.timeOfDay === "pre_market") {
+    chips.push({
+      prompt: "Give me the morning briefing",
+      label: "Morning briefing",
+    });
+  } else if (ctx.timeOfDay === "after_hours") {
+    chips.push({
+      prompt:
+        "Review today's trading session. What happened, lessons, and prep for tomorrow.",
+      label: "End of day review",
+    });
+  }
+
+  if (ctx.pendingProposals > 0) {
+    chips.push({
+      prompt:
+        "Walk me through my pending proposals and help me decide on each one.",
+      label: `Review ${ctx.pendingProposals} proposal${ctx.pendingProposals !== 1 ? "s" : ""}`,
+    });
+  }
+
+  if (ctx.positionCount > 0) {
+    chips.push({
+      prompt:
+        "How are my open positions doing? Flag any near stops, time stop expirations, or R-multiple milestones.",
+      label: "Check positions",
+    });
+  }
+
+  if (ctx.actionableCandidates === 0 && ctx.pendingProposals === 0) {
+    chips.push({
+      prompt:
+        "Scan the market for swing trade setups. Show me what the pipeline found and any new opportunities.",
+      label: "Find setups",
+    });
+  }
+
+  const seen = new Set<string>();
+  return chips.filter((c) => {
+    if (seen.has(c.label)) return false;
+    seen.add(c.label);
+    return true;
+  }).slice(0, 4);
+}
+
+function buildGreeting(ctx: ChatContext | undefined, mode: string): string {
+  if (!ctx) return "Your swing trading assistant. Ready when you are.";
+
+  const pos = ctx.positionCount;
+  const posNote =
+    pos > 0
+      ? `${pos} open position${pos !== 1 ? "s" : ""}`
+      : "No open positions";
+
+  const proposalNote =
+    ctx.pendingProposals > 0
+      ? `. ${ctx.pendingProposals} proposal${ctx.pendingProposals !== 1 ? "s" : ""} pending review`
+      : "";
+
+  const regimeNote =
+    ctx.regime && ctx.regime !== "UNKNOWN"
+      ? `. Regime: ${ctx.regime}`
+      : "";
+
+  switch (ctx.timeOfDay) {
+    case "pre_market":
+      return `Good morning. ${posNote}${regimeNote}${proposalNote}.`;
+    case "market_hours":
+      return `Market is open. ${posNote}${regimeNote}${proposalNote}.`;
+    case "after_hours":
+      return `Market closed. ${posNote}${proposalNote}.`;
+    case "weekend":
+      return `Weekend. ${posNote}. Next session: Monday 9:30 AM ET.`;
+    default:
+      return `${posNote}${regimeNote}${proposalNote}.`;
+  }
+}
 
 function EmptyState() {
+  const { data: ctx } = useChatContext();
+  const { mode } = useTradingMode();
+  const chips = selectChips(ctx);
+  const greeting = buildGreeting(ctx, mode);
+
   return (
     <div className="flex flex-1 flex-col items-center justify-center px-2 text-center">
       <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-accent/30 bg-accent/15">
-        <span className="text-2xl">📡</span>
+        <span className="text-2xl">🤖</span>
       </div>
-      <h1 className="text-2xl font-bold tracking-tight text-foreground">
-        Altoguarda Agent
-      </h1>
-      <p className="mt-3 max-w-md text-sm leading-relaxed text-muted-foreground">
-        Your swing trading assistant. Ask about your portfolio, scan for
-        setups, analyze risk, or get your daily briefing.
+      <p className="max-w-lg text-sm leading-relaxed text-foreground">
+        {greeting}
+      </p>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Altoguarda Agent &middot;{" "}
+        <span
+          className={
+            mode === "LIVE"
+              ? "font-semibold text-live-mode"
+              : "text-paper-mode"
+          }
+        >
+          {mode}
+        </span>{" "}
+        mode
       </p>
       <div className="mt-8 flex flex-wrap items-center justify-center gap-2">
-        {SUGGESTIONS.map((s) => (
+        {chips.map((s) => (
           <ThreadPrimitive.Suggestion
-            key={s.prompt}
+            key={s.label}
             prompt={s.prompt}
             send
             className="rounded-full border border-border bg-muted/50 px-4 py-2 text-sm text-foreground/70 transition-colors hover:border-accent/40 hover:bg-muted/80 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
@@ -682,6 +800,14 @@ function ToolCallUI() {
   const duration =
     typeof result?.duration_s === "number" ? result.duration_s : null;
 
+  const TOOL_LINKS: Record<string, { label: string; href: string }> = {
+    scan_market: { label: "View in Discover", href: "/discover" },
+    evaluate_setup: { label: "Full Analysis", href: "/analysis" },
+    get_portfolio: { label: "View Positions", href: "/positions" },
+    assess_regime: { label: "View Risk", href: "/risk" },
+    morning_briefing: { label: "View Briefings", href: "/briefings" },
+  };
+
   const TOOL_EMOJIS: Record<string, string> = {
     get_portfolio: "📊",
     scan_market: "🔍",
@@ -718,24 +844,39 @@ function ToolCallUI() {
     );
   }
 
+  const toolLink = TOOL_LINKS[part.toolName];
+
   return (
-    <div className="my-2 flex items-center gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-      <span className="inline-flex items-center gap-1.5">
-        <span className="text-profit">✓</span>
-        <span>{emoji}</span>
-        <span>
-          {displayLabel ?? part.toolName.replace(/_/g, " ")}
-          {resultSummary && !displayLabel
-            ? ` — ${resultSummary}`
-            : ""}
+    <div className="my-2">
+      <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="text-profit">✓</span>
+          <span>{emoji}</span>
+          <span>
+            {displayLabel ?? part.toolName.replace(/_/g, " ")}
+            {resultSummary && !displayLabel
+              ? ` — ${resultSummary}`
+              : ""}
+          </span>
         </span>
-      </span>
-      {duration !== null && (
-        <span className="ml-auto tabular-nums text-muted-foreground/80">
-          {duration < 1
-            ? `${Math.round(duration * 1000)}ms`
-            : `${duration.toFixed(1)}s`}
-        </span>
+        {duration !== null && (
+          <span className="ml-auto tabular-nums text-muted-foreground/80">
+            {duration < 1
+              ? `${Math.round(duration * 1000)}ms`
+              : `${duration.toFixed(1)}s`}
+          </span>
+        )}
+      </div>
+      {toolLink && (
+        <Link
+          href={toolLink.href}
+          className="mt-1 ml-1 inline-flex items-center gap-1 text-xs font-medium text-accent transition-colors hover:text-accent/80"
+        >
+          {toolLink.label}
+          <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+          </svg>
+        </Link>
       )}
     </div>
   );

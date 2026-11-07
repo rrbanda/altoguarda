@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { HeroMetrics } from "./HeroMetrics";
 import { AttentionQueue, type AttentionItem } from "./AttentionQueue";
 import { PositionsGlance, type GlancePosition } from "./PositionsGlance";
@@ -8,10 +9,11 @@ import { MarketPulse } from "./MarketPulse";
 import { DiscoverFunnel } from "./DiscoverFunnel";
 import { LatestInsight } from "./LatestInsight";
 import { LiveFeed } from "./LiveFeed";
+import { AgentSummary } from "./AgentSummary";
 import { cn } from "@/lib/utils";
 import type { CircuitBreaker } from "@/types/trading";
 import type { BrokerQuote } from "@/lib/broker/types";
-import { BarChart3, Rss } from "lucide-react";
+import { BarChart3, Rss, Bot } from "lucide-react";
 
 interface CommandCenterProps {
   equity: number;
@@ -41,14 +43,16 @@ interface CommandCenterProps {
   latestLessonSetupType: string | null;
   latestLessonR: string | null;
   latestLessonOutcome: string | null;
+  pendingProposals: number;
 }
 
 export type { AttentionItem, GlancePosition };
 
-type RightTab = "market" | "feed";
+type RightTab = "market" | "feed" | "agent";
 
 export function CommandCenter(props: CommandCenterProps) {
   const [rightTab, setRightTab] = useState<RightTab>("market");
+  const router = useRouter();
 
   return (
     <div className="flex flex-col gap-6 p-4 lg:p-6 animate-fade-up">
@@ -62,6 +66,9 @@ export function CommandCenter(props: CommandCenterProps) {
         avgR={props.avgR}
         totalTrades={props.totalTrades}
       />
+
+      {/* Quick Agent Bar */}
+      <QuickAgentBar router={router} />
 
       <div className="grid grid-cols-1 lg:grid-cols-[3fr_2fr] gap-6">
         {/* Left column — attention + positions */}
@@ -85,6 +92,12 @@ export function CommandCenter(props: CommandCenterProps) {
               icon={Rss}
               label="Feed"
             />
+            <TabButton
+              active={rightTab === "agent"}
+              onClick={() => setRightTab("agent")}
+              icon={Bot}
+              label="Agent"
+            />
           </div>
 
           {rightTab === "market" ? (
@@ -102,7 +115,7 @@ export function CommandCenter(props: CommandCenterProps) {
                 actionable={props.pipelineActionable}
               />
             </div>
-          ) : (
+          ) : rightTab === "feed" ? (
             <div className="space-y-4 animate-fade-up">
               <LatestInsight
                 lesson={props.latestLesson}
@@ -113,8 +126,62 @@ export function CommandCenter(props: CommandCenterProps) {
               />
               <LiveFeed />
             </div>
+          ) : (
+            <AgentSummary
+              pipelineWatchlist={props.pipelineWatchlist}
+              pipelineOnDeck={props.pipelineOnDeck}
+              pipelineActionable={props.pipelineActionable}
+              pendingProposals={props.pendingProposals}
+            />
           )}
         </div>
+      </div>
+    </div>
+  );
+}
+
+function QuickAgentBar({ router }: { router: ReturnType<typeof useRouter> }) {
+  const [query, setQuery] = useState("");
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = query.trim();
+    if (!trimmed) return;
+    router.push(`/chat?prompt=${encodeURIComponent(trimmed)}`);
+  };
+
+  return (
+    <div className="mx-auto w-full max-w-2xl">
+      <form onSubmit={handleSubmit} className="relative">
+        <div className="flex items-center gap-2 rounded-full border border-border bg-muted/40 px-4 py-2.5 backdrop-blur-md transition-colors focus-within:border-accent/50">
+          <Bot className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Ask the agent anything..."
+            className="flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+          />
+          <button
+            type="submit"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent text-white transition-colors hover:bg-accent/90 disabled:bg-muted-foreground/35"
+            disabled={!query.trim()}
+            aria-label="Send to agent"
+          >
+            <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 19V5M6 11l6-6 6 6" />
+            </svg>
+          </button>
+        </div>
+      </form>
+      <div className="mt-2 flex justify-center">
+        <button
+          type="button"
+          onClick={() => router.push(`/chat?prompt=${encodeURIComponent("Based on the current time, my positions, market regime, and pipeline state, what should I focus on right now? Give me a prioritized action list.")}`)}
+          className="text-xs font-medium text-accent transition-colors hover:text-accent/80"
+        >
+          What should I do right now? &rarr;
+        </button>
       </div>
     </div>
   );
