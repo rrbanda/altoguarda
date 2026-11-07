@@ -20,3 +20,4 @@ node_modules/
 # Podman/Docker volumes
 pgdata/
 redisdata/
+__pycache__/
