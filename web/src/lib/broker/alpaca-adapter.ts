@@ -215,12 +215,13 @@ export class AlpacaAdapter implements BrokerAdapter {
     return orders.map(mapAlpacaOrder);
   }
 
-  async getOrder(orderId: string): Promise<BrokerOrder | null> {
+  async getOrder(orderId: string, nested = false): Promise<BrokerOrder | null> {
     try {
-      const order = await this.trading<AlpacaOrder>(`/orders/${orderId}`);
+      const qs = nested ? "?nested=true" : "";
+      const order = await this.trading<AlpacaOrder>(`/orders/${orderId}${qs}`);
       return mapAlpacaOrder(order);
     } catch (err) {
-      if (err instanceof AlpacaError && err.statusCode === 404) return null;
+      if (err instanceof AlpacaError && (err.statusCode === 404 || err.statusCode === 422)) return null;
       throw err;
     }
   }
@@ -302,6 +303,7 @@ export class AlpacaAdapter implements BrokerAdapter {
 
     return {
       symbol: asset.symbol,
+      name: asset.name,
       exchange: asset.exchange,
       currency: "USD",
       isTradable: asset.tradable,
@@ -833,6 +835,7 @@ interface AlpacaOrder {
 interface AlpacaAsset {
   id: string;
   symbol: string;
+  name: string;
   exchange: string;
   status: string;
   tradable: boolean;

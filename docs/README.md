@@ -81,13 +81,15 @@
 | [Quality gates](04-delivery/quality-gates.md) | DRAFT | Gates 0–4 (design → paper → live → expansion) |
 | [Stack and environments](04-delivery/stack-and-environments.md) | READY (DEC-09/10) | Technology stack, environments, deployment |
 | [Test plan](04-delivery/test-plan.md) | DRAFT | Test strategy and negative path requirements |
-| [Agentic SDLC](04-delivery/agentic-sdlc.md) | DRAFT | How AI agents develop this repository |
+| [Agentic SDLC](04-delivery/agentic-sdlc.md) | DRAFT | How AI agents develop this repository. UI work starts at `.agents/skills/ui-ux/`. API and integration work starts at `.agents/skills/be-backend/`. Both are mirrored under `.claude/skills/`. |
 | [Agent bootstrap](04-delivery/agent-bootstrap.md) | DRAFT | Agent onboarding procedure |
 | [Demo plan](04-delivery/demo-plan.md) | DRAFT | Demonstration and replay procedures |
 | [Gap analysis](04-delivery/gap-analysis.md) | **RESOLVED** | 22 gaps across strategy, operations, broker, architecture, testing |
 | [UI implementation plan](04-delivery/ui-implementation-plan.md) | DRAFT | ~370h task breakdown: 11 phases, ~160 components, 8-sprint roadmap |
 | [Operations](04-delivery/operations.md) | DRAFT | Operational runbooks and incident handling |
 | [Traceability](04-delivery/traceability.md) | DRAFT | Requirement → test → evidence mapping |
+| [Paper and live feature map](04-delivery/paper-live-feature-map.md) | DRAFT | Which AR-F features are shared, paper-only, or live-only, checked against the web app |
+| [Feature to skill coverage](04-delivery/feature-skill-coverage.md) | DRAFT | Which runtime skill owns each AR-F feature, plus the UI and backend development skills |
 
 ## Experience (`05-experience/`)
 
@@ -108,11 +110,11 @@
 
 ## Product Skills (`product-skills/`)
 
-48 runtime trading agent skills (34 trading + 14 UI/dashboard) + centralized CONFIG.md. See
+56 runtime skill files in the four mode folders (30 common + 5 paper + 5 live + 16 UI/dashboard) + centralized CONFIG.md. Each Hermes instance loads common plus one mode folder (35). See
 [`runtime-agent-skills.md`](02-architecture/runtime-agent-skills.md) for the
 complete map, pipeline diagram, and MCP tool dependency matrix.
 
-### UI / Dashboard Skills (14)
+### UI / Dashboard Skills (16)
 | Skill | Purpose |
 |-------|---------|
 | `ui-shell` | App shell, navigation, layout, theme, WebSocket, error boundaries |
@@ -129,6 +131,8 @@ complete map, pipeline diagram, and MCP tool dependency matrix.
 | `dashboard-alerts` | Notification center, categories, preferences, escalation |
 | `dashboard-briefing` | Morning/EOD/weekly review displays with navigation |
 | `dashboard-replay` | Historical replay, timeline controls, demo scenarios |
+| `dashboard-analysis` | One-symbol Decision Brief (AR-F03/F05); Draft Plan never submits |
+| `dashboard-audit` | Read-only hash-chained audit log and chain verification |
 
 ---
 

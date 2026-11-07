@@ -46,7 +46,9 @@ export default function DashboardLayout({
             : "ml-[var(--sidebar-width)]"
         )}
       >
-        <div className="h-[calc(100vh-var(--header-height))] overflow-auto">{children}</div>
+        <div className="box-border h-[calc(100vh-var(--header-height))] overflow-auto px-5 pb-3 pt-4">
+          {children}
+        </div>
       </main>
     </>
   );

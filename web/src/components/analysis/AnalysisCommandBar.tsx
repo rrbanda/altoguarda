@@ -1,29 +1,148 @@
 "use client";
 
-import { useState, useEffect, useMemo, useRef } from "react";
-import { Search, Loader2, StopCircle } from "lucide-react";
-import { cn } from "@/lib/utils";
-import type { AnalysisEntry } from "./phases";
+import { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import {
+  Search,
+  Loader2,
+  StopCircle,
+  ListPlus,
+  TrendingUp,
+  TrendingDown,
+  Clock,
+  Zap,
+} from "lucide-react";
+import useSWR from "swr";
+import { cn, formatCurrency, formatPct } from "@/lib/utils";
+import { fetcher } from "@/lib/api/fetcher";
+import { getConviction } from "./conviction";
+import { LIVE_PHASES, type AnalysisEntry } from "./phases";
+
+const ESTIMATED_MINUTES = Math.ceil(
+  LIVE_PHASES.reduce((s, p) => s + p.estimatedDurationSec, 0) / 60
+);
+
+function parseMultipleSymbols(raw: string): string[] {
+  return raw
+    .split(/[,;\s]+/)
+    .map((s) => s.trim().toUpperCase())
+    .filter((s) => s.length > 0 && s.length <= 10 && /^[A-Z.]+$/.test(s));
+}
+
+function formatVolume(v: number): string {
+  if (v >= 1_000_000_000) return `${(v / 1_000_000_000).toFixed(1)}B`;
+  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
+  if (v >= 1_000) return `${(v / 1_000).toFixed(0)}K`;
+  return v.toString();
+}
+
+interface QuoteData {
+  symbol: string;
+  last: number;
+  change: number;
+  changePct: number;
+  volume: number;
+  bid?: number;
+  ask?: number;
+}
+
+function useDebounced(value: string, ms: number): string {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), ms);
+    return () => clearTimeout(timer);
+  }, [value, ms]);
+  return debounced;
+}
+
+function QuotePreview({ symbol }: { symbol: string }) {
+  const { data: quote, isLoading } = useSWR<QuoteData>(
+    symbol.length >= 1 ? `/api/quotes/${symbol}` : null,
+    fetcher,
+    { dedupingInterval: 5000, revalidateOnFocus: false, onErrorRetry: () => {} }
+  );
+
+  if (isLoading) {
+    return (
+      <div className="cmd-quote-preview cmd-quote-preview--loading">
+        <Loader2 className="h-3.5 w-3.5 text-muted-foreground animate-spin" />
+        <span className="text-xs text-muted-foreground">Loading {symbol}…</span>
+      </div>
+    );
+  }
+
+  if (!quote || !quote.last) return null;
+
+  const isGain = quote.changePct >= 0;
+
+  return (
+    <div
+      className={cn(
+        "cmd-quote-preview",
+        isGain ? "cmd-quote-preview--gain" : "cmd-quote-preview--loss"
+      )}
+    >
+      <div className="cmd-quote-preview__left">
+        <span className="cmd-quote-preview__symbol">{quote.symbol}</span>
+        <span className="cmd-quote-preview__price">{formatCurrency(quote.last)}</span>
+      </div>
+      <div className="cmd-quote-preview__right">
+        <span
+          className={cn(
+            "cmd-quote-preview__change",
+            isGain ? "text-profit" : "text-loss"
+          )}
+        >
+          {isGain ? (
+            <TrendingUp className="h-3 w-3 inline mr-0.5" />
+          ) : (
+            <TrendingDown className="h-3 w-3 inline mr-0.5" />
+          )}
+          {isGain ? "+" : ""}
+          {formatPct(quote.changePct)}
+        </span>
+        {quote.volume > 0 && (
+          <span className="cmd-quote-preview__vol">
+            Vol {formatVolume(quote.volume)}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export interface DiscoverPick {
+  symbol: string;
+  companyName?: string;
+  score?: number;
+  sector?: string;
+}
 
 export function AnalysisCommandBar({
   proposals,
   runningSymbol,
   onTrigger,
+  onQueueMultiple,
   onCancel,
   size = "default",
   autoFocus = false,
   showRecents = true,
+  queueCount = 0,
+  discoverPicks,
 }: {
   proposals: AnalysisEntry[];
   runningSymbol: string | null;
   onTrigger: (symbol: string) => void;
+  onQueueMultiple?: (symbols: string[]) => void;
   onCancel?: () => void;
   size?: "default" | "lg";
   autoFocus?: boolean;
   showRecents?: boolean;
+  queueCount?: number;
+  discoverPicks?: DiscoverPick[];
 }) {
   const [input, setInput] = useState("");
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const [focusedIndex, setFocusedIndex] = useState(-1);
   const inputRef = useRef<HTMLInputElement>(null);
   const [recentSymbols, setRecentSymbols] = useState<string[]>(() => {
     if (typeof window === "undefined") return [];
@@ -35,8 +154,23 @@ export function AnalysisCommandBar({
     }
   });
 
+  const parsedSymbols = useMemo(() => parseMultipleSymbols(input), [input]);
+  const isMulti = parsedSymbols.length > 1;
+  const singleSymbol = !isMulti && parsedSymbols.length === 1 ? parsedSymbols[0] : null;
+  const debouncedSymbol = useDebounced(singleSymbol ?? "", 300);
+
+  const convictionMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of proposals) {
+      if (p.convictionRating && !map.has(p.symbol)) {
+        map.set(p.symbol, p.convictionRating);
+      }
+    }
+    return map;
+  }, [proposals]);
+
   const suggestions = useMemo(() => {
-    if (!input.trim()) return [];
+    if (!input.trim() || isMulti) return [];
     const q = input.toUpperCase();
     const seen = new Set<string>();
     return proposals
@@ -50,43 +184,88 @@ export function AnalysisCommandBar({
         seen.add(p.symbol);
         return true;
       })
-      .slice(0, 5)
+      .slice(0, 6)
       .map((p) => ({
         symbol: p.symbol,
         name: p.companyName ?? p.instrumentIdentity?.companyName ?? "",
         sector: p.instrumentIdentity?.sector ?? "",
+        conviction: p.convictionRating,
       }));
-  }, [input, proposals]);
+  }, [input, proposals, isMulti]);
+
+  const saveRecent = useCallback(
+    (symbols: string[]) => {
+      const updated = [
+        ...symbols,
+        ...recentSymbols.filter((s) => !symbols.includes(s)),
+      ].slice(0, 8);
+      setRecentSymbols(updated);
+      try {
+        localStorage.setItem("analysis_recent", JSON.stringify(updated));
+      } catch {
+        /* ignore */
+      }
+    },
+    [recentSymbols]
+  );
 
   function handleSubmit() {
-    const symbol = input.trim().toUpperCase();
+    if (!input.trim()) return;
+
+    if (isMulti && onQueueMultiple) {
+      onQueueMultiple(parsedSymbols);
+      setInput("");
+      setShowSuggestions(false);
+      saveRecent(parsedSymbols);
+      return;
+    }
+
+    const symbol = parsedSymbols[0];
     if (!symbol) return;
     onTrigger(symbol);
     setInput("");
     setShowSuggestions(false);
-    const updated = [symbol, ...recentSymbols.filter((s) => s !== symbol)].slice(0, 5);
-    setRecentSymbols(updated);
-    try {
-      localStorage.setItem("analysis_recent", JSON.stringify(updated));
-    } catch {
-      /* ignore */
-    }
+    saveRecent([symbol]);
   }
 
   function handleKeyDown(e: React.KeyboardEvent) {
+    if (e.key === "ArrowDown" && showSuggestions && suggestions.length > 0) {
+      e.preventDefault();
+      setFocusedIndex((i) => Math.min(i + 1, suggestions.length - 1));
+      return;
+    }
+    if (e.key === "ArrowUp" && showSuggestions && suggestions.length > 0) {
+      e.preventDefault();
+      setFocusedIndex((i) => Math.max(i - 1, -1));
+      return;
+    }
     if (e.key === "Enter") {
       e.preventDefault();
-      if (suggestions.length > 0 && showSuggestions) {
+      if (focusedIndex >= 0 && suggestions[focusedIndex] && showSuggestions && !isMulti) {
+        const s = suggestions[focusedIndex].symbol;
+        setInput(s);
+        setShowSuggestions(false);
+        setFocusedIndex(-1);
+        setTimeout(() => onTrigger(s), 0);
+      } else if (suggestions.length > 0 && showSuggestions && !isMulti && focusedIndex === -1) {
         setInput(suggestions[0].symbol);
         setShowSuggestions(false);
       } else {
         handleSubmit();
       }
     }
-    if (e.key === "Escape") setShowSuggestions(false);
+    if (e.key === "Escape") {
+      setShowSuggestions(false);
+      setFocusedIndex(-1);
+    }
   }
 
+  useEffect(() => {
+    setFocusedIndex(-1);
+  }, [input]);
+
   const isRunning = !!runningSymbol;
+  const isLg = size === "lg";
 
   useEffect(() => {
     if (autoFocus && inputRef.current && !isRunning) {
@@ -94,12 +273,17 @@ export function AnalysisCommandBar({
     }
   }, [autoFocus, isRunning]);
 
+  const timeEstimate = isMulti
+    ? `~${parsedSymbols.length * ESTIMATED_MINUTES} min`
+    : `~${ESTIMATED_MINUTES} min`;
+
   return (
-    <div className="relative w-full">
+    <div className="cmd-bar">
+      {/* Main input row */}
       <div
         className={cn(
           "analysis-command-input",
-          size === "lg" && "analysis-command-input--lg",
+          isLg && "analysis-command-input--lg",
           isRunning && "analysis-command-input--running"
         )}
       >
@@ -107,14 +291,14 @@ export function AnalysisCommandBar({
           <Loader2
             className={cn(
               "text-accent animate-spin shrink-0",
-              size === "lg" ? "h-5 w-5" : "h-4 w-4"
+              isLg ? "h-5 w-5" : "h-4 w-4"
             )}
           />
         ) : (
           <Search
             className={cn(
               "text-muted-foreground shrink-0",
-              size === "lg" ? "h-5 w-5" : "h-4 w-4"
+              isLg ? "h-5 w-5" : "h-4 w-4"
             )}
           />
         )}
@@ -122,7 +306,7 @@ export function AnalysisCommandBar({
           id="analysis-ticker-input"
           ref={inputRef}
           type="text"
-          value={isRunning ? `Analyzing ${runningSymbol}...` : input}
+          value={isRunning ? `Analyzing ${runningSymbol}…` : input}
           onChange={(e) => {
             setInput(e.target.value);
             setShowSuggestions(true);
@@ -131,13 +315,27 @@ export function AnalysisCommandBar({
           onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
           onKeyDown={handleKeyDown}
           disabled={isRunning}
-          placeholder="Enter ticker (e.g. NVDA)"
+          placeholder={
+            queueCount > 0
+              ? `Add more tickers (${queueCount} queued)`
+              : "Ticker or multiple — NVDA, AAPL, MSFT"
+          }
           aria-label="Ticker symbol"
           className={cn(
             "flex-1 bg-transparent text-foreground placeholder:text-muted-foreground outline-none disabled:opacity-60",
-            size === "lg" ? "text-base" : "text-sm"
+            isLg ? "text-base" : "text-sm"
           )}
         />
+
+        {/* Time estimate */}
+        {!isRunning && input.trim() && (
+          <span className="cmd-time-est">
+            <Clock className="h-2.5 w-2.5" />
+            {timeEstimate}
+          </span>
+        )}
+
+        {/* Action button */}
         {isRunning && onCancel ? (
           <button
             type="button"
@@ -147,6 +345,19 @@ export function AnalysisCommandBar({
             <StopCircle className="h-3 w-3" />
             Stop
           </button>
+        ) : isMulti && onQueueMultiple ? (
+          <button
+            type="button"
+            onClick={handleSubmit}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-lg font-semibold transition-all tap-scale shrink-0",
+              isLg ? "px-4 py-2 text-sm" : "px-3 py-1.5 text-xs",
+              "bg-accent text-white hover:opacity-90"
+            )}
+          >
+            <ListPlus className="h-3.5 w-3.5" />
+            Queue {parsedSymbols.length}
+          </button>
         ) : (
           <button
             type="button"
@@ -154,7 +365,7 @@ export function AnalysisCommandBar({
             disabled={isRunning || !input.trim()}
             className={cn(
               "rounded-lg font-semibold transition-all tap-scale shrink-0",
-              size === "lg" ? "px-4 py-2 text-sm" : "px-3 py-1 text-xs",
+              isLg ? "px-4 py-2 text-sm" : "px-3 py-1 text-xs",
               isRunning || !input.trim()
                 ? "bg-muted text-muted-foreground cursor-not-allowed"
                 : "bg-foreground text-background hover:opacity-90"
@@ -165,50 +376,162 @@ export function AnalysisCommandBar({
         )}
       </div>
 
-      {showSuggestions && suggestions.length > 0 && !isRunning && (
-        <div className="absolute z-20 mt-1.5 w-full rounded-xl border border-border bg-card shadow-[var(--shadow-lg)] overflow-hidden text-left">
-          {suggestions.map((s) => (
-            <button
-              key={s.symbol}
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                setInput(s.symbol);
-                setShowSuggestions(false);
-                setTimeout(() => onTrigger(s.symbol), 0);
-              }}
-              className="flex w-full items-center gap-3 px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted/50"
-            >
-              <span className="font-bold text-foreground">{s.symbol}</span>
-              <span className="text-muted-foreground truncate">{s.name}</span>
-              {s.sector && (
-                <span className="ml-auto text-[10px] text-muted-foreground bg-muted/60 rounded px-1.5 py-0.5">
-                  {s.sector}
-                </span>
-              )}
-            </button>
+      {/* Live quote preview */}
+      {!isRunning && debouncedSymbol && debouncedSymbol.length >= 1 && !isMulti && (
+        <QuotePreview symbol={debouncedSymbol} />
+      )}
+
+      {/* Multi-ticker preview chips */}
+      {isMulti && !isRunning && (
+        <div className="cmd-multi-chips">
+          <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
+            Will queue
+          </span>
+          {parsedSymbols.map((s) => (
+            <span key={s} className="cmd-multi-chip">
+              {s}
+            </span>
           ))}
         </div>
       )}
 
+      {/* Rich suggestion dropdown */}
+      {showSuggestions && suggestions.length > 0 && !isRunning && !isMulti && (
+        <div className="cmd-suggestions" role="listbox">
+          {suggestions.map((s, i) => {
+            const conv = getConviction(s.conviction);
+            const isFocused = i === focusedIndex;
+            return (
+              <button
+                key={s.symbol}
+                type="button"
+                role="option"
+                aria-selected={isFocused}
+                onMouseDown={(e) => e.preventDefault()}
+                onMouseEnter={() => setFocusedIndex(i)}
+                onClick={() => {
+                  setInput(s.symbol);
+                  setShowSuggestions(false);
+                  setFocusedIndex(-1);
+                  setTimeout(() => onTrigger(s.symbol), 0);
+                }}
+                className={cn(
+                  "cmd-suggestion-row",
+                  isFocused && "cmd-suggestion-row--focused"
+                )}
+              >
+                <span className="cmd-suggestion-row__symbol">{s.symbol}</span>
+                <span className="cmd-suggestion-row__name">{s.name}</span>
+                {s.conviction && (
+                  <span
+                    className={cn("cmd-suggestion-row__conviction", conv.text)}
+                  >
+                    {conv.label}
+                  </span>
+                )}
+                {s.sector && (
+                  <span className="cmd-suggestion-row__sector">{s.sector}</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Recent with conviction badges */}
       {showRecents && !isRunning && recentSymbols.length > 0 && !input && (
-        <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
-          <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
-            Recent
+        <div className="cmd-recents">
+          <span className="cmd-recents__label">Recent</span>
+          {recentSymbols.map((s) => {
+            const rating = convictionMap.get(s);
+            const conv = getConviction(rating);
+            return (
+              <button
+                key={s}
+                type="button"
+                onClick={() => {
+                  setInput(s);
+                  onTrigger(s);
+                }}
+                className="cmd-recent-chip tap-scale"
+              >
+                {rating && (
+                  <span
+                    className="cmd-recent-chip__dot"
+                    style={{
+                      background:
+                        rating === "STRONG_BUY"
+                          ? "#10b981"
+                          : rating === "BUY"
+                            ? "#34d399"
+                            : rating === "HOLD"
+                              ? "#f59e0b"
+                              : rating === "SELL"
+                                ? "#ef4444"
+                                : rating === "UNDERWEIGHT"
+                                  ? "#f97316"
+                                  : "#94a3b8",
+                    }}
+                  />
+                )}
+                {s}
+                {rating && (
+                  <span className={cn("cmd-recent-chip__label", conv.text)}>
+                    {conv.label}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Discover quick picks */}
+      {isLg && !isRunning && !input && discoverPicks && discoverPicks.length > 0 && (
+        <div className="cmd-discover-picks">
+          <span className="cmd-discover-picks__label">
+            <Zap className="h-3 w-3 text-accent" />
+            From Discover
           </span>
-          {recentSymbols.map((s) => (
-            <button
-              key={s}
-              type="button"
-              onClick={() => {
-                setInput(s);
-                onTrigger(s);
-              }}
-              className="rounded-md border border-border/60 bg-card px-2.5 py-1 text-[11px] font-semibold text-foreground/80 transition-colors hover:bg-muted tap-scale"
-            >
-              {s}
-            </button>
-          ))}
+          <div className="cmd-discover-picks__list">
+            {discoverPicks.slice(0, 6).map((pick) => (
+              <button
+                key={pick.symbol}
+                type="button"
+                onClick={() => {
+                  setInput(pick.symbol);
+                  onTrigger(pick.symbol);
+                }}
+                className="cmd-discover-chip tap-scale"
+              >
+                <span className="cmd-discover-chip__symbol">{pick.symbol}</span>
+                {pick.score != null && (
+                  <span className="cmd-discover-chip__score">{pick.score}</span>
+                )}
+              </button>
+            ))}
+            {discoverPicks.length > 6 && onQueueMultiple && (
+              <button
+                type="button"
+                onClick={() =>
+                  onQueueMultiple(discoverPicks.map((p) => p.symbol))
+                }
+                className="cmd-discover-chip cmd-discover-chip--all tap-scale"
+              >
+                Queue all {discoverPicks.length}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Keyboard shortcut hints */}
+      {isLg && !isRunning && !input && (
+        <div className="cmd-shortcuts">
+          <span><kbd>/</kbd> focus</span>
+          <span><kbd>Enter</kbd> analyze</span>
+          <span><kbd>,</kbd> multi-queue</span>
+          <span><kbd>Esc</kbd> dismiss</span>
         </div>
       )}
     </div>

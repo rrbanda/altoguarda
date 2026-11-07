@@ -11,7 +11,14 @@ import {
   Cell,
   ReferenceLine,
 } from "recharts";
-import { Card, CardTitle } from "@/components/ui/Card";
+import { ChartCard } from "@/components/ui/ChartCard";
+import {
+  CHART_TOOLTIP,
+  CHART_TOOLTIP_LABEL,
+  CHART_GRID,
+  CHART_AXIS,
+  CHART_MARGIN,
+} from "@/lib/chart/recharts-theme";
 
 interface RDistributionProps {
   trades: { rMultiple: number }[];
@@ -20,7 +27,6 @@ interface RDistributionProps {
 export function RDistribution({ trades }: RDistributionProps) {
   if (trades.length === 0) return null;
 
-  // Bucket trades into R-multiple ranges
   const buckets = new Map<string, { range: string; count: number; isPositive: boolean }>();
   const ranges = [
     { label: "< -2R", min: -Infinity, max: -2, isPositive: false },
@@ -49,48 +55,37 @@ export function RDistribution({ trades }: RDistributionProps) {
   const data = Array.from(buckets.values());
 
   return (
-    <Card>
-      <CardTitle>R-Multiple Distribution</CardTitle>
-      <div className="mt-4 h-[200px]">
-        <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={data} margin={{ top: 4, right: 4, left: 4, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-            <XAxis
-              dataKey="range"
-              tick={{ fontSize: 9, fill: "var(--text-muted)" }}
-              tickLine={false}
-              axisLine={false}
-            />
-            <YAxis
-              tick={{ fontSize: 10, fill: "var(--text-muted)" }}
-              tickLine={false}
-              axisLine={false}
-              allowDecimals={false}
-              width={30}
-            />
-            <RechartsTooltip
-              contentStyle={{
-                background: "var(--bg-card)",
-                border: "1px solid var(--border)",
-                borderRadius: "12px",
-                fontSize: "12px",
-                boxShadow: "var(--shadow-lg)",
-              }}
-              formatter={(value) => [`${value} trades`, "Count"]}
-            />
-            <ReferenceLine x="0R to 1R" stroke="var(--border)" strokeDasharray="3 3" />
-            <Bar dataKey="count" radius={[6, 6, 0, 0]} maxBarSize={40}>
-              {data.map((entry, idx) => (
-                <Cell
-                  key={idx}
-                  fill={entry.isPositive ? "var(--color-profit)" : "var(--color-loss)"}
-                  opacity={0.8}
-                />
-              ))}
-            </Bar>
-          </BarChart>
-        </ResponsiveContainer>
-      </div>
-    </Card>
+    <ChartCard title="R-Multiple Distribution" height="h-[200px]">
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={data} margin={CHART_MARGIN}>
+          <CartesianGrid {...CHART_GRID} vertical={false} />
+          <XAxis
+            dataKey="range"
+            {...CHART_AXIS}
+            tick={{ fontSize: 9, fill: "var(--text-muted)" }}
+          />
+          <YAxis
+            {...CHART_AXIS}
+            allowDecimals={false}
+            width={30}
+          />
+          <RechartsTooltip
+            contentStyle={CHART_TOOLTIP}
+            labelStyle={CHART_TOOLTIP_LABEL}
+            formatter={(value) => [`${value} trades`, "Count"]}
+          />
+          <ReferenceLine x="0R to 1R" stroke="var(--border)" strokeDasharray="3 3" />
+          <Bar dataKey="count" radius={[6, 6, 0, 0]} maxBarSize={40}>
+            {data.map((entry, idx) => (
+              <Cell
+                key={idx}
+                fill={entry.isPositive ? "var(--color-profit)" : "var(--color-loss)"}
+                opacity={0.8}
+              />
+            ))}
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    </ChartCard>
   );
 }

@@ -31,6 +31,7 @@ import {
   type PriceSource,
 } from "@/lib/chart/sync";
 import { parsePlanEntryMid, parsePlanPrice } from "@/lib/chart/plan-levels";
+import { OVERLAY_COLORS } from "@/lib/chart/colors";
 
 function scoreColor(score: number): string {
   if (score >= 80) return "text-profit";
@@ -219,7 +220,7 @@ export function CandidateDetailPanel({
       out.push({
         id: "sma50",
         title: "SMA50",
-        color: "rgba(59, 130, 246, 0.85)",
+        color: OVERLAY_COLORS.sma50(),
         data: sma50Series,
         lineWidth: 1,
         style: "solid",
@@ -229,7 +230,7 @@ export function CandidateDetailPanel({
       out.push({
         id: "sma200",
         title: "SMA200",
-        color: "rgba(168, 85, 247, 0.75)",
+        color: OVERLAY_COLORS.sma200(),
         data: sma200Series,
         lineWidth: 1,
         style: "dashed",
@@ -262,7 +263,7 @@ export function CandidateDetailPanel({
       if (!entryNearPivot) {
         lines.push({
           price: entryNum,
-          color: "#f59e0b",
+          color: OVERLAY_COLORS.entry(),
           label: "Entry",
           style: "solid",
         });
@@ -377,7 +378,7 @@ export function CandidateDetailPanel({
       );
       onMutate?.();
       if (result?.proposalId) {
-        router.push(`/approvals`);
+        router.push(`/proposals?tab=pending`);
       }
     } catch (err) {
       setExecMsg(err instanceof Error ? err.message : "Execute failed");

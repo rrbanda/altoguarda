@@ -1,27 +1,32 @@
 "use client";
 
+import { useMemo } from "react";
 import { StatusStrip } from "@/components/overview/StatusStrip";
-import { OverviewShell } from "@/components/overview/OverviewShell";
-import type { OverviewTabId } from "@/components/overview/OverviewShell";
-import { PortfolioTab } from "@/components/overview/PortfolioTab";
-import { OrdersTab } from "@/components/overview/OrdersTab";
-import { RiskTab } from "@/components/overview/RiskTab";
-import { BriefingsTab } from "@/components/overview/BriefingsTab";
-import { ActivityTab } from "@/components/overview/ActivityTab";
+import { CommandCenter } from "@/components/overview/CommandCenter";
+import type { AttentionItem } from "@/components/overview/AttentionQueue";
+import type { GlancePosition } from "@/components/overview/PositionsGlance";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useAccount } from "@/lib/hooks/use-account";
 import { usePositions } from "@/lib/hooks/use-positions";
+import { useTrackedPositions } from "@/lib/hooks/use-tracked-positions";
 import { useRisk } from "@/lib/hooks/use-risk";
 import { useAlerts } from "@/lib/hooks/use-alerts";
 import { useProposals } from "@/lib/hooks/use-proposals";
-import { Zap } from "lucide-react";
-import type {
-  RegimeData,
-  CircuitBreaker,
-  Position,
-  MarketRegime,
-  Alert,
-} from "@/types/trading";
+import { usePerformanceStats } from "@/lib/hooks/use-performance";
+import { useDiscoverPipeline } from "@/lib/hooks/use-discover-pipeline";
+import { useReflections } from "@/lib/hooks/use-reflections";
+import { useQuotes } from "@/lib/hooks/use-quotes";
+import { useAgentStatus } from "@/lib/hooks/use-agent-status";
+import { useLatestBriefing } from "@/lib/hooks/use-briefings";
+import type { MarketRegime, CircuitBreaker } from "@/types/trading";
+import {
+  Zap,
+  ShieldAlert,
+  AlertTriangle,
+  Clock,
+  FileText,
+  Bell,
+} from "lucide-react";
 
 function num(v: unknown): number {
   if (typeof v === "number") return v;
@@ -33,96 +38,41 @@ function num(v: unknown): number {
 }
 
 export default function OverviewPage() {
-  const {
-    data: account,
-    isLoading: accountLoading,
-    error: accountError,
-  } = useAccount();
-  const {
-    data: posData,
-    isLoading: posLoading,
-    error: posError,
-  } = usePositions();
-  const {
-    data: riskData,
-    isLoading: riskLoading,
-    error: riskError,
-  } = useRisk();
-  const {
-    data: alertsData,
-    isLoading: alertsLoading,
-    error: alertsError,
-  } = useAlerts({ limit: 20 });
+  const { data: account, isLoading: accountLoading, error: accountError } =
+    useAccount();
+  const { data: posData, isLoading: posLoading, error: posError } =
+    usePositions();
+  const { data: trackedData } = useTrackedPositions("OPEN");
+  const { data: riskData, isLoading: riskLoading, error: riskError } =
+    useRisk();
+  const { data: alertsData, isLoading: alertsLoading, error: alertsError } =
+    useAlerts({ limit: 20, acknowledged: false });
   const { data: proposalsData } = useProposals({ status: "PENDING" });
+  const { data: perfData } = usePerformanceStats();
+  const { counts: pipelineCounts } = useDiscoverPipeline();
+  const { data: reflectionsData } = useReflections({
+    status: "SETTLED",
+    limit: 1,
+  });
+  const { data: quotesData } = useQuotes(["SPY", "QQQ"]);
 
-  const isLoading =
-    accountLoading || posLoading || riskLoading || alertsLoading;
+  const isLoading = accountLoading || posLoading || riskLoading || alertsLoading;
   const hasError = accountError || posError || riskError || alertsError;
 
-  /* ── Derive data ──────────────────────────────────────────── */
-
-  const positions: Position[] = (posData?.positions ?? []).map(
-    (p, idx) => ({
-      id: idx,
-      symbol: p.symbol,
-      companyName: p.companyName || p.symbol,
-      quantity: num(p.quantity),
-      avgEntryPrice: num(p.avgEntryPrice),
-      currentPrice: num(p.currentPrice),
-      entryDate: "",
-      setupType: "VCP" as const,
-      regimeAtEntry: "RISK_ON" as const,
-      initialRisk: num(p.avgEntryPrice) * 0.07,
-      currentStop: num(p.avgEntryPrice) * 0.93,
-      stopMethod: "INITIAL" as const,
-      targetPrice: num(p.avgEntryPrice) * 1.2,
-      status: "OPEN" as const,
-      managedBy: "altoguarda" as const,
-      broker: "ibkr" as const,
-      unrealizedPnl: num(p.unrealizedPnl),
-      unrealizedPnlPct: num(p.unrealizedPnlPct),
-      rMultiple:
-        num(p.unrealizedPnl) / (num(p.avgEntryPrice) * 0.07 || 1),
-      daysHeld: 0,
-      timeStopDays: 20,
-    })
-  );
+  /* ── Derived values ──────────────────────────────────── */
 
   const equity = num(account?.equity);
-  const buyingPower = account?.buyingPower ? num(account.buyingPower) : undefined;
-  const todayPnl =
-    num(account?.dailyPnl) ||
-    positions.reduce((sum, p) => sum + p.unrealizedPnl, 0);
-  const todayPnlPct =
-    num(account?.dailyPnlPct) ||
-    (equity > 0 ? (todayPnl / equity) * 100 : 0);
-  const previousClose = equity - todayPnl;
+  const todayPnl = num(account?.dailyPnl);
+  const todayPnlPct = num(account?.dailyPnlPct);
 
   const rawRegime = riskData?.regime;
-  const regimeData: RegimeData = {
-    current: (rawRegime?.regime as MarketRegime) ?? "MODERATE",
-    spyChange: num(rawRegime?.spyChange),
-    qqqChange: 0,
-    iwmChange: 0,
-    vix: num(rawRegime?.vixLevel),
-    vixTrend: [],
-    breadthAbove200: 0,
-    breadthAbove50: 0,
-    sectorParticipation: 0,
-    totalSectors: 11,
-    lastUpdated: rawRegime?.updatedAt ?? "",
-  };
+  const regime = (rawRegime?.regime as MarketRegime) ?? "MODERATE";
+  const vix = num(rawRegime?.vixLevel);
 
-  const circuitBreakers: CircuitBreaker[] = (
-    riskData?.circuitBreakers ?? []
-  ).map(
-    (cb: {
-      name: string;
-      status: string;
-      current: unknown;
-      limit: unknown;
-      message?: string;
-    }) => ({
+  const rawBreakers = riskData?.circuitBreakers ?? [];
+
+  const circuitBreakers: CircuitBreaker[] = rawBreakers.map(
+    (cb) => ({
       name: cb.name,
       label: cb.name
         .replace(/_/g, " ")
@@ -145,24 +95,222 @@ export default function OverviewPage() {
     })
   );
 
-  const alerts = (alertsData?.alerts ?? []) as Alert[];
-  const pendingCount = Array.isArray(proposalsData?.proposals)
-    ? proposalsData.proposals.length
-    : 0;
-
-  const heatBreaker = circuitBreakers.find((b) =>
-    b.name.includes("heat")
-  );
-  const heatCurrent = heatBreaker?.currentValue ?? 0;
+  const heatBreaker = rawBreakers.find((b) => b.name.includes("heat"));
+  const heatCurrent = num(heatBreaker?.current);
   const heatMax =
-    heatBreaker?.threshold ??
-    (regimeData.current === "RISK_ON"
-      ? 3.0
-      : regimeData.current === "MODERATE"
-        ? 2.0
-        : 1.0);
+    num(heatBreaker?.limit) ||
+    (regime === "RISK_ON" ? 3.0 : regime === "MODERATE" ? 2.0 : 1.0);
 
-  /* ── Loading ──────────────────────────────────────────────── */
+  const pendingProposals = (proposalsData?.proposals ?? []) as Array<
+    Record<string, unknown>
+  >;
+
+  const alerts = (alertsData?.alerts ?? []) as Array<{
+    id: number;
+    severity: string;
+    title: string;
+    message: string;
+    actionHref?: string;
+    acknowledged: boolean;
+  }>;
+  const unacknowledgedAlerts = alerts.filter((a) => !a.acknowledged);
+
+  const perfStats = perfData as
+    | {
+        totalTrades: number;
+        winRate: number;
+        avgRMultiple: number;
+      }
+    | undefined;
+
+  const winRate = perfStats?.totalTrades ? perfStats.winRate * 100 : null;
+  const avgR = perfStats?.totalTrades ? perfStats.avgRMultiple : null;
+  const totalTrades = perfStats?.totalTrades ?? null;
+
+  const spyQuote =
+    quotesData?.quotes?.find((q) => q.symbol === "SPY") ?? null;
+  const qqqQuote =
+    quotesData?.quotes?.find((q) => q.symbol === "QQQ") ?? null;
+
+  /* ── Position merge ──────────────────────────────────── */
+
+  const mergedPositions = useMemo(() => {
+    const brokerPos = posData?.positions ?? [];
+    const tracked = trackedData?.positions ?? [];
+
+    return brokerPos.map((bp) => {
+      const tp = tracked.find((t) => t.symbol === bp.symbol);
+      const currentPrice = num(bp.currentPrice);
+      const currentStop = tp ? num(tp.currentStop) : 0;
+      const stopDistancePct =
+        currentStop > 0 && currentPrice > 0
+          ? ((currentPrice - currentStop) / currentPrice) * 100
+          : null;
+
+      return {
+        symbol: bp.symbol,
+        setupType: tp?.setupType ?? "SEPA",
+        unrealizedPnl: num(bp.unrealizedPnl),
+        unrealizedPnlPct: num(bp.unrealizedPnlPct),
+        rMultiple: tp
+          ? num(tp.rMultiple)
+          : num(bp.unrealizedPnl) /
+            Math.max(num(bp.avgEntryPrice) * 0.07, 1),
+        stopDistancePct,
+        daysHeld: tp ? daysBetween(tp.entryDate) : 0,
+        timeStopDays: tp?.timeStopDays ?? 20,
+      };
+    });
+  }, [posData, trackedData]);
+
+  /* ── Glance positions for table ──────────────────────── */
+
+  const glancePositions: GlancePosition[] = useMemo(
+    () =>
+      mergedPositions.map((p) => ({
+        symbol: p.symbol,
+        setupType: p.setupType,
+        unrealizedPnl: p.unrealizedPnl,
+        unrealizedPnlPct: p.unrealizedPnlPct,
+        rMultiple: p.rMultiple,
+        stopDistancePct: p.stopDistancePct,
+        daysHeld: p.daysHeld,
+        timeStopDays: p.timeStopDays,
+      })),
+    [mergedPositions]
+  );
+
+  /* ── Attention queue ─────────────────────────────────── */
+
+  const attentionItems: AttentionItem[] = useMemo(() => {
+    const items: AttentionItem[] = [];
+
+    for (const cb of rawBreakers) {
+      if (cb.status === "TRIGGERED") {
+        items.push({
+          id: `cb-${cb.name}`,
+          severity: "critical",
+          type: "circuit_breaker",
+          icon: ShieldAlert,
+          title: cb.name
+            .replace(/_/g, " ")
+            .replace(/\b\w/g, (c) => c.toUpperCase()),
+          subtitle: `Limit reached: ${num(cb.current)} / ${num(cb.limit)}`,
+          actionHref: "/risk",
+        });
+      }
+    }
+
+    for (const pos of mergedPositions) {
+      if (pos.stopDistancePct == null) {
+        items.push({
+          id: `nostop-${pos.symbol}`,
+          severity: "critical",
+          type: "missing_stop",
+          icon: ShieldAlert,
+          title: `No stop-loss: ${pos.symbol}`,
+          subtitle: "Priority-1 risk — set a stop immediately",
+          actionHref: "/positions",
+        });
+      } else if (pos.stopDistancePct < 2) {
+        items.push({
+          id: `stop-${pos.symbol}`,
+          severity: "critical",
+          type: "near_stop",
+          icon: AlertTriangle,
+          title: `${pos.symbol} stop ${pos.stopDistancePct.toFixed(1)}% away`,
+          subtitle: "Prepare for potential exit",
+          actionHref: "/positions",
+        });
+      } else if (pos.stopDistancePct < 5) {
+        items.push({
+          id: `stop-${pos.symbol}`,
+          severity: "warning",
+          type: "approaching_stop",
+          icon: AlertTriangle,
+          title: `${pos.symbol} approaching stop`,
+          subtitle: `${pos.stopDistancePct.toFixed(1)}% from stop`,
+          actionHref: "/positions",
+        });
+      }
+
+      if (
+        pos.timeStopDays != null &&
+        pos.timeStopDays > 0 &&
+        pos.daysHeld != null &&
+        pos.daysHeld >= pos.timeStopDays
+      ) {
+        items.push({
+          id: `ts-${pos.symbol}`,
+          severity: "warning",
+          type: "time_stop",
+          icon: Clock,
+          title: `${pos.symbol} time stop expired`,
+          subtitle: `Day ${pos.daysHeld} of ${pos.timeStopDays}`,
+          actionHref: "/positions",
+        });
+      } else if (
+        pos.timeStopDays != null &&
+        pos.timeStopDays > 0 &&
+        pos.daysHeld != null &&
+        pos.timeStopDays - pos.daysHeld <= 3 &&
+        pos.timeStopDays - pos.daysHeld > 0
+      ) {
+        items.push({
+          id: `ts-${pos.symbol}`,
+          severity: "warning",
+          type: "time_stop",
+          icon: Clock,
+          title: `${pos.symbol} time stop in ${pos.timeStopDays - pos.daysHeld}d`,
+          subtitle: `Day ${pos.daysHeld} of ${pos.timeStopDays}`,
+          actionHref: "/positions",
+        });
+      }
+    }
+
+    for (const p of pendingProposals) {
+      items.push({
+        id: `prop-${p.proposalId ?? p.id}`,
+        severity: "warning",
+        type: "proposal",
+        icon: FileText,
+        title: `Proposal: ${p.symbol} ${p.side ?? "BUY"}`,
+        subtitle:
+          ((p.rationale as string)?.slice(0, 80) ||
+            `${p.setupType} setup`) ??
+          "",
+        actionHref: "/proposals?tab=pending",
+      });
+    }
+
+    for (const a of unacknowledgedAlerts) {
+      items.push({
+        id: `alert-${a.id}`,
+        severity:
+          a.severity === "CRITICAL"
+            ? "critical"
+            : a.severity === "WARNING"
+              ? "warning"
+              : "info",
+        type: "alert",
+        icon: Bell,
+        title: a.title,
+        subtitle: a.message?.slice(0, 80) ?? "",
+        actionHref: a.actionHref || "/alerts",
+      });
+    }
+
+    const order = { critical: 0, warning: 1, info: 2 } as const;
+    items.sort((a, b) => order[a.severity] - order[b.severity]);
+
+    return items.slice(0, 8);
+  }, [rawBreakers, mergedPositions, pendingProposals, unacknowledgedAlerts]);
+
+  /* ── Latest reflection ───────────────────────────────── */
+
+  const latestRef = reflectionsData?.reflections?.[0];
+
+  /* ── Loading ─────────────────────────────────────────── */
 
   if (isLoading) {
     return (
@@ -173,23 +321,22 @@ export default function OverviewPage() {
           <Skeleton className="h-4 w-32" />
           <Skeleton className="h-4 w-24" />
         </div>
-        <div className="flex items-center gap-1 px-4 h-11 border-b border-border">
-          {[1, 2, 3, 4, 5].map((i) => (
-            <Skeleton key={i} className="h-7 w-20 rounded-lg" />
-          ))}
-        </div>
-        <div className="flex-1 p-4 grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-4">
-          <Skeleton className="h-48 rounded-xl" />
-          <div className="space-y-3">
-            <Skeleton className="h-24 rounded-xl" />
-            <Skeleton className="h-24 rounded-xl" />
+        <div className="flex-1 p-4 space-y-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+            {[1, 2, 3, 4, 5].map((i) => (
+              <Skeleton key={i} className="h-28 rounded-xl" />
+            ))}
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-[3fr_2fr] gap-6">
+            <Skeleton className="h-48 rounded-xl" />
+            <Skeleton className="h-48 rounded-xl" />
           </div>
         </div>
       </div>
     );
   }
 
-  /* ── Error ──────────────────────────────────────────────── */
+  /* ── Error ───────────────────────────────────────────── */
 
   if (hasError) {
     return (
@@ -213,72 +360,57 @@ export default function OverviewPage() {
     );
   }
 
-  /* ── Render ──────────────────────────────────────────────── */
+  /* ── Render ──────────────────────────────────────────── */
+
+  const pendingCount = pendingProposals.length;
 
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      {/* Persistent status strip */}
-      <StatusStrip
+    <div className="flex flex-col h-full overflow-y-auto">
+      <div className="sticky top-0 z-10">
+        <StatusStrip
+          equity={equity}
+          todayPnl={todayPnl}
+          todayPnlPct={todayPnlPct}
+          regime={regime}
+          heatCurrent={heatCurrent}
+          heatMax={heatMax}
+          positionCount={mergedPositions.length}
+          pendingCount={pendingCount}
+        />
+      </div>
+
+      <CommandCenter
         equity={equity}
         todayPnl={todayPnl}
         todayPnlPct={todayPnlPct}
-        regime={regimeData.current}
         heatCurrent={heatCurrent}
         heatMax={heatMax}
-        positionCount={positions.length}
-        pendingCount={pendingCount}
+        winRate={winRate}
+        avgR={avgR}
+        totalTrades={totalTrades}
+        attentionItems={attentionItems}
+        positions={glancePositions}
+        regime={regime}
+        spyQuote={spyQuote}
+        qqqQuote={qqqQuote}
+        vixLevel={vix}
+        circuitBreakers={circuitBreakers}
+        pipelineWatchlist={num(pipelineCounts.WATCHLIST)}
+        pipelineOnDeck={num(pipelineCounts.ON_DECK)}
+        pipelineActionable={num(pipelineCounts.ACTIONABLE)}
+        latestLesson={latestRef?.lesson ?? null}
+        latestLessonSymbol={latestRef?.symbol ?? null}
+        latestLessonSetupType={latestRef?.setupType ?? null}
+        latestLessonR={latestRef?.rMultiple ?? null}
+        latestLessonOutcome={latestRef?.thesisOutcome ?? null}
       />
-
-      {/* Tab shell + content */}
-      <OverviewShell
-        badges={{
-          portfolio: positions.length > 0 ? positions.length : undefined,
-          orders: pendingCount > 0 ? pendingCount : undefined,
-          risk: circuitBreakers.filter((b) => b.status === "TRIGGERED").length || undefined,
-        }}
-      >
-        {(activeTab: OverviewTabId) => {
-          switch (activeTab) {
-            case "portfolio":
-              return (
-                <PortfolioTab
-                  positions={positions}
-                  equity={equity}
-                  previousClose={previousClose}
-                  lastReconciled={account?.lastUpdated ?? ""}
-                  todayPnl={todayPnl}
-                  todayPnlPct={todayPnlPct}
-                  heatCurrent={heatCurrent}
-                  heatMax={heatMax}
-                  buyingPower={buyingPower}
-                />
-              );
-            case "orders":
-              return (
-                <OrdersTab
-                  pendingCount={pendingCount}
-                  unprotectedPositions={0}
-                />
-              );
-            case "risk":
-              return (
-                <RiskTab
-                  circuitBreakers={circuitBreakers}
-                  alerts={alerts}
-                  regime={regimeData}
-                  heatCurrent={heatCurrent}
-                  heatMax={heatMax}
-                  equity={equity}
-                  buyingPower={buyingPower}
-                />
-              );
-            case "briefings":
-              return <BriefingsTab />;
-            case "activity":
-              return <ActivityTab />;
-          }
-        }}
-      </OverviewShell>
     </div>
   );
+}
+
+function daysBetween(dateStr: string | null | undefined): number {
+  if (!dateStr) return 0;
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return 0;
+  return Math.floor((Date.now() - d.getTime()) / 86_400_000);
 }

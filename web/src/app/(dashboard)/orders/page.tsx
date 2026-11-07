@@ -5,8 +5,11 @@ import { cn, formatCurrency } from "@/lib/utils";
 import { TimeAgo } from "@/components/ui/TimeAgo";
 import { TableRowSkeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { ClipboardList } from "lucide-react";
+import { ClipboardList, ArrowRight } from "lucide-react";
+import Link from "next/link";
 import { useOrders } from "@/lib/hooks/use-orders";
+
+
 import type { Order, BracketRole, OrderStatus, ManagedBy, Broker, TradingMode, OrderSide, OrderType, TimeInForce } from "@/types/trading";
 
 const FILTER_TABS = ["All", "Active", "Filled", "Cancelled"] as const;
@@ -202,6 +205,19 @@ function OrderRow({
       <td className="px-4 py-3 text-sm text-muted-foreground">
         <TimeAgo timestamp={order.filledAt ?? order.createdAt} />
       </td>
+
+      {/* Action */}
+      <td className="px-2 py-3">
+        {order.status === "FILLED" && order.bracketRole === "ENTRY" && (
+          <Link
+            href={`/positions?symbol=${order.symbol}`}
+            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium text-accent hover:bg-accent/10 transition-colors"
+            title="View position"
+          >
+            Position <ArrowRight className="h-3 w-3" />
+          </Link>
+        )}
+      </td>
     </tr>
   );
 }
@@ -273,14 +289,15 @@ export default function OrdersPage() {
                 <th className="px-4 py-3 text-xs font-medium text-muted-foreground">Bracket</th>
                 <th className="px-4 py-3 text-xs font-medium text-muted-foreground">By</th>
                 <th className="px-4 py-3 text-xs font-medium text-muted-foreground">Time</th>
+                <th className="px-2 py-3" />
               </tr>
             </thead>
             <tbody>
-              <TableRowSkeleton cols={9} />
-              <TableRowSkeleton cols={9} />
-              <TableRowSkeleton cols={9} />
-              <TableRowSkeleton cols={9} />
-              <TableRowSkeleton cols={9} />
+              <TableRowSkeleton cols={10} />
+              <TableRowSkeleton cols={10} />
+              <TableRowSkeleton cols={10} />
+              <TableRowSkeleton cols={10} />
+              <TableRowSkeleton cols={10} />
             </tbody>
           </table>
         </div>
@@ -306,7 +323,10 @@ export default function OrdersPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Orders</h1>
+
+      <div className="flex items-center gap-3">
+        <h1 className="text-2xl font-bold">Orders</h1>
+      </div>
 
       {/* Filter tabs */}
       <div className="flex gap-1 rounded-lg bg-muted/50 p-1 w-fit">
@@ -371,6 +391,7 @@ export default function OrdersPage() {
                 <th className="px-4 py-3 text-xs font-medium text-muted-foreground">
                   Time
                 </th>
+                <th className="px-2 py-3" />
               </tr>
             </thead>
             <tbody>

@@ -18,6 +18,8 @@ export type WatchlistStatus =
   | "EXPIRED"
   | "REMOVED";
 
+export type WatchlistSource = "AGENT_SCAN" | "MANUAL";
+
 /** Add a symbol to watchlist */
 export async function addToWatchlist(params: {
   symbol: string;
@@ -27,7 +29,10 @@ export async function addToWatchlist(params: {
   alertPrice?: number;
   notes?: string;
   expiresAt?: Date;
+  source?: WatchlistSource;
+  discoverCandidateId?: number;
 }) {
+  const source = params.source ?? "MANUAL";
   const [item] = await db
     .insert(watchlist)
     .values({
@@ -39,6 +44,8 @@ export async function addToWatchlist(params: {
       notes: params.notes,
       expiresAt: params.expiresAt,
       status: "MONITORING",
+      source,
+      discoverCandidateId: params.discoverCandidateId,
     })
     .onConflictDoUpdate({
       target: watchlist.symbol,
@@ -49,11 +56,50 @@ export async function addToWatchlist(params: {
         alertPrice: params.alertPrice?.toFixed(4),
         notes: params.notes,
         status: "MONITORING",
+        source,
+        discoverCandidateId: params.discoverCandidateId,
       },
     })
     .returning();
 
   return item;
+}
+
+/** Bridge a discover candidate into the watchlist (returns null if no pivot price) */
+export async function bridgeDiscoverToWatchlist(candidate: {
+  id: number;
+  symbol: string;
+  companyName?: string | null;
+  setupType?: string | null;
+  pivotPrice?: string | null;
+  alertPrice?: string | null;
+  explanation?: string | null;
+}) {
+  const pivotPrice = candidate.pivotPrice ? parseFloat(candidate.pivotPrice) : null;
+  if (!pivotPrice || !Number.isFinite(pivotPrice)) return null;
+
+  const alertPrice = candidate.alertPrice ? parseFloat(candidate.alertPrice) : null;
+
+  return addToWatchlist({
+    symbol: candidate.symbol,
+    companyName: candidate.companyName ?? undefined,
+    setupType: candidate.setupType ?? undefined,
+    buyPoint: pivotPrice,
+    alertPrice: alertPrice && Number.isFinite(alertPrice) ? alertPrice : pivotPrice,
+    notes: candidate.explanation
+      ? `[Agent] ${candidate.explanation.slice(0, 200)}`
+      : "Auto-added from discover pipeline",
+    source: "AGENT_SCAN",
+    discoverCandidateId: candidate.id,
+  });
+}
+
+/** Expire watchlist entries linked to a discover candidate */
+export async function expireWatchlistForCandidate(candidateId: number): Promise<void> {
+  await db
+    .update(watchlist)
+    .set({ status: "EXPIRED" })
+    .where(eq(watchlist.discoverCandidateId, candidateId));
 }
 
 /** Update watchlist item */

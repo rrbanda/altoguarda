@@ -49,12 +49,11 @@ export function Header({ systemHealth, unreadAlerts }: HeaderProps) {
           </span>
         </Tooltip>
         <ModeBadge />
-        <div className="h-4 w-px bg-border" />
-        <AgentStatusButton />
       </div>
 
       {/* Right: Actions */}
       <div className="flex items-center gap-1">
+        <AgentStatusButton />
         {/* ⌘K Search hint */}
         <Tooltip content="Search (⌘K)">
           <button

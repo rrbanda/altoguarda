@@ -172,19 +172,15 @@ describe("evaluate-candidate prompt contract", () => {
     expect(EVALUATE_CANDIDATE_SYSTEM_PROMPT).toContain("explanation");
   });
 
-  it("user prompt includes pre-computed SEPA/base/pivot and required fields", () => {
+  it("user prompt includes pre-computed SEPA/base/pivot data", () => {
     const prompt = buildEnrichmentPrompt(
       minimalPreFilter(),
       { regime: "RISK_ON", scanGuidance: "Favor leaders" },
       { pivotPrice: 216.83, distanceToPivotPct: -8.46, volumeSignal: "ACCUMULATION" }
     );
-    expect(prompt).toContain("evaluate-candidate");
     expect(prompt).toContain("NVDA");
     expect(prompt).toContain("48/55");
     expect(prompt).toContain("7/8");
     expect(prompt).toContain("216.83");
-    expect(prompt).toContain('"explanation"');
-    expect(prompt).toContain("pivotPrice");
-    expect(prompt).toContain("Do NOT re-score SEPA");
   });
 });

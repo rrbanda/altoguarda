@@ -25,8 +25,12 @@ interface TradeReflection {
   benchmarkSymbol?: string;
   exitReason?: string;
   convictionAtEntry?: string;
+  entryDate?: string;
+  exitDate?: string;
   status: string;
   settledAt?: string;
+  retryCount?: number;
+  failedReason?: string;
   createdAt: string;
 }
 
@@ -53,7 +57,24 @@ interface SetupBreakdown {
   trades: number;
   winRate: number;
   avgR: number;
+  avgAlpha: number;
   topLesson: string | null;
+}
+
+interface RecentReflection {
+  tradeDate: string;
+  rMultiple: number;
+  rawReturn: number;
+  alphaReturn: number;
+  thesisOutcome: string | null;
+  symbol: string;
+}
+
+interface MonthlyR {
+  month: string;
+  totalR: number;
+  trades: number;
+  avgR: number;
 }
 
 interface SettlementStats {
@@ -72,6 +93,8 @@ interface SettlementStats {
   };
   avgAlpha: number;
   setupBreakdown: SetupBreakdown[];
+  recentReflections: RecentReflection[];
+  monthlyR: MonthlyR[];
 }
 
 export function useSettlementStats() {
@@ -92,4 +115,4 @@ export function useTriggerSettlement() {
   return useSWRMutation("/api/settlement/trigger", postTrigger);
 }
 
-export type { TradeReflection, SettlementStats, SetupBreakdown };
+export type { TradeReflection, SettlementStats, SetupBreakdown, RecentReflection, MonthlyR };

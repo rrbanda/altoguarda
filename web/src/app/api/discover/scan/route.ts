@@ -35,6 +35,7 @@ import {
 import { autoPromoteNearPivot } from "@/lib/services/discover-auto-promote";
 import {
   buildCandidateUniverse,
+  filterExcludedAssets,
   SPY_SYMBOL,
 } from "@/lib/services/universe-builder";
 import {
@@ -314,15 +315,21 @@ async function runScanPipeline(
   try {
     const activePipeline = await getActiveCandidates();
     const seen = new Set(universe.stocks.map((s) => s.symbol.toUpperCase()));
-    for (const c of activePipeline) {
-      const sym = c.symbol.toUpperCase();
-      if (seen.has(sym)) continue;
+    const existingSymbols = activePipeline
+      .map((c) => c.symbol.toUpperCase())
+      .filter((sym) => !seen.has(sym));
+    const excluded = await filterExcludedAssets(existingSymbols, broker);
+    for (const sym of existingSymbols) {
+      if (excluded.has(sym)) continue;
       seen.add(sym);
       universe.stocks.push({
         symbol: sym,
         source: "existing",
         sources: ["existing"],
       });
+    }
+    if (excluded.size > 0) {
+      console.log(`[scan/${scanId}] Excluded ${excluded.size} non-stock existing candidates: ${[...excluded].join(", ")}`);
     }
   } catch (err) {
     console.warn(`[scan/${scanId}] Could not merge active pipeline into universe:`, err);

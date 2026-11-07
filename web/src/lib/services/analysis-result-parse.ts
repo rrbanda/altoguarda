@@ -64,8 +64,13 @@ export function normalizeConviction(
     BUY: "BUY",
     OVERWEIGHT: "BUY",
     HOLD: "HOLD",
+    WAIT: "WAIT",
     UNDERWEIGHT: "UNDERWEIGHT",
     SELL: "SELL",
+    AVOID_NEW_LONG: "AVOID_NEW_LONG",
+    SHORT_CANDIDATE: "SHORT_CANDIDATE",
+    REVIEW_EXISTING: "REVIEW_EXISTING",
+    INCOMPLETE: "INCOMPLETE",
     REVIEW: "REVIEW",
   };
   return map[u] ?? null;

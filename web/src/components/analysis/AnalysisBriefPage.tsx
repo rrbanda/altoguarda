@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { Scale, FileSearch, Compass, ClipboardList, Target, Eye } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { ModeBadge } from "@/components/shell/ModeBadge";
+
 import {
   Dialog,
   DialogContent,
@@ -25,13 +26,18 @@ import { runToAnalysisEntry } from "@/lib/analysis/run-to-entry";
 import { fetcher } from "@/lib/api/fetcher";
 import type { TradingMode } from "@/types/trading";
 import useSWR from "swr";
-import { AnalysisCommandBar } from "./AnalysisCommandBar";
+import { useAnalysisQueue } from "@/lib/hooks/use-analysis-queue";
+import { AnalysisCommandBar, type DiscoverPick } from "./AnalysisCommandBar";
+import { AnalysisQueue } from "./AnalysisQueue";
 import { BriefEmpty } from "./BriefEmpty";
 import { BriefLive } from "./BriefLive";
-import { BriefVerdict } from "./BriefVerdict";
+import { BriefVerdict, BriefTradePlan, BriefConditions } from "./BriefVerdict";
+import { DRAFT_PLAN_BUYISH } from "@/lib/analysis/draft-plan-gate";
+import { normalizeConviction } from "@/lib/services/analysis-result-parse";
 import { BriefEvidence } from "./BriefEvidence";
 import { BriefArchive } from "./BriefArchive";
 import { BriefActions } from "./BriefActions";
+import { BriefRelated } from "./BriefRelated";
 import {
   PHASES,
   firstFilledPhase,
@@ -40,16 +46,91 @@ import {
   type PhaseKey,
 } from "./phases";
 
+function MainTab({
+  active,
+  onClick,
+  icon,
+  label,
+  badge,
+}: {
+  active: boolean;
+  onClick: () => void;
+  icon: ReactNode;
+  label: string;
+  badge?: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={active}
+      onClick={onClick}
+      className={cn(
+        "analysis-main-tab",
+        active && "analysis-main-tab--active"
+      )}
+    >
+      {icon}
+      <span>{label}</span>
+      {badge && (
+        <span className={cn(
+          "analysis-main-tab__badge",
+          active && "analysis-main-tab__badge--active"
+        )}>
+          {badge}
+        </span>
+      )}
+    </button>
+  );
+}
+
 export function AnalysisBriefPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { data: serverModeData } = useSWR<{ mode: string }>("/api/settings/mode", fetcher);
+  const { data: serverModeData } = useSWR<{ mode: string }>("/api/settings/mode", fetcher, {
+    onErrorRetry: () => {},
+  });
   const serverTradingMode: TradingMode =
     serverModeData?.mode?.toUpperCase() === "LIVE" ? "LIVE" : "PAPER";
   const { data, isLoading, mutate } = usePersistedAnalysisRuns();
   const { trigger: triggerAnalysis, isMutating: isTriggering } = useTriggerAnalysis();
   const { trigger: cancelAnalysis } = useCancelAnalysis();
   const { data: runsData } = useAnalysisRuns();
+
+  const queue = useAnalysisQueue();
+
+  interface CandidateRow {
+    symbol: string;
+    companyName?: string;
+    score?: number;
+    sector?: string;
+  }
+  const { data: candidatesData } = useSWR<{
+    candidates: {
+      watchlist: CandidateRow[];
+      onDeck: CandidateRow[];
+      actionable: CandidateRow[];
+    };
+  }>("/api/discover/candidates", fetcher, {
+    revalidateOnFocus: false,
+    dedupingInterval: 60_000,
+    onErrorRetry: () => {},
+  });
+
+  const discoverPicks = useMemo((): DiscoverPick[] => {
+    if (!candidatesData?.candidates) return [];
+    const { actionable = [], onDeck = [], watchlist = [] } = candidatesData.candidates;
+    return [...actionable, ...onDeck, ...watchlist]
+      .filter((c) => c.symbol && c.score != null)
+      .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+      .slice(0, 10)
+      .map((c) => ({
+        symbol: c.symbol,
+        companyName: c.companyName,
+        score: c.score,
+        sector: c.sector,
+      }));
+  }, [candidatesData]);
 
   const analyses = useMemo(() => {
     const rows = (data?.runs ?? []).map(runToAnalysisEntry);
@@ -71,6 +152,8 @@ export function AnalysisBriefPage() {
   );
   const [isDeleting, setIsDeleting] = useState(false);
   const [draftingPlan, setDraftingPlan] = useState(false);
+  const [mainTab, setMainTab] = useState<"decision" | "evidence" | "related">("decision");
+  const [decisionSubTab, setDecisionSubTab] = useState<"verdict" | "trade-plan" | "conditions">("verdict");
 
   const discoverHandoff = useMemo(
     () => !!(searchParams.get("setup") || searchParams.get("entry")),
@@ -143,6 +226,16 @@ export function AnalysisBriefPage() {
 
   const selected = analyses.find((a) => a.runId === selectedId) ?? null;
 
+  const isActionable = selected
+    ? DRAFT_PLAN_BUYISH.has(normalizeConviction(selected.convictionRating) ?? "")
+    : false;
+
+  useEffect(() => {
+    if (!isActionable && decisionSubTab !== "verdict") {
+      setDecisionSubTab("verdict");
+    }
+  }, [isActionable, decisionSubTab]);
+
   useEffect(() => {
     if (!selected || runningSymbol) return;
     if (activePhase && phaseHasData(selected, activePhase)) return;
@@ -154,14 +247,17 @@ export function AnalysisBriefPage() {
     async (symbol: string) => {
       try {
         setRunningSymbol(symbol);
+        queue.markRunning(symbol, "pending");
         const res = await triggerAnalysis({ symbol });
         if (res?.runId) {
           setActiveRunId(res.runId);
           setSelectedId(res.runId);
+          queue.markRunning(symbol, res.runId);
         }
       } catch (err: unknown) {
         setRunningSymbol(null);
         setActiveRunId(null);
+        queue.markFailed(symbol, err instanceof Error ? err.message : "Failed");
         const message = err instanceof Error ? err.message : "Analysis trigger failed";
         if (message.includes("not found")) {
           toast.error("Invalid ticker", { description: message, duration: 5000 });
@@ -176,13 +272,30 @@ export function AnalysisBriefPage() {
         }
       }
     },
-    [triggerAnalysis]
+    [triggerAnalysis, queue]
+  );
+
+  const handleQueueMultiple = useCallback(
+    (symbols: string[]) => {
+      queue.enqueue(symbols);
+      toast.success(`Queued ${symbols.length} symbols`, {
+        description: symbols.join(", "),
+      });
+      if (!runningSymbol && !isTriggering) {
+        const first = symbols[0];
+        if (first) {
+          void handleTriggerAnalysis(first);
+        }
+      }
+    },
+    [queue, runningSymbol, isTriggering, handleTriggerAnalysis]
   );
 
   const handleCancelAnalysis = useCallback(async () => {
     if (!runningSymbol) return;
     try {
       await cancelAnalysis({ symbol: runningSymbol });
+      queue.markFailed(runningSymbol, "Cancelled");
       setRunningSymbol(null);
       setActiveRunId(null);
       toast.info("Analysis cancelled", {
@@ -194,7 +307,9 @@ export function AnalysisBriefPage() {
         description: "Could not cancel the analysis. It may have already completed.",
       });
     }
-  }, [runningSymbol, cancelAnalysis, mutate]);
+  }, [runningSymbol, cancelAnalysis, mutate, queue]);
+
+  const advancingQueue = useRef(false);
 
   const handleLiveTerminal = useCallback(
     (result: {
@@ -205,11 +320,21 @@ export function AnalysisBriefPage() {
       error?: string | null;
     }) => {
       const rid = result.runId ?? activeRunId;
+      const finishedSymbol = runningSymbol;
       setRunningSymbol(null);
       if (rid) setSelectedId(rid);
       setActiveRunId(rid);
       setActivePhase(null);
       void mutate();
+
+      if (finishedSymbol) {
+        if (result.kind === "error") {
+          queue.markFailed(finishedSymbol, result.error ?? "Failed");
+        } else {
+          queue.markCompleted(finishedSymbol, result.convictionRating ?? undefined);
+        }
+      }
+
       if (result.kind === "error") {
         toast.error("Analysis failed", {
           description: result.error ?? "Brief ended with an error",
@@ -219,9 +344,29 @@ export function AnalysisBriefPage() {
           description: "Incomplete evidence — open the brief for details",
         });
       }
+
+      // Auto-advance queue: trigger next pending symbol after a short delay
+      if (!advancingQueue.current) {
+        advancingQueue.current = true;
+        setTimeout(() => {
+          advancingQueue.current = false;
+          const next = queue.nextPending();
+          if (next) {
+            toast.info(`Queue advancing`, {
+              description: `Starting analysis for ${next}…`,
+            });
+            void handleTriggerAnalysis(next);
+          }
+        }, 2000);
+      }
     },
-    [activeRunId, mutate]
+    [activeRunId, mutate, queue, runningSymbol, handleTriggerAnalysis]
   );
+
+  const handleCancelQueue = useCallback(() => {
+    queue.clearAll();
+    toast.info("Queue cleared");
+  }, [queue]);
 
   const handleDeleteConfirm = useCallback(async () => {
     if (!deleteTarget) return;
@@ -304,7 +449,7 @@ export function AnalysisBriefPage() {
     );
   }
 
-  const showEmptyLanding = !runningSymbol && analyses.length === 0;
+  const showEmptyLanding = !runningSymbol && analyses.length === 0 && queue.totalCount === 0;
   const showArchive = analyses.length > 0 && !showEmptyLanding;
 
   return (
@@ -332,13 +477,14 @@ export function AnalysisBriefPage() {
         <div className="analysis-stage-header__title-block">
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-2xl font-bold tracking-tight text-foreground">Analysis</h1>
-            <ModeBadge />
           </div>
           {!showEmptyLanding && (
             <p className="mt-1 text-sm text-muted-foreground hidden sm:block">
-              {runningSymbol
-                ? `Building brief · ${runningSymbol}`
-                : "Decision brief for one name"}
+              {queue.isActive
+                ? `Queue · ${queue.completedCount + queue.failedCount}/${queue.totalCount} done`
+                : runningSymbol
+                  ? `Building brief · ${runningSymbol}`
+                  : "Decision brief — enter one or multiple tickers"}
             </p>
           )}
         </div>
@@ -348,8 +494,10 @@ export function AnalysisBriefPage() {
               proposals={analyses}
               runningSymbol={runningSymbol}
               onTrigger={handleTriggerAnalysis}
+              onQueueMultiple={handleQueueMultiple}
               onCancel={handleCancelAnalysis}
               showRecents={false}
+              queueCount={queue.pendingCount}
             />
           </div>
         )}
@@ -360,7 +508,9 @@ export function AnalysisBriefPage() {
           proposals={analyses}
           runningSymbol={runningSymbol}
           onTrigger={handleTriggerAnalysis}
+          onQueueMultiple={handleQueueMultiple}
           onCancel={handleCancelAnalysis}
+          discoverPicks={discoverPicks}
         />
       ) : (
         <div
@@ -370,15 +520,30 @@ export function AnalysisBriefPage() {
           )}
         >
           {showArchive && (
-            <BriefArchive
-              entries={analyses}
-              selectedId={selectedId}
-              runningSymbol={runningSymbol}
-              onSelect={(runId) => {
-                setSelectedId(runId);
-                setActivePhase(null);
-              }}
-            />
+            <div className="analysis-archive-col">
+              <BriefArchive
+                entries={analyses}
+                selectedId={selectedId}
+                runningSymbol={runningSymbol}
+                onSelect={(runId) => {
+                  setSelectedId(runId);
+                  setActivePhase(null);
+                }}
+                onDelete={(runId, symbol) => setDeleteTarget({ id: runId, symbol })}
+              />
+              {queue.totalCount > 0 && (
+                <AnalysisQueue
+                  items={queue.items}
+                  pendingCount={queue.pendingCount}
+                  completedCount={queue.completedCount}
+                  failedCount={queue.failedCount}
+                  totalCount={queue.totalCount}
+                  onRemove={queue.remove}
+                  onClearCompleted={queue.clearCompleted}
+                  onCancelAll={handleCancelQueue}
+                />
+              )}
+            </div>
           )}
 
           <div className="analysis-main-stage">
@@ -390,73 +555,152 @@ export function AnalysisBriefPage() {
                 onTerminal={handleLiveTerminal}
               />
             ) : selected ? (
-              <div className="analysis-brief-split">
-                <div className="analysis-brief-split__decision">
-                  <BriefVerdict
-                    entry={selected}
-                    fromDiscover={discoverHandoff && selected.symbol === urlSymbol}
+              <div className="analysis-brief-tabbed">
+                {/* Top-level tabs: Decision | Evidence */}
+                <div className="analysis-main-tabs">
+                  <MainTab
+                    active={mainTab === "decision"}
+                    onClick={() => setMainTab("decision")}
+                    icon={<Scale className="h-4 w-4" />}
+                    label="Decision"
                   />
-                  <BriefActions
-                    entry={selected}
-                    serverTradingMode={serverTradingMode}
-                    rerunDisabled={!!runningSymbol}
-                    drafting={draftingPlan}
-                    onRerun={() => handleTriggerAnalysis(selected.symbol)}
-                    onDelete={() =>
-                      setDeleteTarget({ id: selected.runId, symbol: selected.symbol })
-                    }
-                    onDraft={async () => {
-                      try {
-                        setDraftingPlan(true);
-                        const res = await draftProposalFromRun(selected.runId);
-                        toast.success(
-                          res.alreadyExists ? "Already drafted" : "Draft proposal created",
-                          {
-                            description:
-                              res.message ??
-                              "Creates a proposal for your approval. Does not send an order.",
-                            action: {
-                              label: "Open",
-                              onClick: () =>
-                                router.push(
-                                  `/proposals?id=${encodeURIComponent(res.proposalId)}`
-                                ),
-                            },
-                          }
-                        );
-                        mutate();
-                        router.push(`/proposals?id=${encodeURIComponent(res.proposalId)}`);
-                      } catch (err) {
-                        toast.error("Draft Plan blocked", {
-                          description:
-                            err instanceof Error ? err.message : "Could not create proposal",
-                        });
-                      } finally {
-                        setDraftingPlan(false);
-                      }
-                    }}
+                  <MainTab
+                    active={mainTab === "evidence"}
+                    onClick={() => setMainTab("evidence")}
+                    icon={<FileSearch className="h-4 w-4" />}
+                    label="Evidence"
+                    badge={hasAnyAnalysis(selected) ? String(
+                      PHASES.filter(p => phaseHasData(selected, p.key)).length
+                    ) : undefined}
+                  />
+                  <MainTab
+                    active={mainTab === "related"}
+                    onClick={() => setMainTab("related")}
+                    icon={<Compass className="h-4 w-4" />}
+                    label="Related"
                   />
                 </div>
-                <div className="analysis-brief-split__evidence">
-                  {hasAnyAnalysis(selected) ? (
-                    <BriefEvidence
-                      entry={selected}
-                      activePhase={activePhase}
-                      onSelectPhase={setActivePhase}
-                    />
+
+                {/* Tab content */}
+                <div className="analysis-tab-panel">
+                  {mainTab === "decision" ? (
+                    <div className="analysis-tab-panel__decision">
+                      {/* Decision sub-tabs */}
+                      <div className="analysis-sub-tabs">
+                        <button
+                          type="button"
+                          className={cn("analysis-sub-tab", decisionSubTab === "verdict" && "analysis-sub-tab--active")}
+                          onClick={() => setDecisionSubTab("verdict")}
+                        >
+                          <Scale className="h-3.5 w-3.5" /> Verdict
+                        </button>
+                        {isActionable && (
+                          <button
+                            type="button"
+                            className={cn("analysis-sub-tab", decisionSubTab === "trade-plan" && "analysis-sub-tab--active")}
+                            onClick={() => setDecisionSubTab("trade-plan")}
+                          >
+                            <Target className="h-3.5 w-3.5" /> Trade Plan
+                          </button>
+                        )}
+                        {isActionable && (
+                          <button
+                            type="button"
+                            className={cn("analysis-sub-tab", decisionSubTab === "conditions" && "analysis-sub-tab--active")}
+                            onClick={() => setDecisionSubTab("conditions")}
+                          >
+                            <Eye className="h-3.5 w-3.5" /> Conditions
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Decision sub-tab content */}
+                      <div className="analysis-sub-panel">
+                        {decisionSubTab === "verdict" ? (
+                          <BriefVerdict
+                            entry={selected}
+                            fromDiscover={discoverHandoff && selected.symbol === urlSymbol}
+                          >
+                            <BriefActions
+                              entry={selected}
+                              serverTradingMode={serverTradingMode}
+                              rerunDisabled={!!runningSymbol}
+                              drafting={draftingPlan}
+                              onRerun={() => handleTriggerAnalysis(selected.symbol)}
+                              onDelete={() =>
+                                setDeleteTarget({ id: selected.runId, symbol: selected.symbol })
+                              }
+                              onDraft={async () => {
+                                try {
+                                  setDraftingPlan(true);
+                                  const res = await draftProposalFromRun(selected.runId);
+                                  toast.success(
+                                    res.alreadyExists ? "Already drafted" : "Draft proposal created",
+                                    {
+                                      description:
+                                        res.message ??
+                                        "Creates a proposal for your approval. Does not send an order.",
+                                      action: {
+                                        label: "Open",
+                                        onClick: () =>
+                                          router.push(
+                                            `/proposals?id=${encodeURIComponent(res.proposalId)}`
+                                          ),
+                                      },
+                                    }
+                                  );
+                                  mutate();
+                                  router.push(`/proposals?id=${encodeURIComponent(res.proposalId)}`);
+                                } catch (err) {
+                                  toast.error("Draft Plan blocked", {
+                                    description:
+                                      err instanceof Error ? err.message : "Could not create proposal",
+                                  });
+                                } finally {
+                                  setDraftingPlan(false);
+                                }
+                              }}
+                            />
+                          </BriefVerdict>
+                        ) : decisionSubTab === "trade-plan" ? (
+                          <BriefTradePlan entry={selected} />
+                        ) : (
+                          <BriefConditions entry={selected} />
+                        )}
+                      </div>
+                    </div>
+                  ) : mainTab === "evidence" ? (
+                    <div className="analysis-tab-panel__evidence">
+                      {hasAnyAnalysis(selected) ? (
+                        <BriefEvidence
+                          entry={selected}
+                          activePhase={activePhase}
+                          onSelectPhase={setActivePhase}
+                        />
+                      ) : (
+                        <div className="analysis-evidence-empty">
+                          <p className="text-[0.9375rem] text-muted-foreground">
+                            No evidence payload yet — re-run if this failed or timed out.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => handleTriggerAnalysis(selected.symbol)}
+                            disabled={!!runningSymbol}
+                            className="mt-4 inline-flex items-center gap-2 rounded-lg border border-border px-4 py-2.5 text-sm font-medium transition-colors hover:bg-muted/40 tap-scale disabled:opacity-50"
+                          >
+                            Re-run {selected.symbol}
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   ) : (
-                    <div className="analysis-evidence-empty">
-                      <p className="text-sm text-muted-foreground">
-                        No evidence payload yet — re-run if this failed or timed out.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => handleTriggerAnalysis(selected.symbol)}
-                        disabled={!!runningSymbol}
-                        className="mt-3 inline-flex items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm font-medium transition-colors hover:bg-muted/40 tap-scale disabled:opacity-50"
-                      >
-                        Re-run {selected.symbol}
-                      </button>
+                    <div className="analysis-tab-panel__related">
+                      <BriefRelated
+                        currentSymbol={selected.symbol}
+                        currentSector={selected.instrumentIdentity?.sector}
+                        candidates={discoverPicks}
+                        onAnalyze={handleTriggerAnalysis}
+                      />
                     </div>
                   )}
                 </div>

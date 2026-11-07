@@ -11,6 +11,8 @@
 
 import { NextRequest } from "next/server";
 import { allowRequest, clientAddress } from "@/lib/rate-limit";
+import { requireAuth } from "@/lib/api/auth-guard";
+import { HERMES_PROMPTS } from "@/lib/hermes-prompts.config";
 
 export const maxDuration = 120;
 
@@ -26,7 +28,9 @@ const RATE_LIMIT_WINDOW = parseInt(
   10
 );
 
-const SYSTEM_PROMPT = `You are the Altoguarda trading assistant running in ${process.env.TRADING_MODE ?? "PAPER"} mode. Help the user with portfolio status, market scanning, trade planning, risk analysis, and daily briefings. All trades require explicit human approval before execution.`;
+function systemPrompt() {
+  return HERMES_PROMPTS.chat.system(process.env.TRADING_MODE ?? "PAPER");
+}
 
 interface UIMessage {
   id: string;
@@ -35,6 +39,9 @@ interface UIMessage {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await requireAuth();
+  if (auth.error) return auth.error;
+
   if (
     !allowRequest(
       clientAddress(req),
@@ -71,7 +78,7 @@ async function agentApiMode(messages: UIMessage[]) {
   }
 
   const apiMessages: Array<{ role: string; content: string }> = [];
-  apiMessages.push({ role: "system", content: SYSTEM_PROMPT });
+  apiMessages.push({ role: "system", content: systemPrompt() });
 
   for (const msg of messages) {
     const content = msg.parts

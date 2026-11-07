@@ -16,7 +16,7 @@
  */
 
 import { getBroker } from "@/lib/broker";
-import type { MarketMover, MostActiveStock } from "@/lib/broker/types";
+import type { BrokerAdapter, MarketMover, MostActiveStock } from "@/lib/broker/types";
 
 /* ── Types ──────────────────────────────────────────────── */
 
@@ -51,13 +51,67 @@ const MAX_UNIVERSE_SIZE = 50; // Cap before pre-filtering
 /* ── Fallback universe for sparse broker data ──────────── */
 
 const FALLBACK_UNIVERSE = [
-  // Mega-cap tech (liquid, often in setups)
+  // Mega-cap tech
   "AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "META", "TSLA", "AMD",
   "AVGO", "CRM", "NFLX", "ADBE", "ORCL", "ASML",
-  // Large-cap non-tech (sector diversity)
-  "LLY", "UNH", "JPM", "V", "MA", "HD", "PG", "COST",
-  "ABBV", "MRK",
+  // Healthcare / Biotech
+  "LLY", "UNH", "ABBV", "MRK", "ISRG", "REGN",
+  // Financials
+  "JPM", "V", "MA", "GS", "AXP",
+  // Consumer / Retail
+  "HD", "COST", "PG", "SBUX", "NKE",
+  // Industrials / Energy
+  "GE", "CAT", "DE", "XOM", "SLB",
+  // Growth mid-cap (frequently form SEPA setups)
+  "CELH", "DUOL", "AXON", "CRWD", "PANW", "MELI", "DKNG",
+  "DASH", "TTD", "COIN",
 ] as const;
+
+// Cache last successful broker-sourced universe (survives off-hours)
+const cachedUniverse: { symbols: string[]; timestamp: number } = {
+  symbols: [],
+  timestamp: 0,
+};
+const CACHE_TTL_MS = 4 * 60 * 60 * 1000; // 4 hours
+
+/* ── ETF / Non-Common-Stock Filter ─────────────────────── */
+
+const EXCLUDED_NAME_PATTERNS = [
+  /\bETF\b/i,
+  /\bFund\b/i,
+  /\bTrust\b/i,
+  /\bProShares\b/i,
+  /\bDirexion\b/i,
+  /\biShares\b/i,
+  /\bSPDR\b/i,
+  /\bVanguard\b/i,
+  /\bInvesco\b/i,
+  /\b[23][Xx]\b/,
+  /\bBull\b/i,
+  /\bBear\b/i,
+  /\bLeveraged\b/i,
+  /\bInverse\b/i,
+  /\bUltra\b/i,
+];
+
+export async function filterExcludedAssets(
+  symbols: string[],
+  broker: BrokerAdapter,
+): Promise<Set<string>> {
+  const excluded = new Set<string>();
+  const checks = symbols.map(async (symbol) => {
+    try {
+      const info = await broker.getInstrument(symbol);
+      if (info.name && EXCLUDED_NAME_PATTERNS.some((p) => p.test(info.name!))) {
+        excluded.add(symbol);
+      }
+    } catch {
+      // If we can't fetch asset info, keep the symbol (fail open for scans)
+    }
+  });
+  await Promise.all(checks);
+  return excluded;
+}
 
 /* ── Builder ───────────────────────────────────────────── */
 
@@ -150,18 +204,56 @@ export async function buildCandidateUniverse(): Promise<UniverseBuildResult> {
     errors.push(`Most active: ${activeResult.reason}`);
   }
 
+  // Cache broker-sourced symbols for off-hours reuse
+  const brokerSourcedCount = seen.size;
+  if (brokerSourcedCount >= 10) {
+    cachedUniverse.symbols = Array.from(seen.keys());
+    cachedUniverse.timestamp = Date.now();
+    console.log(`[universe-builder] Cached ${cachedUniverse.symbols.length} broker-sourced symbols`);
+  }
+
   // Source 3: Fallback — supplement if broker returned sparse data
   if (seen.size < 15) {
-    console.log(
-      `[universe-builder] Only ${seen.size} candidates from broker, adding fallback stocks`
-    );
-    for (const sym of FALLBACK_UNIVERSE) {
-      if (seen.size >= MAX_UNIVERSE_SIZE) break;
-      if (!seen.has(sym)) {
-        addStock(sym, "fallback");
-        fallbackCount++;
+    // Try cached universe from last successful broker fetch first
+    const cacheAge = Date.now() - cachedUniverse.timestamp;
+    if (cachedUniverse.symbols.length > 0 && cacheAge < CACHE_TTL_MS) {
+      console.log(
+        `[universe-builder] Only ${seen.size} from broker, adding ${cachedUniverse.symbols.length} cached symbols (${Math.round(cacheAge / 60000)}min old)`
+      );
+      for (const sym of cachedUniverse.symbols) {
+        if (seen.size >= MAX_UNIVERSE_SIZE) break;
+        if (!seen.has(sym)) {
+          addStock(sym, "cached");
+          fallbackCount++;
+        }
       }
     }
+
+    // Still sparse? Add static fallback
+    if (seen.size < 15) {
+      console.log(
+        `[universe-builder] Only ${seen.size} candidates after cache, adding fallback stocks`
+      );
+      for (const sym of FALLBACK_UNIVERSE) {
+        if (seen.size >= MAX_UNIVERSE_SIZE) break;
+        if (!seen.has(sym)) {
+          addStock(sym, "fallback");
+          fallbackCount++;
+        }
+      }
+    }
+  }
+
+  // Filter out ETFs, leveraged products, and non-common-stock instruments
+  const allSymbols = Array.from(seen.keys());
+  const excluded = await filterExcludedAssets(allSymbols, broker);
+  if (excluded.size > 0) {
+    for (const sym of excluded) {
+      seen.delete(sym);
+    }
+    console.log(
+      `[universe-builder] Excluded ${excluded.size} non-stock instruments: ${[...excluded].join(", ")}`
+    );
   }
 
   const stocks = Array.from(seen.values()).slice(0, MAX_UNIVERSE_SIZE);

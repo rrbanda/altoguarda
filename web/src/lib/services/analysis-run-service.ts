@@ -13,6 +13,8 @@ import {
   extractAnalysisResultJson,
   normalizeConviction,
 } from "@/lib/services/analysis-result-parse";
+import { getBroker } from "@/lib/broker";
+import { computePositionSize } from "@/lib/services/risk-engine";
 
 export type { AnalysisResultPayload };
 export { extractAnalysisResultJson, normalizeConviction };
@@ -179,6 +181,24 @@ export async function draftProposalFromAnalysisRun(runId: string) {
   );
 
   if (entry == null || stop == null || target == null) {
+    try {
+      const broker = getBroker();
+      const [quote] = await broker.getQuotes([run.symbol]);
+      if (quote?.last && quote.last > 0) {
+        const price = quote.last;
+        const fallbackEntry = entry ?? price;
+        const fallbackStop = stop ?? +(price * 0.92).toFixed(2);
+        const risk = fallbackEntry - fallbackStop;
+        const fallbackTarget = target ?? +(fallbackEntry + risk * 2.5).toFixed(2);
+        console.warn(
+          `[draft-proposal] Using deterministic fallback levels for ${run.symbol}: ` +
+          `entry=$${fallbackEntry} stop=$${fallbackStop} target=$${fallbackTarget}`
+        );
+        return draftWithLevels(run, payload, conviction, fallbackEntry, fallbackStop, fallbackTarget, runId);
+      }
+    } catch (err) {
+      console.warn(`[draft-proposal] Fallback price fetch failed for ${run.symbol}:`, err);
+    }
     const err = new Error(
       "Missing entry/stop/target levels — re-run analysis with Discover plan context or include levels in the result JSON"
     );
@@ -186,8 +206,27 @@ export async function draftProposalFromAnalysisRun(runId: string) {
     throw err;
   }
 
-  const riskPerShare = Math.abs(entry - stop);
-  const quantity = Math.max(1, Math.floor(500 / Math.max(riskPerShare, 0.01)));
+  return draftWithLevels(run, payload, conviction, entry, stop, target, runId);
+}
+
+async function draftWithLevels(
+  run: Awaited<ReturnType<typeof getAnalysisRun>> & object,
+  payload: AnalysisResultPayload,
+  conviction: string,
+  entry: number,
+  stop: number,
+  target: number,
+  runId: string,
+) {
+  let equity = 0;
+  try {
+    const balances = await getBroker().getBalances();
+    equity = balances.equity;
+  } catch {
+    console.warn("[draft-proposal] Could not fetch account equity — using conservative sizing");
+  }
+
+  const { quantity } = computePositionSize({ equity, entryPrice: entry, stopPrice: stop });
 
   const identity = payload.instrumentIdentity as
     | { companyName?: string }

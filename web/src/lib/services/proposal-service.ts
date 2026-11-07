@@ -9,12 +9,14 @@ import { proposals, approvals } from "@/db/schema";
 import { eq, desc, and, lt } from "drizzle-orm";
 import { createHash } from "crypto";
 import { getBroker } from "@/lib/broker";
-import { computeHeat, computeConcentration, evaluateRiskGate, type RiskConfig, DEFAULT_RISK_CONFIG } from "./risk-engine";
+import { computeHeat, computeConcentration, computeDailyPnl, evaluateRiskGate, type RiskConfig, DEFAULT_RISK_CONFIG } from "./risk-engine";
 import { getCurrentRegime } from "./regime-classifier";
 import { getLatestConfig } from "./config-reader";
 import { positions as positionsTable } from "@/db/schema";
 import { submitBracketWithWal } from "./order-service";
 import { emitEvent } from "./event-emitter";
+import { isTradingAllowed } from "./trading-gate";
+import { logRiskEvent } from "./risk-events";
 
 const PROPOSAL_TTL_MINUTES = parseInt(
   process.env.APPROVAL_EXPIRY_MINUTES ?? "30",
@@ -37,6 +39,8 @@ export function computeApprovalHash(params: {
   targetPrice: string;
   quantity: number;
   proposalId: string;
+  accountId: string;
+  mode: string;
 }): string {
   const input = [
     params.proposalId,
@@ -46,6 +50,8 @@ export function computeApprovalHash(params: {
     params.stopPrice,
     params.targetPrice,
     params.quantity.toString(),
+    params.accountId,
+    params.mode,
   ].join("|");
 
   return createHash("sha256").update(input).digest("hex");
@@ -80,6 +86,12 @@ export async function createProposal(params: {
   /** Discover Phase E — link proposal back to pipeline candidate */
   discoverCandidateId?: number;
 }): Promise<{ proposalId: string; riskGateDecision: string; reasons: string[] }> {
+  // Trading gate check — fail if gate is closed (kill switch, etc.)
+  const gate = await isTradingAllowed();
+  if (!gate.allowed) {
+    return { proposalId: "", riskGateDecision: "BLOCK", reasons: [`Trading gate closed: ${gate.reason}`] };
+  }
+
   const broker = getBroker();
   const [balances, brokerPositions, regimeData, configData] = await Promise.all([
     broker.getBalances(),
@@ -114,6 +126,23 @@ export async function createProposal(params: {
       ? Math.abs(params.targetPrice - params.entryPrice) / riskPerShare
       : 0;
 
+  // Compute daily P&L and drawdown for full gate context
+  const { totalPnl: dailyPnl } = computeDailyPnl(brokerPositions);
+  let peakEquity = balances.equity;
+  try {
+    const { redis: redisClient } = await import("@/lib/redis");
+    const stored = await redisClient.get("risk:peak_equity");
+    if (stored) peakEquity = Math.max(parseFloat(stored), balances.equity);
+  } catch { /* non-fatal */ }
+  const drawdownPct = peakEquity > 0 ? (peakEquity - balances.equity) / peakEquity : 0;
+
+  // Sector exposure for gate
+  const sectorExposure = new Map<string, number>();
+  for (const p of localPositions) {
+    const sector = p.sector ?? "Unknown";
+    sectorExposure.set(sector, (sectorExposure.get(sector) ?? 0) + 1);
+  }
+
   // Evaluate risk gate
   const riskGate = evaluateRiskGate({
     proposalRisk: totalRisk,
@@ -124,6 +153,13 @@ export async function createProposal(params: {
     concentration,
     proposedSymbol: params.symbol,
     config: configData.config,
+    rewardToRisk,
+    tradeRiskPct: riskPct,
+    dailyPnl,
+    drawdownPct,
+    sectorExposure,
+    buyingPower: balances.buyingPower,
+    positionCost: params.entryPrice * params.quantity,
   });
 
   const expiresAt = new Date(Date.now() + PROPOSAL_TTL_MINUTES * 60 * 1000);
@@ -171,7 +207,7 @@ export async function createProposal(params: {
       analysisMetadata: params.analysisMetadata,
       discoverCandidateId: params.discoverCandidateId ?? null,
       expiresAt,
-      status: riskGate.decision === "ALLOW" ? "PENDING" : "BLOCKED",
+      status: riskGate.decision === "BLOCK" ? "BLOCKED" : "PENDING",
     })
     .returning();
 
@@ -180,6 +216,23 @@ export async function createProposal(params: {
     symbol: params.symbol,
     decision: riskGate.decision,
   });
+
+  await logRiskEvent(
+    riskGate.decision === "BLOCK" ? "GATE_BLOCK" : "GATE_ALLOW",
+    {
+      proposalId: proposal.proposalId,
+      decision: riskGate.decision,
+      heat: riskGate.heat,
+      heatAfter: riskGate.heatAfter,
+      reasons: riskGate.reasons,
+      checks: riskGate.checks.filter((c) => !c.passed),
+    },
+    {
+      symbol: params.symbol,
+      severity: riskGate.decision === "BLOCK" ? "WARNING" :
+        riskGate.decision === "REQUIRES_REVIEW" ? "WARNING" : "INFO",
+    }
+  );
 
   return {
     proposalId: proposal.proposalId,
@@ -209,6 +262,12 @@ export async function approveProposal(
     return { success: false, error: "Proposal has expired" };
   }
 
+  // Trading gate check
+  const gate = await isTradingAllowed();
+  if (!gate.allowed) {
+    return { success: false, error: `Trading gate closed: ${gate.reason}` };
+  }
+
   // Drift check — get current price
   try {
     const broker = getBroker();
@@ -228,7 +287,50 @@ export async function approveProposal(
     return { success: false, error: "Cannot verify current price for drift check" };
   }
 
-  // Compute approval hash
+  // Re-evaluate risk gate at approval time (conditions may have changed)
+  const broker = getBroker();
+  const account = await broker.getAccount();
+  const mode = process.env.TRADING_MODE ?? "PAPER";
+
+  try {
+    const [balances, brokerPositions, regimeData, configData] = await Promise.all([
+      broker.getBalances(),
+      broker.getPositions(),
+      getCurrentRegime(),
+      getLatestConfig(),
+    ]);
+    const localPositions = await db
+      .select()
+      .from(positionsTable)
+      .where(eq(positionsTable.status, "OPEN"));
+    const currentHeat = computeHeat(
+      localPositions.map((p) => ({
+        quantity: p.quantity,
+        avgEntryPrice: parseFloat(p.avgEntryPrice),
+        currentStop: parseFloat(p.currentStop),
+      })),
+      balances.equity
+    );
+    const concentration = computeConcentration(brokerPositions, balances.equity);
+    const riskPerShare = Math.abs(parseFloat(proposal.entryPrice) - parseFloat(proposal.stopPrice));
+    const riskGate = evaluateRiskGate({
+      proposalRisk: riskPerShare * proposal.quantity,
+      equity: balances.equity,
+      currentHeat,
+      regime: regimeData.regime,
+      positionCount: brokerPositions.length,
+      concentration,
+      proposedSymbol: proposal.symbol,
+      config: configData.config,
+    });
+    if (riskGate.decision === "BLOCK") {
+      return { success: false, error: `Risk gate blocked at approval: ${riskGate.reasons.join(", ")}` };
+    }
+  } catch {
+    return { success: false, error: "Cannot evaluate risk gate at approval time" };
+  }
+
+  // Compute approval hash (includes account + mode per ADR-0002)
   const approvalHash = computeApprovalHash({
     symbol: proposal.symbol,
     side: proposal.side,
@@ -237,6 +339,8 @@ export async function approveProposal(
     targetPrice: proposal.targetPrice,
     quantity: proposal.quantity,
     proposalId,
+    accountId: account.accountId,
+    mode,
   });
 
   // Create approval record
@@ -257,14 +361,11 @@ export async function approveProposal(
 
   // Execute: submit bracket order
   try {
-    const broker = getBroker();
-    const account = await broker.getAccount();
-    const mode = process.env.TRADING_MODE ?? "PAPER";
-
     const result = await submitBracketWithWal({
       proposalId,
       approvalId: approval.approvalId,
       symbol: proposal.symbol,
+      side: proposal.side as "BUY" | "SELL",
       entryPrice: parseFloat(proposal.entryPrice),
       stopPrice: parseFloat(proposal.stopPrice),
       targetPrice: parseFloat(proposal.targetPrice),

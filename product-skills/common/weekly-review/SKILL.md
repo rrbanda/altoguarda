@@ -252,37 +252,38 @@ Persist to Hermes memory as `weekly_review:<date>`.
 
 ## Persistence / Writeback
 
-After producing the weekly review, persist it to the web dashboard.
+Do not call `curl`, the terminal tool, or `execute_code` to POST this
+review or an alert. End the reply with the fences below and nothing after
+the briefing fence. `publish-briefings.py` POSTs them. `targetDate` is the
+Saturday of the week being reviewed.
 
-**Endpoint:** `POST $ALTOGUARDA_API_URL/api/briefings`
-**Auth:** `x-api-key: $ALTOGUARDA_API_KEY`
+```alerts
+[
+  {
+    "severity": "WARNING",
+    "category": "RISK",
+    "title": "Elevated Weekend Risk",
+    "message": "What can gap through a stop before Monday."
+  }
+]
+```
 
-```json
+Omit the alerts fence when weekend risk is ordinary.
+
+```briefing
 {
   "type": "WEEKLY",
-  "targetDate": "YYYY-MM-DD (Saturday date)",
+  "targetDate": "2026-11-07",
   "regime": "current regime",
   "summary": "One-sentence weekly summary",
   "sections": [
-    {"title": "Weekly Performance", "content": "net R, wins/losses, return %", "status": "OK"},
-    {"title": "Weekend Carry Risk", "content": "open position risk assessment", "status": "OK | WARNING"},
-    {"title": "Regime Outlook", "content": "next week outlook", "status": "OK"},
-    {"title": "Strategy Adherence", "content": "adherence rate and deviations", "status": "OK | WARNING"},
-    {"title": "Improvement Focus", "content": "one thing to improve", "status": "OK"}
+    {"title": "Weekly Performance", "content": "Net R, wins, losses, and return.", "status": "OK"},
+    {"title": "Weekend Carry Risk", "content": "Open positions and gap risk.", "status": "OK"},
+    {"title": "Regime Outlook", "content": "Whether Monday allows new buys.", "status": "OK"},
+    {"title": "Strategy Adherence", "content": "Rule adherence and the deviations.", "status": "OK"},
+    {"title": "Improvement Focus", "content": "One process fix for next week.", "status": "OK"}
   ],
-  "actionItems": ["item 1"]
-}
-```
-
-If weekend carry risk is elevated, also create a warning alert:
-
-**Endpoint:** `POST $ALTOGUARDA_API_URL/api/alerts`
-```json
-{
-  "severity": "WARNING",
-  "category": "RISK",
-  "title": "Elevated Weekend Risk",
-  "message": "Description of the weekend risk factors"
+  "actionItems": ["Check last week's one fix."]
 }
 ```
 
@@ -295,4 +296,4 @@ If weekend carry risk is elevated, also create a warning alert:
 - Every trade entered and exited this week is checked for adherence.
 - Exactly ONE improvement focus is identified (not zero, not multiple).
 - Last week's improvement focus is reviewed.
-- **Weekly review was POSTed to `/api/briefings` with type WEEKLY.**
+- The reply ends with one `briefing` fence of type WEEKLY and no terminal or curl call.

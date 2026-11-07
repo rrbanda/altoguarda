@@ -97,28 +97,58 @@ function computeRSI(closes: number[], period = 14): number {
   return 100 - 100 / (1 + rs);
 }
 
-/** Compute % return of stock vs SPY over N trading days. */
+/**
+ * Weighted multi-quarter relative strength vs SPY (IBD-style).
+ *
+ * Weights: 40% most recent quarter, 20% each prior quarter (4 quarters = 252 days).
+ * Falls back to fewer quarters when history is short.
+ * Returns 0-99 where the value reflects weighted relative outperformance vs SPY.
+ */
 function computeRelativeStrength(
   stockCloses: number[],
   spyCloses: number[],
-  period: number
+  _period?: number
 ): number {
-  if (stockCloses.length < period || spyCloses.length < period) return 50;
+  const Q = 63; // ~1 quarter of trading days
+  const minBars = Q; // at least one quarter required
 
-  const stockStart = stockCloses[stockCloses.length - period];
-  const stockEnd = stockCloses[stockCloses.length - 1];
-  const spyStart = spyCloses[spyCloses.length - period];
-  const spyEnd = spyCloses[spyCloses.length - 1];
+  if (stockCloses.length < minBars || spyCloses.length < minBars) return 50;
 
-  if (stockStart === 0 || spyStart === 0) return 50;
+  const quarters: { weight: number; stockRet: number; spyRet: number }[] = [];
+  const weights = [0.4, 0.2, 0.2, 0.2]; // Q1 (recent) → Q4 (oldest)
 
-  const stockReturn = (stockEnd - stockStart) / stockStart;
-  const spyReturn = (spyEnd - spyStart) / spyStart;
-  const relativeReturn = stockReturn - spyReturn;
+  for (let qi = 0; qi < 4; qi++) {
+    const endIdx = stockCloses.length - 1 - qi * Q;
+    const startIdx = endIdx - Q;
+    if (startIdx < 0 || endIdx < 0) break;
+    if (startIdx >= spyCloses.length || endIdx >= spyCloses.length) break;
 
-  // Map relative return to 0-99 scale: -20% diff → 0, 0% → 50, +20% → 99
-  const scaled = Math.round(50 + relativeReturn * 250);
-  return Math.max(0, Math.min(99, scaled));
+    const sStart = stockCloses[startIdx];
+    const sEnd = stockCloses[endIdx];
+    const spStart = spyCloses[startIdx];
+    const spEnd = spyCloses[endIdx];
+    if (sStart === 0 || spStart === 0) break;
+
+    quarters.push({
+      weight: weights[qi],
+      stockRet: (sEnd - sStart) / sStart,
+      spyRet: (spEnd - spStart) / spStart,
+    });
+  }
+
+  if (quarters.length === 0) return 50;
+
+  // Re-normalize weights to sum to 1 when fewer than 4 quarters available
+  const totalWeight = quarters.reduce((s, q) => s + q.weight, 0);
+  let weightedRelReturn = 0;
+  for (const q of quarters) {
+    const normalizedWeight = q.weight / totalWeight;
+    weightedRelReturn += normalizedWeight * (q.stockRet - q.spyRet);
+  }
+
+  // Map to 0-99: -30% → 1, 0% → 50, +30% → 99
+  const scaled = Math.round(50 + weightedRelReturn * (49 / 0.3));
+  return Math.max(1, Math.min(99, scaled));
 }
 
 /* ── SEPA 8-Point Trend Template ───────────────────────── */
@@ -310,7 +340,7 @@ export function computeBaseScore(
 
   // 2. Relative Strength vs SPY (0-15)
   const spyCloses = spyBars.map((b) => b.c);
-  const rs63 = computeRelativeStrength(closes, spyCloses, 63);
+  const rs63 = computeRelativeStrength(closes, spyCloses);
   let rsScore = 0;
   if (rs63 >= 70) rsScore = 15;
   else if (rs63 >= 50) rsScore = 10;
@@ -679,7 +709,7 @@ export function runPreFilter(
   const low52w = bars.length >= 252 ? Math.min(...bars.slice(-252).map((b) => b.l)) : Math.min(...bars.map((b) => b.l));
 
   const spyCloses = spyBars.map((b) => b.c);
-  const rs = computeRelativeStrength(closes, spyCloses, 63);
+  const rs = computeRelativeStrength(closes, spyCloses);
   const volumes = bars.map((b) => b.v);
   const volRatio = volumes.length >= 50
     ? mean(volumes.slice(-5)) / mean(volumes.slice(-50))

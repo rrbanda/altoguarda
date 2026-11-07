@@ -27,6 +27,10 @@ export interface PhaseConfig {
   icon: LucideIcon;
   color: string;
   description: string;
+  persona: string;
+  personaDescription: string;
+  accentColor: string;
+  estimatedDurationSec: number;
 }
 
 export const PHASES: PhaseConfig[] = [
@@ -37,6 +41,10 @@ export const PHASES: PhaseConfig[] = [
     icon: BarChart3,
     color: "text-blue-500",
     description: "Charts, trend structure, volume, relative strength",
+    persona: "Technical Analyst",
+    personaDescription: "Reads price action, trend structure, and volume patterns",
+    accentColor: "#3b82f6",
+    estimatedDurationSec: 45,
   },
   {
     key: "fundamental",
@@ -45,6 +53,10 @@ export const PHASES: PhaseConfig[] = [
     icon: DollarSign,
     color: "text-emerald-500",
     description: "Earnings, revenue, margins, valuation multiples",
+    persona: "Fundamental Analyst",
+    personaDescription: "Evaluates earnings quality, growth, and valuation",
+    accentColor: "#10b981",
+    estimatedDurationSec: 40,
   },
   {
     key: "sentiment",
@@ -53,6 +65,10 @@ export const PHASES: PhaseConfig[] = [
     icon: MessageCircle,
     color: "text-violet-500",
     description: "Options flow, put/call ratio, short interest",
+    persona: "Sentiment Analyst",
+    personaDescription: "Tracks options flow, institutional positioning, and crowd behavior",
+    accentColor: "#8b5cf6",
+    estimatedDurationSec: 30,
   },
   {
     key: "news",
@@ -61,6 +77,10 @@ export const PHASES: PhaseConfig[] = [
     icon: Newspaper,
     color: "text-amber-500",
     description: "SEC filings, catalysts, sector trends",
+    persona: "News Analyst",
+    personaDescription: "Scans catalysts, filings, and sector developments",
+    accentColor: "#f59e0b",
+    estimatedDurationSec: 25,
   },
   {
     key: "debate",
@@ -69,6 +89,10 @@ export const PHASES: PhaseConfig[] = [
     icon: Scale,
     color: "text-rose-500",
     description: "Bull / bear adversarial debate + synthesis",
+    persona: "Research Manager",
+    personaDescription: "Moderates the bull/bear adversarial debate and synthesizes findings",
+    accentColor: "#f43f5e",
+    estimatedDurationSec: 50,
   },
   {
     key: "risk",
@@ -77,6 +101,10 @@ export const PHASES: PhaseConfig[] = [
     icon: Shield,
     color: "text-orange-500",
     description: "Aggressive, conservative, and neutral risk views",
+    persona: "Risk Committee",
+    personaDescription: "Three risk profiles assess position sizing, stops, and conviction",
+    accentColor: "#f97316",
+    estimatedDurationSec: 40,
   },
   {
     key: "lessons",
@@ -85,8 +113,31 @@ export const PHASES: PhaseConfig[] = [
     icon: Lightbulb,
     color: "text-yellow-500",
     description: "Past trades informing this decision",
+    persona: "Learning Loop",
+    personaDescription: "Recalls past trade reflections and applies lessons learned",
+    accentColor: "#eab308",
+    estimatedDurationSec: 0,
   },
 ];
+
+export const TOOL_DISPLAY_NAMES: Record<string, string> = {
+  get_historical_data: "Fetching historical price bars",
+  analyze_technicals: "Running technical indicator analysis",
+  detect_patterns: "Detecting chart patterns",
+  get_stock_fundamentals: "Pulling fundamental data",
+  scan_earnings_radar: "Scanning earnings calendar",
+  fetch_ticker_news: "Searching recent news",
+  detect_macro_regime: "Assessing market regime",
+  get_market_summary: "Reading market summary",
+  generate_chart: "Generating chart visualization",
+  get_stock_latest_quote: "Getting latest quote",
+  get_earnings_calendar: "Checking earnings dates",
+  get_stock_overview: "Pulling stock overview",
+  get_company_profile: "Reading company profile",
+  get_options_chain: "Scanning options chain",
+  get_insider_trades: "Checking insider activity",
+  get_institutional_holders: "Reviewing institutional holdings",
+};
 
 /** Live SSE phases — lessons are prompt-injected, not streamed. */
 export const LIVE_PHASES = PHASES.filter((p) => p.key !== "lessons");

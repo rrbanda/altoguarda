@@ -11,9 +11,9 @@ export interface AnalysisViewEntry {
   companyName?: string;
   side: string;
   setupType: string;
-  entryPrice: number;
-  stopPrice: number;
-  targetPrice: number;
+  entryPrice: number | null;
+  stopPrice: number | null;
+  targetPrice: number | null;
   convictionRating?: string;
   confidence?: string;
   timeHorizon?: string;
@@ -66,15 +66,18 @@ export interface AnalysisViewEntry {
   createdAt: string;
   runStatus: string;
   errorMessage?: string | null;
+  nextEarningsDate?: string | null;
+  positionSizing?: string | null;
+  conditions_to_monitor?: string | null;
 }
 
-function num(v: unknown): number {
-  if (typeof v === "number" && Number.isFinite(v)) return v;
+function num(v: unknown): number | null {
+  if (typeof v === "number" && Number.isFinite(v) && v > 0) return v;
   if (typeof v === "string") {
     const n = parseFloat(v.replace(/[$,]/g, ""));
-    if (Number.isFinite(n)) return n;
+    if (Number.isFinite(n) && n > 0) return n;
   }
-  return 0;
+  return null;
 }
 
 export function runToAnalysisEntry(run: PersistedAnalysisRun): AnalysisViewEntry {
@@ -113,6 +116,9 @@ export function runToAnalysisEntry(run: PersistedAnalysisRun): AnalysisViewEntry
     createdAt: run.startedAt,
     runStatus: run.status,
     errorMessage: run.errorMessage,
+    nextEarningsDate: (payload.nextEarningsDate as string | undefined) ?? null,
+    positionSizing: (payload.positionSizing as string | undefined) ?? null,
+    conditions_to_monitor: (payload.conditions_to_monitor as string | undefined) ?? null,
   };
 }
 

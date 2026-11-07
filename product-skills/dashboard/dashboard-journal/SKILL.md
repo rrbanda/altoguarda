@@ -20,6 +20,8 @@ metadata:
 surface mistakes as prominently as wins. Every closed trade MUST
 have a journal entry — the system prompts for one at EOD if missing.**
 
+**Shipped route:** `/reflections` (title Trade Reflections). `/journal` redirects there. Do not add a second reflections product. Records come from `trade-reflection`.
+
 ## Layout
 
 ```

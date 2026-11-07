@@ -51,7 +51,7 @@ Demo script (Tell · Show · Tell): [`docs/00-product/feature-discovery-tell-sho
 | **Proposals & approval** | Entry / stop / target / size + 12-check risk gate; cryptographic human approval |
 | **Portfolio** | Positions, P&L, brackets, reconcile, protective stops |
 | **Risk** | Server-side caps, heat, daily loss, drawdown pause — AI cannot override |
-| **Learning** | Post-trade reflections → lessons (does **not** auto-tune risk caps) |
+| **Reflections** | Post-trade reflection engine — thesis validation, R-multiple tracking, setup performance analytics, lesson library (does **not** auto-tune risk caps) |
 | **Agent chat** | Ask for explanations, ad-hoc analysis, draft plans |
 
 ---
@@ -91,7 +91,7 @@ The AI never holds live order credentials or submits orders directly.
 |-------|------------|
 | App | Next.js (App Router), React, TypeScript |
 | UI | Tailwind CSS, Radix UI |
-| Charts | TradingView Lightweight Charts, Recharts |
+| Charts | Recharts |
 | Data | PostgreSQL (Drizzle), Redis |
 | Agent | Hermes + product skills |
 | Broker | Alpaca (paper + live) |
@@ -153,10 +153,12 @@ Agents follow [`AGENTS.md`](AGENTS.md).
 |------|--------|
 | Discover (AR-F02, phases A–E) | ✅ Implemented — paper-first ops |
 | Analysis / proposals / risk gate | ✅ Implemented |
+| Reflections & learning loop | ✅ Implemented |
 | Web dashboard | ✅ Implemented |
+| Performance & chart analytics | ✅ Implemented |
 | Paper trading | 🔄 Validation in progress |
 | Live trading | ⬜ After paper validation + promotion gates |
-| Learning auto-tune of risk/strategy | ❌ Out of scope (AGENTS.md) |
+| Auto-tune of risk/strategy | ❌ Out of scope (AGENTS.md) |
 
 ---
 

@@ -1,9 +1,11 @@
 "use client";
 
-import { ArrowUp, Zap, Circle, Clock, Wallet } from "lucide-react";
+import { useCallback, useState } from "react";
+import { ArrowUp, Zap, Circle, Clock, Wallet, X, ArrowUpRight, Brain } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { CardSkeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
+
 import {
   cn,
   formatCurrency,
@@ -12,8 +14,13 @@ import {
   pnlColor,
   regimeBgColor,
 } from "@/lib/utils";
-import { usePositions } from "@/lib/hooks/use-positions";
-import type { Position, StopMethod } from "@/types/trading";
+import {
+  useTrackedPositions,
+  type TrackedPosition,
+} from "@/lib/hooks/use-tracked-positions";
+import type { StopMethod } from "@/types/trading";
+import { toast } from "sonner";
+import { LifecycleBreadcrumb } from "@/components/ui/LifecycleBreadcrumb";
 
 function num(v: unknown): number {
   if (typeof v === "number") return v;
@@ -39,8 +46,8 @@ function setupBadgeColor(setup: string): string {
   }
 }
 
-function StopIcon({ method }: { method: StopMethod }) {
-  switch (method) {
+function StopIcon({ method }: { method: string }) {
+  switch (method as StopMethod) {
     case "TRAILING":
       return (
         <span className="flex items-center gap-1 text-xs text-profit">
@@ -86,12 +93,10 @@ function PriceProgressBar({
   return (
     <div className="space-y-1.5">
       <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-muted/60">
-        {/* Entry marker */}
         <div
           className="absolute top-0 h-full w-0.5 bg-muted-foreground/40 rounded-full"
           style={{ left: `${entryPct}%` }}
         />
-        {/* Current price fill */}
         <div
           className={cn(
             "absolute inset-y-0 left-0 rounded-full transition-all duration-700 ease-out animate-progress",
@@ -108,14 +113,29 @@ function PriceProgressBar({
   );
 }
 
-function PositionCard({ position }: { position: Position }) {
-  const distToStop =
-    ((position.currentPrice - position.currentStop) / position.currentPrice) *
-    100;
-  const distToTarget =
-    ((position.targetPrice - position.currentPrice) / position.currentPrice) *
-    100;
-  const costBasis = position.quantity * position.avgEntryPrice;
+function PositionCard({
+  position,
+  onClose,
+  onTightenStop,
+}: {
+  position: TrackedPosition;
+  onClose: (id: number, symbol: string) => void;
+  onTightenStop: (id: number, symbol: string, currentStop: number) => void;
+}) {
+  const entry = num(position.avgEntryPrice);
+  const current = num(position.currentPrice);
+  const stop = num(position.currentStop);
+  const target = num(position.targetPrice);
+  const initialRisk = num(position.initialRisk);
+  const unrealizedPnl = (current - entry) * position.quantity;
+  const unrealizedPnlPct = entry > 0 ? ((current - entry) / entry) * 100 : 0;
+  const rMultiple = initialRisk > 0 ? unrealizedPnl / initialRisk : 0;
+  const distToStop = current > 0 ? ((current - stop) / current) * 100 : 0;
+  const distToTarget = current > 0 ? ((target - current) / current) * 100 : 0;
+  const costBasis = position.quantity * entry;
+  const daysHeld = position.entryDate
+    ? Math.max(0, Math.floor((Date.now() - new Date(position.entryDate).getTime()) / 86400000))
+    : 0;
 
   return (
     <Card variant="glass" className="space-y-4">
@@ -142,7 +162,7 @@ function PositionCard({ position }: { position: Position }) {
             </span>
           </div>
           <p className="text-sm text-muted-foreground">
-            {position.companyName}
+            {position.companyName || position.symbol}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -167,13 +187,13 @@ function PositionCard({ position }: { position: Position }) {
         <div>
           <p className="text-xs text-muted-foreground">Entry</p>
           <p className="text-sm font-semibold tabular-nums">
-            {formatCurrency(position.avgEntryPrice)}
+            {formatCurrency(entry)}
           </p>
         </div>
         <div>
           <p className="text-xs text-muted-foreground">Current</p>
           <p className="text-sm font-semibold tabular-nums">
-            {formatCurrency(position.currentPrice)}
+            {formatCurrency(current)}
           </p>
         </div>
         <div>
@@ -181,12 +201,12 @@ function PositionCard({ position }: { position: Position }) {
           <p
             className={cn(
               "text-sm font-semibold tabular-nums",
-              pnlColor(position.unrealizedPnl)
+              pnlColor(unrealizedPnl)
             )}
           >
-            {formatCurrency(position.unrealizedPnl)}{" "}
+            {formatCurrency(unrealizedPnl)}{" "}
             <span className="text-xs">
-              ({formatPct(position.unrealizedPnlPct)})
+              ({formatPct(unrealizedPnlPct)})
             </span>
           </p>
         </div>
@@ -195,10 +215,10 @@ function PositionCard({ position }: { position: Position }) {
           <p
             className={cn(
               "text-sm font-semibold tabular-nums",
-              pnlColor(position.rMultiple)
+              pnlColor(rMultiple)
             )}
           >
-            {formatR(position.rMultiple)}
+            {formatR(rMultiple)}
           </p>
         </div>
       </div>
@@ -208,7 +228,7 @@ function PositionCard({ position }: { position: Position }) {
         <div>
           <p className="text-xs text-muted-foreground">Stop</p>
           <p className="text-sm font-semibold tabular-nums text-loss">
-            {formatCurrency(position.currentStop)}
+            {formatCurrency(stop)}
           </p>
         </div>
         <div>
@@ -231,10 +251,10 @@ function PositionCard({ position }: { position: Position }) {
 
       {/* Progress bar: stop → target */}
       <PriceProgressBar
-        stop={position.currentStop}
-        entry={position.avgEntryPrice}
-        current={position.currentPrice}
-        target={position.targetPrice}
+        stop={stop}
+        entry={entry}
+        current={current}
+        target={target}
       />
 
       {/* Bottom row */}
@@ -242,54 +262,118 @@ function PositionCard({ position }: { position: Position }) {
         <div className="flex items-center gap-4 text-xs text-muted-foreground">
           <span className="flex items-center gap-1">
             <Clock className="h-3 w-3" />
-            {position.daysHeld}d held
+            {daysHeld}d held
           </span>
           <span>
-            Time stop: {position.timeStopDays}d
+            Time stop: {position.timeStopDays ?? "—"}d
           </span>
         </div>
         <p className="text-xs text-muted-foreground tabular-nums">
-          {position.quantity} × {formatCurrency(position.avgEntryPrice)} ={" "}
+          {position.quantity} × {formatCurrency(entry)} ={" "}
           {formatCurrency(costBasis)}
         </p>
+      </div>
+
+      {/* Action buttons */}
+      <div className="flex items-center gap-2 border-t border-border pt-3">
+        <button
+          type="button"
+          onClick={() => onTightenStop(position.id, position.symbol, stop)}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium transition-colors hover:bg-muted/40 active:scale-[0.98]"
+        >
+          <ArrowUpRight className="h-3 w-3" />
+          Tighten Stop
+        </button>
+        <button
+          type="button"
+          onClick={() => onClose(position.id, position.symbol)}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-loss/10 px-3 py-1.5 text-xs font-medium text-loss transition-colors hover:bg-loss/20 active:scale-[0.98]"
+        >
+          <X className="h-3 w-3" />
+          Close Position
+        </button>
+        <a
+          href={`/reflections?symbol=${position.symbol}`}
+          className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent/10 hover:text-accent"
+        >
+          <Brain className="h-3 w-3" />
+          Past Lessons
+        </a>
       </div>
     </Card>
   );
 }
 
 export default function PositionsPage() {
-  const { data, isLoading, error } = usePositions();
+  const { data, isLoading, error, mutate } = useTrackedPositions();
+  const [closing, setClosing] = useState<number | null>(null);
 
-  const positions: Position[] = (data?.positions ?? []).map((p, idx) => {
-    const qty = num(p.quantity);
-    const entry = num(p.avgEntryPrice);
-    const current = num(p.currentPrice);
-    const initialRisk = entry * 0.07;
+  const handleClose = useCallback(
+    async (id: number, symbol: string) => {
+      if (!window.confirm(`Close ${symbol} at market?`)) return;
+      setClosing(id);
+      try {
+        const res = await fetch(`/api/positions/${id}/close`, { method: "POST" });
+        const result = await res.json();
+        if (res.ok && result.success) {
+          toast.success("Close order submitted", {
+            description: `Market sell order for ${symbol} sent to broker`,
+            action: { label: "View Orders", onClick: () => window.location.assign("/orders") },
+          });
+          mutate();
+        } else {
+          toast.error("Failed to close", { description: result.error ?? "Unknown error" });
+        }
+      } catch {
+        toast.error("Failed to close position");
+      } finally {
+        setClosing(null);
+      }
+    },
+    [mutate]
+  );
 
-    return {
-      id: idx,
-      symbol: p.symbol,
-      companyName: p.companyName || p.symbol,
-      quantity: qty,
-      avgEntryPrice: entry,
-      currentPrice: current,
-      entryDate: "",
-      setupType: "VCP" as const,
-      regimeAtEntry: "RISK_ON" as const,
-      initialRisk,
-      currentStop: entry * 0.93,
-      stopMethod: "INITIAL" as const,
-      targetPrice: entry * 1.2,
-      status: "OPEN" as const,
-      managedBy: "user" as const,
-      broker: "ibkr" as const,
-      unrealizedPnl: num(p.unrealizedPnl),
-      unrealizedPnlPct: num(p.unrealizedPnlPct),
-      rMultiple: initialRisk > 0 ? num(p.unrealizedPnl) / initialRisk : 0,
-      daysHeld: 0,
-      timeStopDays: 20,
-    };
-  });
+  const handleTightenStop = useCallback(
+    async (id: number, symbol: string, currentStop: number) => {
+      const input = window.prompt(
+        `Tighten stop for ${symbol}\nCurrent stop: $${currentStop.toFixed(2)}\n\nEnter new stop price (must be ≥ current):`,
+        currentStop.toFixed(2)
+      );
+      if (!input) return;
+      const newStop = parseFloat(input);
+      if (Number.isNaN(newStop) || newStop <= 0) {
+        toast.error("Invalid stop price");
+        return;
+      }
+      if (newStop < currentStop) {
+        toast.error("Stop loosening is blocked", {
+          description: `New stop ($${newStop.toFixed(2)}) must be ≥ current ($${currentStop.toFixed(2)})`,
+        });
+        return;
+      }
+      try {
+        const res = await fetch(`/api/positions/${id}/stop`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ stopPrice: newStop }),
+        });
+        const result = await res.json();
+        if (res.ok) {
+          toast.success("Stop tightened", {
+            description: `${symbol} stop moved to $${newStop.toFixed(2)}`,
+          });
+          mutate();
+        } else {
+          toast.error("Failed to adjust stop", { description: result.error });
+        }
+      } catch {
+        toast.error("Failed to adjust stop");
+      }
+    },
+    [mutate]
+  );
+
+  const positions = data?.positions ?? [];
 
   if (isLoading) {
     return (
@@ -329,7 +413,9 @@ export default function PositionsPage() {
   if (positions.length === 0) {
     return (
       <div className="space-y-6">
-        <h1 className="text-2xl font-bold">Open Positions</h1>
+        <div className="flex items-center gap-3">
+          <h1 className="text-2xl font-bold">Open Positions</h1>
+        </div>
         <EmptyState
           icon={Wallet}
           title="No open positions"
@@ -346,6 +432,7 @@ export default function PositionsPage() {
 
   return (
     <div className="space-y-6">
+      <LifecycleBreadcrumb activeStep="position" />
       {/* Header */}
       <div className="flex items-center gap-3">
         <h1 className="text-2xl font-bold">Open Positions</h1>
@@ -357,7 +444,12 @@ export default function PositionsPage() {
       {/* Cards */}
       <div className="grid gap-6 lg:grid-cols-2 stagger-children">
         {positions.map((p) => (
-          <PositionCard key={p.id} position={p} />
+          <PositionCard
+            key={p.id}
+            position={p}
+            onClose={handleClose}
+            onTightenStop={handleTightenStop}
+          />
         ))}
       </div>
     </div>

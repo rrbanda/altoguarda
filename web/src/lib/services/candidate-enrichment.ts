@@ -72,6 +72,8 @@ export function resolveCandidateExplanation(
   return deterministic;
 }
 
+import { HERMES_PROMPTS } from "@/lib/hermes-prompts.config";
+
 export function buildEnrichmentPrompt(
   pf: PreFilterResult,
   regime: EnrichmentRegimeContext,
@@ -95,9 +97,7 @@ export function buildEnrichmentPrompt(
       ? `  Volume signal: ${pivot.volumeSignal}`
       : "";
 
-  return `Follow the evaluate-candidate skill. Enrich ONE SEPA-prequalified Discover candidate.
-
-Do NOT re-score SEPA or base score. Treat pre-computed fields as ground truth.
+  return `Evaluate ${pf.symbol} as a swing-trade candidate.
 
 PRE-COMPUTED DATA:
   Symbol: ${pf.symbol}
@@ -113,51 +113,11 @@ ${pivotLine}
 ${volumeLine}
   Market Regime: ${regime.regime} — ${regime.scanGuidance}
 
-YOUR TASKS (evaluate-candidate):
-1. Call get_tv_analysis for ${pf.symbol} interval 1d
-2. Call get_fundamentals for ${pf.symbol}
-3. Optionally get_historical_data if TV is not SELL/STRONG_SELL
-4. Classify setupType: VCP | PULLBACK | BREAKOUT | RS_LEADER | SEPA | NONE
-5. Write required "explanation" paragraph (SEPA/base/RS/volume + what to watch + invalidation)
-6. Confirm or refine pivotPrice and distanceToPivot (percent; negative = below pivot)
-7. Provide entryZone, stopArea, targetArea, rewardToRisk when setup is usable
-
-Return ONLY this JSON (no markdown fences):
-{
-  "symbol": "${pf.symbol}",
-  "companyName": "...",
-  "tvConsensus": "STRONG_BUY|BUY|NEUTRAL|SELL|STRONG_SELL",
-  "setupType": "VCP|PULLBACK|BREAKOUT|RS_LEADER|SEPA|NONE",
-  "explanation": "One plain-English paragraph referencing pre-computed SEPA/base/RS/volume",
-  "setupReasoning": "Optional shorter setup note",
-  "entryZone": "$X-$Y",
-  "stopArea": "$Z",
-  "targetArea": "$W",
-  "rewardToRisk": 2.5,
-  "sector": "Technology",
-  "earningsDays": 45,
-  "epsGrowth": 25.0,
-  "revenueGrowth": 15.0,
-  "riskNote": "Key risk to watch",
-  "trendStatus": "One-line trend assessment",
-  "pivotPrice": 146.20,
-  "distanceToPivot": -2.7
-}`;
+Return ONLY a JSON object in this exact format:
+${HERMES_PROMPTS.enrichment.jsonFormat(pf.symbol)}`;
 }
 
-export const EVALUATE_CANDIDATE_SYSTEM_PROMPT = `You are running the Altoguarda Discover Job 1 skill: evaluate-candidate.
-
-The web orchestrator already computed SEPA, base score, RS, volume, and a deterministic pivot.
-Your job is QUALITATIVE enrichment only via momentum-mcp tools. Do not re-compute or override SEPA pass/fail or base score math.
-
-RULES:
-- Follow the evaluate-candidate skill contract.
-- Call get_tv_analysis (1d) and get_fundamentals; optional get_historical_data.
-- Required output fields: explanation, pivotPrice, distanceToPivot, setupType, plus entry/stop/target when usable.
-- explanation must reference pre-computed SEPA/base/RS/volume and state what to watch / what invalidates.
-- If a tool fails, continue with available data. Target ≤45 seconds.
-- Return ONLY a JSON object. No markdown fences, no preamble.
-- Never authorize or submit orders.`;
+export const EVALUATE_CANDIDATE_SYSTEM_PROMPT = HERMES_PROMPTS.enrichment.system;
 
 export function parseEnrichmentResult(
   text: string,

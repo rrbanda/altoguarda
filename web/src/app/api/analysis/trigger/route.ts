@@ -12,6 +12,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/api/auth-guard";
 import { getBroker } from "@/lib/broker";
+import { db } from "@/lib/db";
+import { positions } from "@/db/schema";
+import { eq } from "drizzle-orm";
+import { HERMES_PROMPTS } from "@/lib/hermes-prompts.config";
+import {
+  buildAnalysisUserPrompt,
+  formatPortfolioContext,
+  formatRegimeContext,
+  isAnalysisSkillLoad,
+  type AnalysisPositionFact,
+} from "@/lib/analysis/analysis-prompt";
+import { getCurrentRegime } from "@/lib/services/regime-classifier";
 import {
   getPastContext,
   formatPastContextForPrompt,
@@ -29,6 +41,7 @@ import {
   extractAnalysisResultJson,
   normalizeConviction,
   listAnalysisRuns,
+  type AnalysisRunStatus,
 } from "@/lib/services/analysis-run-service";
 
 /* Read at request time — not module scope — so runtime env is used */
@@ -59,53 +72,6 @@ const COOLDOWN_MS = 2 * 60 * 1000; // 2 minutes per symbol
 
 function generateRunId(): string {
   return `ar_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-}
-
-function buildAnalysisPrompt(
-  symbol: string,
-  setupType?: string,
-  entryPrice?: number,
-  stopPrice?: number,
-  targetPrice?: number,
-  pastLessons?: string
-): string {
-  const context = [
-    `Run multi-perspective analysis on ${symbol}.`,
-    "Use the multi-perspective-analysis skill to execute all 6 phases:",
-    "1. Resolve instrument identity (company, sector, industry, exchange)",
-    "2. Run all four analyst perspectives (Technical, Fundamental, Sentiment, News) using momentum-mcp tools",
-    "3. Conduct the 2-round bull/bear adversarial debate",
-    "4. Synthesize the research with the Research Manager",
-    "5. Run the 3-way risk debate (Aggressive, Conservative, Neutral)",
-    "6. Issue a 5-tier conviction decision (STRONG_BUY / BUY / HOLD / UNDERWEIGHT / SELL)",
-    "",
-    "OD-AN-01 — Do NOT POST to /api/proposals and do NOT create trade proposals or place orders.",
-    "The human drafts a proposal later via the web UI if they agree with BUY/STRONG_BUY.",
-    "When finished, end with a single fenced JSON block (```json ... ```) containing:",
-    "- analystReports (technical, fundamental, sentiment, news — each with summary, signals[], score)",
-    "- bullCase, bearCase, debateSummary",
-    "- riskAssessment (aggressive, conservative, neutral perspectives + consensus)",
-    "- convictionRating, confidence, timeHorizon",
-    "- instrumentIdentity (companyName, sector, industry, exchange)",
-    "- pastLessonsUsed (if any recalled from below)",
-    "- entryPrice, stopPrice, targetPrice as absolute numbers when you can state levels (else omit)",
-    "- setupType when known",
-    "If evidence is too incomplete for a rating, set convictionRating to REVIEW.",
-  ];
-
-  if (setupType) context.push(`\nSetup type context: ${setupType}`);
-  if (entryPrice) context.push(`Suggested entry: $${entryPrice}`);
-  if (stopPrice) context.push(`Suggested stop: $${stopPrice}`);
-  if (targetPrice) context.push(`Suggested target: $${targetPrice}`);
-
-  if (pastLessons && pastLessons !== "No past reflections available yet.") {
-    context.push("");
-    context.push("# PAST TRADE LESSONS (from the learning loop)");
-    context.push("Incorporate these lessons into your analysis. Reference them in pastLessonsUsed.");
-    context.push(pastLessons);
-  }
-
-  return context.join("\n");
 }
 
 /* ── Route handler ──────────────────────────────────────── */
@@ -218,7 +184,7 @@ export async function POST(req: NextRequest) {
     body.setupType,
     body.entryPrice,
     body.stopPrice,
-    body.targetPrice
+    body.targetPrice,
   ).catch(async (err) => {
     console.error(`[analysis/trigger] Agent trigger failed for ${symbol}:`, err);
     const r = activeRuns.get(symbol);
@@ -340,15 +306,69 @@ export async function DELETE(req: NextRequest) {
 
 /* ── Agent call (streaming + event publishing) ──────────── */
 
+async function loadPortfolioContext(symbol: string): Promise<{
+  text: string;
+  hasExistingPosition: boolean;
+}> {
+  let equity: number | null = null;
+  let cash: number | null = null;
+  try {
+    const balances = await getBroker().getBalances();
+    equity = balances.equity;
+    cash = balances.cash;
+  } catch (err) {
+    console.warn(`[analysis/${symbol}] Balance lookup failed:`, err);
+  }
+
+  let rows: AnalysisPositionFact[] = [];
+  try {
+    rows = await db
+      .select({
+        symbol: positions.symbol,
+        quantity: positions.quantity,
+        avgEntryPrice: positions.avgEntryPrice,
+        currentStop: positions.currentStop,
+        targetPrice: positions.targetPrice,
+      })
+      .from(positions)
+      .where(eq(positions.status, "OPEN"))
+      .limit(12);
+  } catch (err) {
+    console.warn(`[analysis/${symbol}] Position lookup failed:`, err);
+  }
+
+  const hasExistingPosition = rows.some(
+    (row) => row.symbol.toUpperCase() === symbol.toUpperCase(),
+  );
+  return {
+    hasExistingPosition,
+    text: formatPortfolioContext({
+      equity,
+      cash,
+      positions: rows,
+      focusSymbol: symbol,
+    }),
+  };
+}
+
+async function loadRegimeContext(): Promise<string> {
+  try {
+    const regime = await getCurrentRegime();
+    return formatRegimeContext(regime);
+  } catch (err) {
+    console.warn("[analysis] Regime snapshot failed:", err);
+    return formatRegimeContext(null);
+  }
+}
+
 async function triggerAgentAnalysis(
   symbol: string,
   run: AnalysisRun,
   setupType?: string,
   entryPrice?: number,
   stopPrice?: number,
-  targetPrice?: number
+  targetPrice?: number,
 ) {
-  // Fetch past lessons from the learning loop
   let pastLessons: string | undefined;
   try {
     const context = await getPastContext(symbol);
@@ -357,12 +377,24 @@ async function triggerAgentAnalysis(
     console.warn(`[analysis/trigger] Failed to fetch past context for ${symbol}:`, err);
   }
 
-  const prompt = buildAnalysisPrompt(symbol, setupType, entryPrice, stopPrice, targetPrice, pastLessons);
+  const portfolio = await loadPortfolioContext(symbol);
+  const regimeContext = await loadRegimeContext();
+  const prompt = buildAnalysisUserPrompt({
+    symbol,
+    hasExistingPosition: portfolio.hasExistingPosition,
+    setupType,
+    entryPrice,
+    stopPrice,
+    targetPrice,
+    pastLessons,
+    portfolioContext: portfolio.text,
+    regimeContext,
+  });
 
   // Abort controller for cancel support
   const ac = new AbortController();
   abortControllers.set(symbol, ac);
-  const timeout = AbortSignal.timeout(300_000);
+  const timeout = AbortSignal.timeout(310_000);
   timeout.addEventListener("abort", () => ac.abort(timeout.reason), { once: true });
 
   // Publish start event
@@ -378,8 +410,32 @@ async function triggerAgentAnalysis(
   let textBuffer = ""; // rolling window for phase inference
   let fullText = ""; // full assistant text for OD-AN-01 JSON extract
   let chunkCount = 0;
+  let skillLoaded = false;
 
+  function validateAnalystReports(extracted: Record<string, unknown> | null): {
+    valid: boolean;
+    emptyPhases: string[];
+  } {
+    if (!extracted) return { valid: false, emptyPhases: ["all"] };
+    const reports = extracted.analystReports as Record<string, unknown> | undefined;
+    if (!reports || typeof reports !== "object") return { valid: false, emptyPhases: ["all"] };
+    const required = ["technical", "fundamental", "sentiment", "news"];
+    const empty = required.filter((k) => {
+      const report = reports[k] as Record<string, unknown> | undefined;
+      if (!report) return true;
+      const summary = report.summary as string | undefined;
+      if (!summary || summary.length < 20) return true;
+      const hasToolFailure = typeof summary === "string" &&
+        (/tool\s+fail/i.test(summary) || /not\s+performed/i.test(summary) || /no\s+data/i.test(summary));
+      return hasToolFailure;
+    });
+    return { valid: empty.length <= 1, emptyPhases: empty };
+  }
+
+  let finalized = false;
   async function finalizeRun(finishReason: string) {
+    if (finalized) return;
+    finalized = true;
     if (currentPhase && !completedPhases.has(currentPhase)) {
       completedPhases.add(currentPhase);
       pushEvent(symbol, { event: "phase.complete", data: { phase: currentPhase } });
@@ -387,21 +443,67 @@ async function triggerAgentAnalysis(
     const phases = Array.from(completedPhases);
     const extracted = extractAnalysisResultJson(fullText);
     const conviction = normalizeConviction(extracted?.convictionRating);
-    const status =
-      !extracted || !conviction
-        ? "REVIEW"
-        : conviction === "REVIEW"
-          ? "REVIEW"
-          : "COMPLETED";
-    run.status = status === "REVIEW" ? "COMPLETED" : "COMPLETED";
+
+    const { valid: reportsValid, emptyPhases } = validateAnalystReports(extracted);
+    const toolsWorked = reportsValid || emptyPhases.length <= 1;
+
+    // Decision gating: actionable verdicts require a completed risk panel
+    const ACTIONABLE_VERDICTS = new Set([
+      "SELL", "BUY", "STRONG_BUY", "AVOID_NEW_LONG", "SHORT_CANDIDATE",
+    ]);
+    const riskPanel = extracted?.riskAssessment as Record<string, unknown> | undefined;
+    const riskPanelComplete = !!(
+      riskPanel &&
+      riskPanel.consensus &&
+      (riskPanel.aggressive || riskPanel.conservative || riskPanel.neutral)
+    );
+    const needsGating =
+      conviction &&
+      ACTIONABLE_VERDICTS.has(conviction) &&
+      !riskPanelComplete;
+
+    let gatedConviction = needsGating ? "INCOMPLETE" : conviction;
+
+    let status: AnalysisRunStatus;
+    if (!extracted || !gatedConviction) {
+      status = "REVIEW";
+    } else if (gatedConviction === "REVIEW" || gatedConviction === "INCOMPLETE") {
+      status = "REVIEW";
+    } else if (!toolsWorked) {
+      status = "REVIEW";
+      console.warn(`[analysis/${symbol}] Analyst reports empty/failed: ${emptyPhases.join(", ")}. Marking as REVIEW.`);
+    } else {
+      status = "COMPLETED";
+    }
+
+    let errorMessage: string | undefined;
+    if (needsGating) {
+      errorMessage = `Decision gated: ${conviction} verdict requires a completed risk panel (consensus missing). Review the analysis and re-run if needed.`;
+      console.warn(`[analysis/${symbol}] ${errorMessage}`);
+    } else if (!toolsWorked) {
+      errorMessage = `Analysis incomplete: ${emptyPhases.length} of 4 analyst phases had no data (${emptyPhases.join(", ")}). MCP tools may be unreachable.`;
+    }
+
+    if (!skillLoaded) {
+      status = "REVIEW";
+      gatedConviction = "REVIEW";
+      if (extracted) extracted.convictionRating = "REVIEW";
+      const skillMiss =
+        "The agent did not load the multi-perspective-analysis skill with skill_view. This brief is not a committee result.";
+      errorMessage = errorMessage ? `${errorMessage} ${skillMiss}` : skillMiss;
+      console.warn(`[analysis/${symbol}] ${skillMiss}`);
+    }
+
+    run.status = "COMPLETED";
     try {
       await updateAnalysisRun(run.runId, {
         status,
-        convictionRating: conviction,
+        convictionRating: gatedConviction,
         resultPayload: extracted,
         transcriptExcerpt: fullText.slice(-8000) || null,
         completedPhases: phases,
         completedAt: new Date(),
+        ...(errorMessage ? { errorMessage } : {}),
       });
     } catch (err) {
       console.error(`[analysis/${symbol}] Persist complete failed:`, err);
@@ -412,11 +514,18 @@ async function triggerAgentAnalysis(
         completedPhases: phases,
         finishReason,
         runId: run.runId,
-        convictionRating: conviction,
+        convictionRating: gatedConviction,
         status,
         hasResultPayload: Boolean(extracted),
+        ...(errorMessage ? { errorMessage } : {}),
       },
     });
+
+    setTimeout(() => {
+      const current = activeRuns.get(symbol);
+      if (current && current.runId === run.runId) activeRuns.delete(symbol);
+      abortControllers.delete(symbol);
+    }, 5 * 60_000);
   }
 
   try {
@@ -431,8 +540,7 @@ async function triggerAgentAnalysis(
         messages: [
           {
             role: "system",
-            content:
-              "You are the Altoguarda trading assistant. Execute the requested multi-perspective analysis precisely, using all 6 phases of the analysis pipeline.",
+            content: HERMES_PROMPTS.analysis.system,
           },
           { role: "user", content: prompt },
         ],
@@ -479,9 +587,18 @@ async function triggerAgentAnalysis(
 
           // Tool events from Hermes — format: { tool, label?, emoji?, status, toolCallId }
           // NOT the previously-assumed { object: "hermes.tool.progress" }
+          const toolNameSeen = String(chunk.tool || chunk.name || "");
+          const toolPreview = [chunk.label, chunk.preview, chunk.arguments, chunk.args]
+            .filter((part) => part != null && part !== "")
+            .map((part) => (typeof part === "string" ? part : JSON.stringify(part)))
+            .join(" ");
+          if (toolNameSeen && isAnalysisSkillLoad(toolNameSeen, toolPreview)) {
+            skillLoaded = true;
+          }
+
           if (chunk.tool && chunk.status && !chunk.choices) {
             const toolName = (chunk.tool || "working") as string;
-            const preview = (chunk.label || chunk.preview || "") as string;
+            const preview = toolPreview || ((chunk.label || chunk.preview || "") as string);
             const phase = classifyPhase(toolName, preview);
             if (phase) console.log(`[analysis/${symbol}] phase=${phase} tool=${toolName}`);
 
@@ -596,8 +713,10 @@ async function triggerAgentAnalysis(
           if (finish) {
             await finalizeRun(finish);
           }
-        } catch {
-          // Skip unparseable lines
+        } catch (parseErr) {
+          if (payload.length > 2) {
+            console.warn(`[analysis/${symbol}] Unparseable SSE chunk: ${payload.slice(0, 120)}`);
+          }
         }
       }
     }
@@ -625,5 +744,9 @@ async function triggerAgentAnalysis(
     throw err;
   } finally {
     abortControllers.delete(symbol);
+    setTimeout(() => {
+      const r = activeRuns.get(symbol);
+      if (r && r.runId === run.runId) activeRuns.delete(symbol);
+    }, 5 * 60 * 1000);
   }
 }

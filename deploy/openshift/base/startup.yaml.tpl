@@ -107,6 +107,83 @@ data:
     hermes gateway run > /tmp/hermes-gateway.log 2>&1 &
     sleep 5
 
+    # Hermes does not schedule the cronjobs: block in config.yaml.
+    # jobs.json is the schedule. Keep the publisher present across restarts.
+    if ! hermes cron list --all 2>/dev/null | grep -F 'publish-briefings' >/dev/null; then
+      hermes cron create "*/10 * * * *" \
+        "Publish briefing fences from cron output. No LLM." \
+        --name publish-briefings \
+        --script publish-briefings.py \
+        --no-agent \
+        --deliver local \
+        || echo "WARN: could not register publish-briefings"
+    fi
+
+    # Schedules are America/New_York wall clock. HERMES_TIMEZONE must be set.
+    # Per-job timezone keys in config.yaml are ignored by Hermes.
+    # The cron CLI rejects '#'. Create with a Saturday placeholder; the
+    # python block below stores the first-Saturday expression croniter accepts.
+    if ! hermes cron list --all 2>/dev/null | grep -F 'monthly-review' >/dev/null; then
+      hermes cron create "0 10 * * 6" \
+        "Follow the monthly-review skill. Use only the pre-run sections. Do not call curl or the terminal. End with one briefing fence. publish-briefings.py POSTs it." \
+        --name monthly-review \
+        --skill monthly-review \
+        --script performance-data.py \
+        --deliver local \
+        || echo "WARN: could not register monthly-review"
+    fi
+    if ! hermes cron list --all 2>/dev/null | grep -F 'quarterly-review' >/dev/null; then
+      hermes cron create "0 10 * * 6" \
+        "Follow the quarterly-strategy-review skill. Use only the pre-run sections. Do not call curl or the terminal. End with one briefing fence. publish-briefings.py POSTs it." \
+        --name quarterly-review \
+        --skill quarterly-strategy-review \
+        --script performance-data.py \
+        --deliver local \
+        || echo "WARN: could not register quarterly-review"
+    fi
+
+    pin_schedule() {
+      local name="$1"
+      local expr="$2"
+      # grep must read the whole list. grep -q under pipefail exits early,
+      # the cron command gets SIGPIPE, and the pin is skipped.
+      if hermes cron list --all 2>/dev/null | grep -F "$name" >/dev/null; then
+        hermes cron edit "$name" --schedule "$expr" \
+          || echo "WARN: could not reschedule $name"
+      fi
+    }
+    pin_schedule morning-briefing "30 8 * * 1-5"
+    pin_schedule watchlist-check "*/15 9-15 * * 1-5"
+    pin_schedule eod-review "15 16 * * 1-5"
+    pin_schedule broker-reconciliation "30 16 * * 1-5"
+    pin_schedule weekly-review "0 10 * * 6"
+
+    # First Saturday of the month, and of Jan/Apr/Jul/Oct. The CLI regex
+    # rejects '#', which croniter and the scheduler accept.
+    python3 - <<'PY'
+    import json
+    from cron.jobs import compute_next_run
+    from hermes_time import now
+    path = "/sandbox/.hermes/cron/jobs.json"
+    data = json.load(open(path))
+    base = now().isoformat()
+    want = {
+        "monthly-review": "0 10 * * 6#1",
+        "quarterly-review": "0 10 * 1,4,7,10 6#1",
+    }
+    for job in data.get("jobs", []):
+        expr = want.get(job.get("name"))
+        if not expr:
+            continue
+        job.setdefault("schedule", {})
+        job["schedule"]["kind"] = "cron"
+        job["schedule"]["expr"] = expr
+        job["schedule"]["display"] = expr
+        job["next_run_at"] = compute_next_run({"kind": "cron", "expr": expr}, base)
+        print("pinned", job["name"], job["next_run_at"])
+    json.dump(data, open(path, "w"), indent=2)
+    PY
+
     echo "=== Starting Hermes dashboard ==="
     exec hermes dashboard \
       --host "${HERMES_DASHBOARD_HOST:-0.0.0.0}" \

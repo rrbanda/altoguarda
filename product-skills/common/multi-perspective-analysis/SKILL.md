@@ -5,10 +5,11 @@ description: >
   LangGraph DAG, adapted for Hermes single-agent runtime. Executes 6 phases:
   context resolution, 4 analyst personas (each with dedicated MCP tools),
   multi-round bull/bear debate, research synthesis, 3-way risk debate, and
-  final 5-tier conviction decision. Produces structured output for the
-  proposal enrichment fields (analystReports, bullCase, bearCase, debateSummary,
-  riskAssessment, convictionRating). Does NOT submit orders or approve trades.
-version: 0.4.0
+  final position-aware conviction decision with data provenance and fact
+  validation. Produces structured output for the proposal enrichment fields
+  (analystReports, bullCase, bearCase, debateSummary, riskAssessment,
+  convictionRating). Does NOT submit orders or approve trades.
+version: 0.6.0
 license: Apache-2.0
 metadata:
   hermes:
@@ -28,6 +29,13 @@ DAG. Hermes executes the same pipeline sequentially within one skill run,
 adopting each persona in turn. Each phase MUST complete with structured
 output before the next phase begins. The human trader is the portfolio
 manager — not this skill.
+
+The web app sends the context packet in the user message. Load this skill
+with `skill_view` before any market tool. Do not curl the web API. Do not
+use the terminal or `execute_code`. Do not POST `/api/proposals` or
+`/api/alerts`. Market evidence comes from the momentum-mcp tools named in
+each phase. If `get_stock_fundamentals` fails, set `convictionRating` to
+REVIEW and do not invent the company name, sector, or market cap.
 
 ## Prerequisites
 
@@ -65,47 +73,42 @@ Refer to this instrument by its exact ticker in every statement."
 
 ### 0.2 Portfolio Context
 
-Fetch current holdings:
+Read the position category and portfolio sections from the user message.
+Headings are `## Position category` and `## Portfolio context`. An older
+message may say `## Position Context` and may omit the portfolio section.
+Do not curl `/api/portfolio/account` or `/api/portfolio/positions`. Do not
+use the terminal. If equity, cash, or the open book is absent, say it was
+not provided.
 
-```
-curl -s "$ALTOGUARDA_API_URL/api/portfolio/account" \
-  -H "x-api-key: $ALTOGUARDA_API_KEY"
-curl -s "$ALTOGUARDA_API_URL/api/portfolio/positions" \
-  -H "x-api-key: $ALTOGUARDA_API_KEY"
-```
+The packet includes equity, cash, and open positions when the web app could
+read them. If a figure says it was not provided, store "not provided" in
+`portfolioContextAtPlan`. Do not invent equity, cash, or a share count.
 
-Format as:
-```
-Current Portfolio: Equity $X, Cash $Y, N open positions.
-Sector exposure: Technology 68%, Healthcare 12%, Cash 20%.
-NOTE: Already hold {qty} shares of {symbol} at {avgPrice}. (if applicable)
-```
+`## Position category` is authoritative:
+
+- NEW OPPORTUNITY means the account does not hold this symbol. Use only
+  STRONG_BUY, BUY, WAIT, AVOID_NEW_LONG, or SHORT_CANDIDATE, plus
+  UNDERWEIGHT or REVIEW.
+- EXISTING POSITION means the account holds this symbol. The packet includes
+  quantity, average entry, stop, and target when those fields exist. Use
+  only HOLD, REVIEW_EXISTING, or SELL, plus UNDERWEIGHT or REVIEW.
 
 ### 0.3 Past Lessons (Memory Reflection Injection)
 
-Fetch settled reflections for the learning loop -- this is the TradingAgents
-`_memory_step` pattern.
+Read past lessons from the user message. The heading is `## Past trade
+lessons`. An older message may say `## Past Trade Lessons`. Do not curl
+`/api/reflections/context`. If the section is missing or says no lessons
+are available, note that this is early in the learning loop.
 
-```
-curl -s "$ALTOGUARDA_API_URL/api/reflections/context?symbol={SYMBOL}" \
-  -H "x-api-key: $ALTOGUARDA_API_KEY"
-```
+Lessons INFORM but do not OVERRIDE the analysis. Copy the lessons you
+actually used into `pastLessonsUsed`.
 
-Format as:
-```
-Past lessons relevant to this analysis:
-## Same-ticker lessons:
-- [AAPL, VCP, +2.67R, CONFIRMED]: "VCPs with 3+ contractions and volume
-  taper below 40% of average have high breakout completion rates."
-## Cross-ticker lessons:
-- [MSFT, Pullback, -1.0R, INVALIDATED]: "Tighten stops when regime
-  deteriorating."
-```
+### 0.4 Server regime snapshot
 
-If no lessons exist yet, note: "No prior lessons available -- this is early
-in the learning loop."
-
-Lessons INFORM but do not OVERRIDE the analysis.
+Read `## Server regime snapshot` from the user message. That snapshot is the
+web app's quote heuristic. It is not the skill's RISK_ON / MODERATE /
+CAUTIOUS / OFF label, and it is not a trade signal by itself. Analyst
+personas still use their momentum-mcp tools for market evidence.
 
 ---
 
@@ -142,9 +145,17 @@ Run each analyst persona in sequence. For each persona:
     {"signal": "Volume declining 45% from base start -- dry-up pattern", "direction": "bullish"},
     {"signal": "Price extended 8% above 21 EMA", "direction": "bearish"}
   ],
-  "score": 8
+  "score": 8,
+  "data_sources": ["get_historical_data", "analyze_technicals", "detect_patterns", "get_stock_latest_quote", "generate_chart"],
+  "data_timestamp": "2024-11-05T15:32:00Z",
+  "scoring_method": "Weighted average of trend (40%), momentum (30%), volume (20%), price structure (10%)"
 }
 ```
+
+Every numerical claim must trace to a specific MCP tool call result. Do not
+invent or approximate market data. If a data source is unavailable, state
+'data unavailable' rather than estimating. When reporting a percentage
+decline, include the baseline date, baseline price, and current price.
 
 ### 1.2 Fundamental Analyst Persona
 
@@ -169,9 +180,19 @@ Run each analyst persona in sequence. For each persona:
     {"signal": "Debt-to-equity 0.8 -- comfortable leverage", "direction": "neutral"},
     {"signal": "Insider sales $12M in past 90 days", "direction": "bearish"}
   ],
-  "score": 7
+  "score": 7,
+  "data_sources": ["get_stock_fundamentals", "scan_earnings_radar", "get_earnings_calendar"],
+  "data_timestamp": "2024-11-05T15:33:00Z",
+  "scoring_method": "Weighted: valuation vs peers (30%), growth trend (30%), balance sheet (20%), insider activity (20%)"
 }
 ```
+
+**Fact validation rules** (mandatory for Fundamental Analyst):
+- Financial numbers MUST reconcile with dated SEC filings (10-K, 10-Q).
+  State the filing date and reporting period for every metric cited.
+- Distinguish GAAP vs non-GAAP/adjusted figures explicitly. If the company
+  reported a GAAP profit, do not say it "lacks profitability."
+- Always check `get_earnings_calendar` and include the next earnings date.
 
 ### 1.3 Sentiment Analyst Persona
 
@@ -193,9 +214,16 @@ Run each analyst persona in sequence. For each persona:
     {"signal": "Short interest declined from 8% to 5%", "direction": "bullish"},
     {"signal": "Sector sentiment cautious due to rate uncertainty", "direction": "bearish"}
   ],
-  "score": 6
+  "score": 6,
+  "data_sources": ["fetch_ticker_news", "detect_macro_regime"],
+  "data_timestamp": "2024-11-05T15:34:00Z",
+  "scoring_method": "Weighted: analyst consensus (40%), short interest trend (30%), macro sentiment (30%)"
 }
 ```
+
+**Macro regime precision**: distinguish economic regime (deflationary /
+inflationary / neutral) from market sentiment (risk-on / risk-off). A stock
+selloff is risk-off, not necessarily deflationary.
 
 ### 1.4 News Analyst Persona
 
@@ -218,9 +246,15 @@ Run each analyst persona in sequence. For each persona:
     {"signal": "Earnings in 12 days -- binary event risk", "direction": "bearish"},
     {"signal": "Competitor announced pricing pressure in segment", "direction": "bearish"}
   ],
-  "score": 6
+  "score": 6,
+  "data_sources": ["fetch_ticker_news", "get_market_summary"],
+  "data_timestamp": "2024-11-05T15:35:00Z",
+  "scoring_method": "Weighted: material catalysts (40%), news sentiment balance (30%), macro context (30%)"
 }
 ```
+
+**Deduplication**: do not count the same event under multiple categories.
+Each news item should appear in exactly one signal entry.
 
 ---
 
@@ -405,22 +439,66 @@ Write a 1-sentence consensus.
 
 ---
 
-## Phase 5 -- Final Decision (5-Tier Conviction Rating)
+## Phase 5 -- Final Decision (Position-Aware Conviction Rating)
 
 > "You are now the **Conviction Officer** (advisory only). You have the full
 > analysis. Produce the conviction rating. You do **not** approve capital or
 > submit orders — the human trader is the portfolio manager."
 
-**Rating scale** (use exactly one):
+The verdict MUST be position-aware. The web orchestrator tells you whether
+the user has an existing position. Choose ONLY from the appropriate category.
+
+**NEW OPPORTUNITY (no existing position):**
 
 | Rating | Criteria |
 |--------|----------|
 | STRONG_BUY | All analysts positive, bull case dominant after 2 rounds, 3/3 PROCEED, strong catalysts within horizon |
 | BUY | Bull case stronger than bear, 2-3/3 PROCEED, favorable risk/reward |
-| HOLD | Genuinely balanced after weighing -- conflict alone is NOT Hold |
-| UNDERWEIGHT | Bear case has meaningful points, 1/3 PROCEED, reduced size only |
-| SELL | Bear case dominant, avoid entry or exit existing position |
+| WAIT | Setup not ready — monitor for conditions before entry. Do NOT use HOLD for new opportunities. |
+| AVOID_NEW_LONG | Bearish assessment — do not initiate a long position |
+| SHORT_CANDIDATE | Bearish setup with validated short entry (advanced, requires complete risk plan) |
+
+**EXISTING POSITION (user holds shares):**
+
+| Rating | Criteria |
+|--------|----------|
+| HOLD | Maintain current position, thesis intact |
+| REVIEW_EXISTING | Position needs urgent review — thesis deteriorating, stop at risk |
+| SELL | Exit existing position. Requires completed risk panel (consensus present). |
+
+**EITHER CONTEXT:**
+
+| Rating | Criteria |
+|--------|----------|
+| UNDERWEIGHT | Bear case has meaningful points, 1/3 PROCEED, reduce exposure |
 | REVIEW | Incomplete evidence / tool failures — do **not** fake HOLD |
+
+**Rules:**
+- NEVER use SELL or HOLD for a new opportunity with no existing position.
+- NEVER use AVOID_NEW_LONG or WAIT for an existing position review.
+- A bearish discovery score is not an automatic SELL instruction for an existing
+  position — require independent exit-risk assessment based on position size,
+  entry price, horizon, and existing stops.
+
+---
+
+### Risk Plan Requirements
+
+The risk section MUST include an executable trade plan or explicitly state
+"Not established":
+
+- `entryPrice`: exact level, or `null` with rationale "Not established — no
+  valid setup"
+- `stopPrice`: exact level with the technical basis (e.g. "below 20-day low
+  at $X"), or `null`
+- `targetPrice`: exact level with the resistance/objective it targets, or `null`
+- `positionSizing`: "calculate as (account_risk% × equity) / (entry - stop) =
+  shares", or "Not calculated until entry exists"
+- `riskRewardRatio`: computed from the above numbers, or `null`
+- `nextEarningsDate`: always check `get_earnings_calendar` and include the date
+
+If recommending WAIT or HOLD, entry/stop/target should be `null` with
+`conditions_to_monitor` explaining what would change the verdict.
 
 ---
 
@@ -436,17 +514,20 @@ End with a single fenced ```json``` block for the web orchestrator to persist
   "debateSummary": "{rationale from Phase 3}",
   "riskAssessment": "{full risk verdict JSON from Phase 4}",
   "analystReports": {
-    "technical": {"summary": "...", "signals": [...], "score": N},
-    "fundamental": {"summary": "...", "signals": [...], "score": N},
-    "sentiment": {"summary": "...", "signals": [...], "score": N},
-    "news": {"summary": "...", "signals": [...], "score": N}
+    "technical": {"summary": "...", "signals": [...], "score": N, "data_sources": [...], "data_timestamp": "...", "scoring_method": "..."},
+    "fundamental": {"summary": "...", "signals": [...], "score": N, "data_sources": [...], "data_timestamp": "...", "scoring_method": "..."},
+    "sentiment": {"summary": "...", "signals": [...], "score": N, "data_sources": [...], "data_timestamp": "...", "scoring_method": "..."},
+    "news": {"summary": "...", "signals": [...], "score": N, "data_sources": [...], "data_timestamp": "...", "scoring_method": "..."}
   },
   "confidence": "HIGH | MEDIUM | LOW",
-  "convictionRating": "STRONG_BUY | BUY | HOLD | UNDERWEIGHT | SELL | REVIEW",
+  "convictionRating": "STRONG_BUY | BUY | WAIT | AVOID_NEW_LONG | SHORT_CANDIDATE | HOLD | REVIEW_EXISTING | SELL | UNDERWEIGHT | REVIEW",
   "timeHorizon": "N-M trading days",
   "entryPrice": 0,
   "stopPrice": 0,
   "targetPrice": 0,
+  "positionSizing": "description or null",
+  "nextEarningsDate": "YYYY-MM-DD or null",
+  "conditions_to_monitor": "what would change the verdict (required for WAIT/HOLD) or null",
   "setupType": "VCP | PULLBACK | BREAKOUT | SEPA",
   "instrumentIdentity": {
     "companyName": "...", "sector": "...", "industry": "...",
@@ -455,7 +536,7 @@ End with a single fenced ```json``` block for the web orchestrator to persist
   "portfolioContextAtPlan": {"equity": N, "cash": N, "positions": [...]},
   "pastLessonsUsed": [{...}],
   "analysisMetadata": {
-    "skillVersion": "0.4.0",
+    "skillVersion": "0.6.0",
     "dataSourcesUsed": ["momentum-mcp"],
     "analysisDate": "YYYY-MM-DD",
     "debateRounds": 2,
@@ -465,13 +546,8 @@ End with a single fenced ```json``` block for the web orchestrator to persist
 ```
 
 Omit `entryPrice` / `stopPrice` / `targetPrice` when you cannot state absolute
-levels (never invent). Prefer Discover-provided levels when present.
-
-Optional informational alert only (not a proposal):
-
-**Endpoint:** `POST $ALTOGUARDA_API_URL/api/alerts`  
-**Auth:** `x-api-key: $ALTOGUARDA_API_KEY`  
-`actionHref` should be `/analysis` (not `/proposals`).
+levels (never invent). Prefer Discover-provided levels when present. The web app persists this
+JSON from the fence. Do not POST an alert.
 
 ---
 
@@ -499,8 +575,10 @@ Discover Deep Analyze OR Analysis UI (ad-hoc ticker)
 
 - **Persona bleed**: When transitioning personas, do not carry forward the
   previous persona's bias. The Bear should not agree with the Bull.
-- **Analysis paralysis**: If 3/3 PROCEED and STRONG_BUY, draft the plan.
-  Do not search for more bear arguments to fill space.
+- **Analysis paralysis**: If the risk panel is 3/3 PROCEED and the conviction
+  is STRONG_BUY, put that rating and the tool-backed levels in the JSON.
+  Do not hunt for extra bearish arguments to fill space, and do not create
+  a proposal.
 - **Shallow debate**: Each round must introduce NEW evidence or reasoning.
   "I agree with my previous points" is not a valid debate round.
 - **Stale data**: All data has timestamps. If any source is >4 hours old
@@ -515,6 +593,7 @@ Discover Deep Analyze OR Analysis UI (ad-hoc ticker)
 - Research synthesis produced one of: Buy/Overweight/Hold/Underweight/Sell
 - Risk debate ran for 2 rounds with 3 distinct personas
 - Risk verdict has 3 separate recommendations with reasoning
-- Conviction rating is one of the 5 tiers (not ambiguous)
-- All structured JSON output fields are populated
-- Alert was POSTed to `/api/alerts` for BUY/STRONG_BUY outcomes
+- Conviction rating is one of the position-aware verdicts in Phase 5, or
+  REVIEW when evidence is incomplete
+- The reply ends with one json fence and does not call curl, the terminal,
+  or an order endpoint

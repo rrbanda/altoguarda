@@ -101,6 +101,8 @@ app/
 │   ├── page.tsx           ← Overview (dashboard-overview)
 │   ├── discover/
 │   │   └── page.tsx       ← Discovery (dashboard-discovery)
+│   ├── analysis/
+│   │   └── page.tsx       ← Decision Brief (dashboard-analysis)
 │   ├── watchlist/
 │   │   └── page.tsx       ← Watchlist (part of discovery)
 │   ├── proposals/
@@ -119,6 +121,8 @@ app/
 │   │   └── page.tsx       ← Risk (dashboard-risk)
 │   ├── health/
 │   │   └── page.tsx       ← Health (dashboard-health)
+│   ├── audit/
+│   │   └── page.tsx       ← Audit trail (dashboard-audit)
 │   ├── replay/
 │   │   └── page.tsx       ← Replay (dashboard-replay)
 │   ├── alerts/

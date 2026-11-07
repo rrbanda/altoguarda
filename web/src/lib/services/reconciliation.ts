@@ -16,7 +16,7 @@
 
 import { db } from "@/lib/db";
 import { positions, orders, reconciliationRuns } from "@/db/schema";
-import { eq, and, inArray } from "drizzle-orm";
+import { eq, and, inArray, desc } from "drizzle-orm";
 import { getBroker } from "@/lib/broker";
 import { getOrphanedEntries, reconcileWalEntry } from "./order-wal";
 import { transitionOrder } from "./order-state-machine";
@@ -131,10 +131,13 @@ export async function runStartupReconciliation(): Promise<ReconciliationResult> 
   return result;
 }
 
-/** Periodic reconciliation — lighter, runs every 60s */
+/** Periodic reconciliation — runs every 60s, includes order sync */
 export async function runPeriodicReconciliation(): Promise<ReconciliationResult> {
   const start = Date.now();
   const discrepancies: Discrepancy[] = [];
+
+  const orderDiscrepancies = await reconcileOrders();
+  discrepancies.push(...orderDiscrepancies);
 
   const posDiscrepancies = await reconcilePositions();
   discrepancies.push(...posDiscrepancies);
@@ -143,11 +146,12 @@ export async function runPeriodicReconciliation(): Promise<ReconciliationResult>
   discrepancies.push(...stopDiscrepancies);
 
   const positionsMatch = posDiscrepancies.length === 0;
+  const ordersMatch = orderDiscrepancies.filter(d => d.severity !== "INFO").length === 0;
 
   const result: ReconciliationResult = {
     runType: "PERIODIC",
     positionsMatch,
-    ordersMatch: true, // lighter check — skip order reconciliation
+    ordersMatch,
     cashMatch: true,
     discrepancies,
     durationMs: Date.now() - start,
@@ -157,7 +161,7 @@ export async function runPeriodicReconciliation(): Promise<ReconciliationResult>
     runType: "PERIODIC",
     broker: getBroker().broker,
     positionsMatch,
-    ordersMatch: true,
+    ordersMatch,
     cashMatch: true,
     discrepancies: discrepancies as unknown as Record<string, unknown>,
   });
@@ -254,17 +258,100 @@ async function reconcileOrders(): Promise<Discrepancy[]> {
 
   try {
     const broker = getBroker();
-    const brokerOrders = await broker.getOpenOrders();
-    const localOrders = await db
+
+    // 1. Sync local SUBMITTED/PARTIALLY_FILLED orders with broker state
+    const localPending = await db
       .select()
       .from(orders)
       .where(
         inArray(orders.status, ["SUBMITTED", "PARTIALLY_FILLED"])
       );
 
-    // Check broker orders tracked locally
-    const localClientIds = new Set(localOrders.map((o) => o.clientOrderId));
-    for (const bo of brokerOrders) {
+    for (const localOrder of localPending) {
+      if (!localOrder.brokerOrderId) continue;
+      try {
+        let brokerOrder = await broker.getOrder(localOrder.brokerOrderId);
+
+        // Handle synthetic bracket leg IDs (e.g., "parentId-stop", "parentId-target")
+        // Alpaca bracket orders assign real IDs to legs; our adapter creates synthetic ones
+        if (!brokerOrder && (localOrder.brokerOrderId.endsWith("-stop") || localOrder.brokerOrderId.endsWith("-target"))) {
+          const parentBrokerId = localOrder.brokerOrderId.replace(/-stop$|-target$/, "");
+          const parentOrder = await broker.getOrder(parentBrokerId, true);
+          if (parentOrder?.legs) {
+            const isStop = localOrder.brokerOrderId.endsWith("-stop");
+            const leg = parentOrder.legs.find(l =>
+              isStop
+                ? (l.orderType === "STOP" || l.orderType === "TRAILING_STOP")
+                : l.orderType === "LIMIT"
+            );
+            if (leg) {
+              brokerOrder = leg;
+              await db.update(orders)
+                .set({ brokerOrderId: leg.brokerOrderId, updatedAt: new Date() })
+                .where(eq(orders.id, localOrder.id));
+            }
+          }
+        }
+
+        if (!brokerOrder) continue;
+
+        const brokerStatus = brokerOrder.status as string;
+
+        if (brokerStatus === "FILLED" && localOrder.status !== "FILLED") {
+          await transitionOrder(localOrder.clientOrderId, "FILLED", {
+            filledQty: brokerOrder.filledQty,
+            avgFillPrice: brokerOrder.avgFillPrice?.toFixed(4),
+            filledAt: brokerOrder.filledAt ? new Date(brokerOrder.filledAt) : new Date(),
+          });
+          await handleFillSideEffects(localOrder, brokerOrder);
+          discrepancies.push({
+            type: "ORDER_MISMATCH",
+            severity: "INFO",
+            symbol: localOrder.symbol,
+            detail: `Synced ${localOrder.clientOrderId} to FILLED (avg price: ${brokerOrder.avgFillPrice})`,
+          });
+        } else if (brokerStatus === "CANCELLED" && localOrder.status !== "CANCELLED") {
+          await transitionOrder(localOrder.clientOrderId, "CANCELLED");
+          discrepancies.push({
+            type: "ORDER_MISMATCH",
+            severity: "INFO",
+            symbol: localOrder.symbol,
+            detail: `Synced ${localOrder.clientOrderId} to CANCELLED`,
+          });
+        } else if (brokerStatus === "REJECTED" && localOrder.status !== "REJECTED") {
+          await transitionOrder(localOrder.clientOrderId, "REJECTED");
+          discrepancies.push({
+            type: "ORDER_MISMATCH",
+            severity: "WARNING",
+            symbol: localOrder.symbol,
+            detail: `Synced ${localOrder.clientOrderId} to REJECTED`,
+          });
+        } else if (brokerStatus === "PARTIALLY_FILLED" && localOrder.status === "SUBMITTED") {
+          await transitionOrder(localOrder.clientOrderId, "PARTIALLY_FILLED", {
+            filledQty: brokerOrder.filledQty,
+            avgFillPrice: brokerOrder.avgFillPrice?.toFixed(4),
+          });
+          discrepancies.push({
+            type: "ORDER_MISMATCH",
+            severity: "INFO",
+            symbol: localOrder.symbol,
+            detail: `Synced ${localOrder.clientOrderId} to PARTIALLY_FILLED (${brokerOrder.filledQty}/${brokerOrder.quantity})`,
+          });
+        }
+      } catch (err) {
+        discrepancies.push({
+          type: "ORDER_MISMATCH",
+          severity: "WARNING",
+          symbol: localOrder.symbol,
+          detail: `Failed to query broker for order ${localOrder.clientOrderId}: ${err instanceof Error ? err.message : "Unknown"}`,
+        });
+      }
+    }
+
+    // 2. Check for untracked open broker orders
+    const brokerOpenOrders = await broker.getOpenOrders();
+    const localClientIds = new Set(localPending.map((o) => o.clientOrderId));
+    for (const bo of brokerOpenOrders) {
       if (bo.clientOrderId && !localClientIds.has(bo.clientOrderId)) {
         discrepancies.push({
           type: "ORDER_MISMATCH",
@@ -283,6 +370,124 @@ async function reconcileOrders(): Promise<Discrepancy[]> {
   }
 
   return discrepancies;
+}
+
+/** Handle side effects when an order fill is detected during reconciliation */
+async function handleFillSideEffects(
+  localOrder: typeof orders.$inferSelect,
+  brokerOrder: { filledQty: number; avgFillPrice?: number; filledAt?: string }
+): Promise<void> {
+  if (localOrder.bracketRole === "ENTRY" && localOrder.side === "BUY") {
+    // Entry order filled — create a position
+    const existing = await db
+      .select()
+      .from(positions)
+      .where(and(
+        eq(positions.symbol, localOrder.symbol),
+        eq(positions.status, "OPEN")
+      ))
+      .limit(1);
+
+    if (existing.length === 0) {
+      const stopOrder = await db
+        .select()
+        .from(orders)
+        .where(and(
+          eq(orders.parentOrderId, localOrder.id),
+          eq(orders.bracketRole, "STOP_LOSS")
+        ))
+        .limit(1);
+
+      const targetOrder = await db
+        .select()
+        .from(orders)
+        .where(and(
+          eq(orders.parentOrderId, localOrder.id),
+          eq(orders.bracketRole, "TAKE_PROFIT")
+        ))
+        .limit(1);
+
+      const avgPrice = brokerOrder.avgFillPrice?.toString() ?? localOrder.limitPrice ?? "0";
+      const stopPrice = stopOrder[0]?.stopPrice ?? "0";
+      const initialRisk = (
+        (parseFloat(avgPrice) - parseFloat(stopPrice)) * brokerOrder.filledQty
+      ).toFixed(4);
+
+      await db.insert(positions).values({
+        symbol: localOrder.symbol,
+        quantity: brokerOrder.filledQty,
+        avgEntryPrice: avgPrice,
+        entryOrderId: localOrder.id,
+        stopOrderId: stopOrder[0]?.id,
+        targetOrderId: targetOrder[0]?.id,
+        proposalId: localOrder.proposalId,
+        setupType: "SEPA",
+        entryDate: brokerOrder.filledAt
+          ? new Date(brokerOrder.filledAt).toISOString().split("T")[0]
+          : new Date().toISOString().split("T")[0],
+        regimeAtEntry: "NORMAL",
+        initialRisk,
+        currentStop: stopPrice,
+        status: "OPEN",
+        broker: localOrder.broker,
+        accountId: localOrder.accountId,
+      });
+      console.log(
+        `[reconciliation] Created position for ${localOrder.symbol} (qty: ${brokerOrder.filledQty}, entry: ${avgPrice})`
+      );
+      await emitEvent("position.opened", {
+        symbol: localOrder.symbol,
+        quantity: brokerOrder.filledQty,
+        avgEntryPrice: avgPrice,
+      });
+    }
+  } else if (
+    (localOrder.bracketRole === "STOP_LOSS" || localOrder.bracketRole === "TAKE_PROFIT") &&
+    localOrder.side === "SELL"
+  ) {
+    // Exit order filled — close the position
+    const openPosition = await db
+      .select()
+      .from(positions)
+      .where(and(
+        eq(positions.symbol, localOrder.symbol),
+        eq(positions.status, "OPEN")
+      ))
+      .limit(1);
+
+    if (openPosition.length > 0) {
+      const exitPrice = brokerOrder.avgFillPrice?.toFixed(4) ?? "0";
+      const entryPrice = parseFloat(openPosition[0].avgEntryPrice);
+      const exitPriceNum = parseFloat(exitPrice);
+      const initialRisk = parseFloat(openPosition[0].initialRisk);
+      const gainLoss = (exitPriceNum - entryPrice) * openPosition[0].quantity;
+      const rMultiple = initialRisk !== 0 ? (gainLoss / initialRisk).toFixed(4) : "0";
+      const exitReason = localOrder.bracketRole === "STOP_LOSS" ? "STOP_HIT" : "TARGET_HIT";
+
+      await db
+        .update(positions)
+        .set({
+          status: "CLOSED",
+          exitPrice,
+          exitDate: brokerOrder.filledAt
+            ? new Date(brokerOrder.filledAt).toISOString().split("T")[0]
+            : new Date().toISOString().split("T")[0],
+          exitReason,
+          rMultiple,
+          updatedAt: new Date(),
+        })
+        .where(eq(positions.id, openPosition[0].id));
+      console.log(
+        `[reconciliation] Closed position for ${localOrder.symbol} (${exitReason}, R: ${rMultiple})`
+      );
+      await emitEvent("position.closed", {
+        symbol: localOrder.symbol,
+        exitReason,
+        exitPrice,
+        rMultiple,
+      });
+    }
+  }
 }
 
 async function verifyProtectiveStops(): Promise<Discrepancy[]> {
@@ -354,7 +559,7 @@ export async function getLatestReconciliation() {
   const [latest] = await db
     .select()
     .from(reconciliationRuns)
-    .orderBy(reconciliationRuns.runAt)
+    .orderBy(desc(reconciliationRuns.runAt))
     .limit(1);
   return latest ?? null;
 }
@@ -364,6 +569,6 @@ export async function getReconciliationHistory(limit = 20) {
   return db
     .select()
     .from(reconciliationRuns)
-    .orderBy(reconciliationRuns.runAt)
+    .orderBy(desc(reconciliationRuns.runAt))
     .limit(limit);
 }

@@ -28,8 +28,28 @@ def get(path):
         return {"error": str(e)}
 
 
+def post(path):
+    headers = {"Accept": "application/json", "Content-Type": "application/json"}
+    if KEY:
+        headers["Authorization"] = f"Bearer {KEY}"
+    req = urllib.request.Request(
+        f"{API}{path}", data=b"{}", headers=headers, method="POST"
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return json.loads(r.read().decode())
+    except (urllib.error.URLError, urllib.error.HTTPError) as e:
+        return {"error": str(e)}
+
+
+poll = post("/api/discover/alerts/poll")
+if isinstance(poll, dict) and poll.get("fired"):
+    print(f"## Discover alerts fired\n\n```json\n{json.dumps(poll, default=str)}\n```\n")
+
 watchlist = get("/api/watchlist")
-if "error" in watchlist or not isinstance(watchlist, list):
+if isinstance(watchlist, dict) and isinstance(watchlist.get("watchlist"), list):
+    watchlist = watchlist["watchlist"]
+if not isinstance(watchlist, list) or (isinstance(watchlist, dict) and "error" in watchlist):
     # Can't fetch watchlist — wake agent to report the issue
     print(json.dumps({"wakeAgent": True}))
     print(f"\n## Error\nCould not fetch watchlist: {watchlist}")
@@ -45,6 +65,12 @@ if not symbols:
     sys.exit(0)
 
 quotes = get(f"/api/quotes?symbols={','.join(symbols)}")
+quote_rows = quotes.get("quotes") if isinstance(quotes, dict) else None
+if not isinstance(quote_rows, list):
+    quote_rows = []
+by_symbol = {
+    row.get("symbol"): row for row in quote_rows if isinstance(row, dict)
+}
 
 approaching = []
 for entry in watchlist:
@@ -53,7 +79,7 @@ for entry in watchlist:
     if not sym or not buy_point:
         continue
     buy_point = float(buy_point)
-    quote = quotes.get(sym, {}) if isinstance(quotes, dict) else {}
+    quote = by_symbol.get(sym, {})
     price = quote.get("last") or quote.get("price") or quote.get("close")
     if price is None:
         continue

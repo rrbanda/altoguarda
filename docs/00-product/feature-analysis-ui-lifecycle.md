@@ -28,8 +28,8 @@
      analysis.error    { message }
 
 4. Terminal persist (updateAnalysisRun)
-   COMPLETED — JSON + BUYISH/HOLD/SELL conviction
-   REVIEW    — incomplete JSON / conviction REVIEW
+   COMPLETED — JSON + position-aware conviction (BUY, STRONG_BUY, HOLD, SELL, WAIT, etc.)
+   REVIEW    — incomplete JSON / conviction REVIEW / INCOMPLETE (decision-gated)
    FAILED    — Hermes/timeout error
    CANCELLED — DELETE /api/analysis/trigger?symbol=
 

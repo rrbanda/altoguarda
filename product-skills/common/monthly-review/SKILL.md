@@ -286,24 +286,23 @@ Persist to Hermes memory as `monthly_review:<YYYY-MM>`.
 
 ## Persistence / Writeback
 
-After producing the monthly review, persist it to the web dashboard.
+Do not call `curl`, the terminal tool, or `execute_code`. End the reply
+with one briefing fence and nothing after it. `publish-briefings.py`
+POSTs that object. `targetDate` is the first day of the month.
 
-**Endpoint:** `POST $ALTOGUARDA_API_URL/api/briefings`
-**Auth:** `x-api-key: $ALTOGUARDA_API_KEY`
-
-```json
+```briefing
 {
   "type": "MONTHLY",
-  "targetDate": "YYYY-MM-01",
+  "targetDate": "2026-11-01",
   "regime": "current regime",
   "summary": "One-sentence monthly summary",
   "sections": [
-    {"title": "Performance Breakdown", "content": "detailed stats", "status": "OK"},
-    {"title": "Cost Basis", "content": "reconciliation", "status": "OK"},
-    {"title": "Strategy Health", "content": "degradation check", "status": "OK | WARNING"},
-    {"title": "Parameter Tuning", "content": "recommendations", "status": "OK"}
+    {"title": "Performance Breakdown", "content": "Closed-trade expectancy and R.", "status": "OK"},
+    {"title": "Cost Basis", "content": "Cost-basis check against the broker.", "status": "OK"},
+    {"title": "Strategy Health", "content": "Whether the rules still match the month.", "status": "OK"},
+    {"title": "Parameter Tuning", "content": "At most one change, or none.", "status": "OK"}
   ],
-  "actionItems": ["item 1"]
+  "actionItems": ["Leave parameters unchanged unless one rule failed."]
 }
 ```
 
@@ -316,4 +315,4 @@ After producing the monthly review, persist it to the web dashboard.
 - Strategy degradation signals are checked against thresholds.
 - At most ONE parameter change recommendation (not multiple).
 - Equity curve trend is assessed.
-- **Monthly review was POSTed to `/api/briefings` with type MONTHLY.**
+- The reply ends with one `briefing` fence of type MONTHLY and no terminal or curl call.

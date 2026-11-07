@@ -1,14 +1,12 @@
 "use client";
 
 import { useState, useEffect, useCallback, Suspense } from "react";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
   Clock,
   ShieldCheck,
   ShieldX,
-  TrendingUp,
-  Target,
   AlertTriangle,
   FileX,
   Plus,
@@ -19,6 +17,8 @@ import {
 import { Card } from "@/components/ui/Card";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
+
+
 import { AnalysisPanel } from "@/components/proposals/AnalysisPanel";
 import {
   Dialog,
@@ -30,6 +30,8 @@ import {
 import { cn, formatCurrency, formatPct } from "@/lib/utils";
 import { regimeBgColor } from "@/lib/utils";
 import { useProposals } from "@/lib/hooks/use-proposals";
+import { useQuotes } from "@/lib/hooks/use-quotes";
+import type { BrokerQuote } from "@/lib/broker/types";
 import type { Proposal, MarketRegime } from "@/types/trading";
 
 /* ================================================================
@@ -202,23 +204,56 @@ function HeatBar({ before, after, max }: { before: number; after: number; max: n
   );
 }
 
+function DriftCell({ currentPrice, entryPrice }: { currentPrice: number; entryPrice: number }) {
+  const driftPct = ((currentPrice - entryPrice) / entryPrice) * 100;
+  const absDrift = Math.abs(driftPct);
+  const driftColor =
+    absDrift <= 0.5 ? "text-profit" :
+    absDrift <= 2 ? "text-amber-500" :
+    "text-loss";
+  return (
+    <div className="text-center">
+      <p className="text-xs text-muted-foreground">Current</p>
+      <p className={cn("text-sm font-semibold tabular-nums", driftColor)}>
+        {formatCurrency(currentPrice)}
+      </p>
+      <p className={cn("text-[10px] font-medium tabular-nums", driftColor)}>
+        {driftPct >= 0 ? "+" : ""}{driftPct.toFixed(1)}%
+      </p>
+    </div>
+  );
+}
+
 /* ================================================================
    Skeletons
    ================================================================ */
 
 function ProposalCardSkeleton() {
   return (
-    <Card className="space-y-4">
-      <div className="flex items-start justify-between">
-        <div className="space-y-2"><Skeleton className="h-5 w-32" /><Skeleton className="h-4 w-48" /></div>
-        <Skeleton className="h-5 w-28" />
+    <Card className="px-3 py-2">
+      <div className="flex items-center gap-4">
+        <Skeleton className="h-8 w-36" />
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="ml-auto h-8 w-40" />
       </div>
-      <div className="grid grid-cols-3 gap-4 rounded-lg bg-muted/50 p-3">
-        <Skeleton className="mx-auto h-8 w-16" /><Skeleton className="mx-auto h-8 w-16" /><Skeleton className="mx-auto h-8 w-16" />
-      </div>
-      <Skeleton className="h-4 w-3/4" />
-      <Skeleton className="h-1.5 w-full rounded-full" />
     </Card>
+  );
+}
+
+function RowMetric({
+  label,
+  value,
+  className,
+}: {
+  label: string;
+  value: string;
+  className?: string;
+}) {
+  return (
+    <div className="min-w-[4.25rem] shrink-0">
+      <p className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</p>
+      <p className={cn("text-sm font-semibold tabular-nums leading-tight", className)}>{value}</p>
+    </div>
   );
 }
 
@@ -284,132 +319,127 @@ function ProposalCard({
   onReject,
   onDelete,
   highlighted,
+  quote,
 }: {
   proposal: Proposal;
   onApprove: (id: string) => void;
   onReject: (id: string) => void;
   onDelete: (id: string, symbol: string) => void;
   highlighted?: boolean;
+  quote?: BrokerQuote;
 }) {
   const riskDisplay = formatCurrency(proposal.riskAmount);
   const isPending = proposal.status === "PENDING";
   const badge = statusBadge(proposal.status);
+  const showRiskPct = Number.isFinite(proposal.riskPct) && proposal.riskPct > 0;
+  const sepa = proposal.sepaScore?.trim() ?? "";
+  const showSepa = sepa.length > 0;
+  const showRs = Number.isFinite(proposal.rsRating) && proposal.rsRating > 0;
+  const rationale = proposal.rationale?.trim() ?? "";
+  const showHeat = Number.isFinite(proposal.maxHeat) && proposal.maxHeat > 0;
+
+  const subtitle = [proposal.companyName, rationale, proposal.sectorExposure]
+    .map((part) => part?.trim())
+    .filter((part): part is string => !!part)
+    .join(" · ");
 
   return (
     <Card
       id={`proposal-${proposal.proposalId}`}
       variant="glass"
       className={cn(
-        "space-y-4 border-l-4 scroll-mt-24",
+        "w-full scroll-mt-24 border-l-4 px-3 py-2",
         badge.border,
         highlighted && "ring-2 ring-accent/40"
       )}
     >
-      {/* Header: Symbol + Setup + Status */}
-      <div className="flex items-start justify-between">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <h3 className="text-lg font-bold">{proposal.symbol}</h3>
-            <span className={cn("rounded-md px-2 py-0.5 text-xs font-semibold", setupBadgeColor(proposal.setupType))}>
+      <div className="flex items-center gap-4 overflow-x-auto">
+        <div className="w-44 shrink-0">
+          <div className="flex items-center gap-1.5">
+            <h3 className="text-base font-bold leading-tight">{proposal.symbol}</h3>
+            <span className={cn("rounded px-1.5 py-0.5 text-[10px] font-semibold", setupBadgeColor(proposal.setupType))}>
               {proposal.setupType}
             </span>
-            <span className={cn("rounded-md px-2 py-0.5 text-xs font-medium", regimeBgColor(proposal.regime))}>
+            <span className={cn("rounded px-1.5 py-0.5 text-[10px] font-medium", regimeBgColor(proposal.regime))}>
               {proposal.regime.replace("_", " ")}
             </span>
           </div>
-          <p className="text-sm text-muted-foreground">{proposal.companyName}</p>
+          {subtitle ? (
+            <p className="truncate text-xs text-muted-foreground">{subtitle}</p>
+          ) : null}
         </div>
-        <div className="flex items-center gap-2">
+
+        <div className="flex shrink-0 items-center gap-4">
+          <RowMetric label="Entry" value={formatCurrency(proposal.entryPrice)} />
+          <RowMetric label="Stop" value={formatCurrency(proposal.stopPrice)} className="text-loss" />
+          <RowMetric label="Target" value={formatCurrency(proposal.targetPrice)} className="text-profit" />
+          {quote && <DriftCell currentPrice={quote.last} entryPrice={proposal.entryPrice} />}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-4">
+          <RowMetric label="Qty" value={String(proposal.quantity)} />
+          <RowMetric label="Risk $" value={riskDisplay} />
+          {showRiskPct && <RowMetric label="Risk %" value={`${proposal.riskPct.toFixed(2)}%`} />}
+          <RowMetric label="R:R" value={proposal.rewardToRisk.toFixed(2)} className="text-profit" />
+          {showSepa && <RowMetric label="SEPA" value={sepa} />}
+          {showRs && <RowMetric label="RS" value={String(proposal.rsRating)} />}
+          <RowMetric
+            label="Positions"
+            value={`${proposal.positionCountBefore}→${proposal.positionCountAfter}`}
+          />
+        </div>
+
+        {showHeat && (
+          <div className="w-36 shrink-0">
+            <HeatBar before={proposal.heatBefore} after={proposal.heatAfter} max={proposal.maxHeat} />
+          </div>
+        )}
+
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {proposal.riskGateDecision === "ALLOW" ? (
+            <span className="flex items-center gap-1 rounded-md bg-profit/10 px-2 py-0.5 text-xs font-semibold text-profit">
+              <ShieldCheck className="h-3 w-3" /> ALLOW
+            </span>
+          ) : (
+            <span className="flex items-center gap-1 rounded-md bg-loss/10 px-2 py-0.5 text-xs font-semibold text-loss">
+              <ShieldX className="h-3 w-3" /> BLOCK
+            </span>
+          )}
           <span className={cn("rounded-md px-2 py-0.5 text-xs font-semibold", badge.bg, badge.text)}>
             {proposal.status}
           </span>
           {isPending && <ExpiryCountdown expiresAt={proposal.expiresAt} />}
+          {isPending && (
+            <>
+              <button
+                type="button"
+                onClick={() => onApprove(proposal.proposalId)}
+                className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-foreground transition-all hover:brightness-110 active:scale-[0.98]"
+              >
+                Approve
+              </button>
+              <button
+                type="button"
+                onClick={() => onReject(proposal.proposalId)}
+                className="rounded-lg bg-muted px-3 py-1.5 text-xs font-semibold text-muted-foreground transition-all hover:bg-muted/80 active:scale-[0.98]"
+              >
+                Reject
+              </button>
+            </>
+          )}
+          {canDelete(proposal.status) && (
+            <button
+              type="button"
+              onClick={() => onDelete(proposal.proposalId, proposal.symbol)}
+              className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-loss/10 hover:text-loss"
+              aria-label={`Delete ${proposal.symbol} proposal`}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Prices row */}
-      <div className="grid grid-cols-3 gap-4 rounded-lg bg-muted/50 p-3">
-        <div className="text-center">
-          <p className="text-xs text-muted-foreground">Entry</p>
-          <p className="text-sm font-semibold tabular-nums">{formatCurrency(proposal.entryPrice)}</p>
-        </div>
-        <div className="text-center">
-          <p className="text-xs text-muted-foreground">Stop</p>
-          <p className="text-sm font-semibold tabular-nums text-loss">{formatCurrency(proposal.stopPrice)}</p>
-        </div>
-        <div className="text-center">
-          <p className="text-xs text-muted-foreground">Target</p>
-          <p className="text-sm font-semibold tabular-nums text-profit">{formatCurrency(proposal.targetPrice)}</p>
-        </div>
-      </div>
-
-      {/* Trade metrics */}
-      <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
-        <div>
-          <span className="text-xs text-muted-foreground">Qty</span>
-          <p className="font-medium tabular-nums">{proposal.quantity}</p>
-        </div>
-        <div>
-          <span className="text-xs text-muted-foreground">Risk $</span>
-          <p className="font-medium tabular-nums">{riskDisplay}</p>
-        </div>
-        <div>
-          <span className="text-xs text-muted-foreground">Risk %</span>
-          <p className="font-medium tabular-nums">{proposal.riskPct.toFixed(2)}%</p>
-        </div>
-        <div>
-          <span className="text-xs text-muted-foreground">R:R</span>
-          <p className="font-medium tabular-nums text-profit">{proposal.rewardToRisk.toFixed(2)}</p>
-        </div>
-      </div>
-
-      {/* Scores */}
-      <div className="flex items-center gap-4 text-sm">
-        <div className="flex items-center gap-1">
-          <TrendingUp className="h-3.5 w-3.5 text-muted-foreground" />
-          <span className="text-muted-foreground">SEPA:</span>
-          <span className="font-medium">{proposal.sepaScore}</span>
-        </div>
-        <div className="flex items-center gap-1">
-          <Target className="h-3.5 w-3.5 text-muted-foreground" />
-          <span className="text-muted-foreground">RS:</span>
-          <span className="font-medium">{proposal.rsRating}</span>
-        </div>
-      </div>
-
-      {/* Rationale */}
-      <p className="line-clamp-2 text-sm text-muted-foreground">{proposal.rationale}</p>
-
-      {/* Heat + Position limits */}
-      <div className="space-y-2">
-        <HeatBar before={proposal.heatBefore} after={proposal.heatAfter} max={proposal.maxHeat} />
-        <div className="flex items-center justify-between text-xs text-muted-foreground">
-          <span>
-            Positions: {proposal.positionCountBefore} → {proposal.positionCountAfter} (max {proposal.maxPositions})
-          </span>
-        </div>
-        {proposal.sectorExposure && (
-          <div className="flex items-center gap-1 text-xs text-muted-foreground">
-            <AlertTriangle className="h-3 w-3" />
-            <span>{proposal.sectorExposure}</span>
-          </div>
-        )}
-      </div>
-
-      {/* Risk gate */}
-      <div className="flex items-center gap-2">
-        {proposal.riskGateDecision === "ALLOW" ? (
-          <span className="flex items-center gap-1 rounded-md bg-profit/10 px-2 py-0.5 text-xs font-semibold text-profit">
-            <ShieldCheck className="h-3 w-3" /> ALLOW
-          </span>
-        ) : (
-          <span className="flex items-center gap-1 rounded-md bg-loss/10 px-2 py-0.5 text-xs font-semibold text-loss">
-            <ShieldX className="h-3 w-3" /> BLOCK
-          </span>
-        )}
-      </div>
-
-      {/* Multi-perspective analysis panel */}
       <AnalysisPanel
         bullCase={proposal.bullCase}
         bearCase={proposal.bearCase}
@@ -422,39 +452,6 @@ function ProposalCard({
         instrumentIdentity={proposal.instrumentIdentity as Record<string, unknown> | undefined}
         pastLessonsUsed={proposal.pastLessonsUsed as Array<Record<string, unknown>> | undefined}
       />
-
-      {/* Action buttons */}
-      <div className="flex items-center gap-3 border-t border-border pt-4">
-        {isPending && (
-          <>
-            <button
-              onClick={() => onApprove(proposal.proposalId)}
-              className="flex-1 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-accent-foreground shadow-[var(--shadow-sm)] transition-all duration-200 hover:shadow-[var(--glow-accent)] hover:brightness-110 active:scale-[0.98]"
-            >
-              Approve
-            </button>
-            <button
-              onClick={() => onReject(proposal.proposalId)}
-              className="flex-1 rounded-xl bg-muted px-4 py-2.5 text-sm font-semibold text-muted-foreground transition-all duration-200 hover:bg-muted/80 active:scale-[0.98]"
-            >
-              Reject
-            </button>
-          </>
-        )}
-        {canDelete(proposal.status) && (
-          <button
-            onClick={() => onDelete(proposal.proposalId, proposal.symbol)}
-            className={cn(
-              "flex items-center gap-1.5 rounded-xl px-3 py-2.5 text-sm font-medium text-muted-foreground transition-all hover:bg-loss/10 hover:text-loss active:scale-[0.98]",
-              !isPending && "flex-1 justify-center"
-            )}
-            title="Delete proposal"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            {!isPending && "Delete"}
-          </button>
-        )}
-      </div>
     </Card>
   );
 }
@@ -622,13 +619,13 @@ export default function ProposalsPage() {
 
 function ProposalsPageSkeleton() {
   return (
-    <div className="space-y-6">
+    <div className="flex h-full min-h-0 flex-col gap-3">
       <div className="flex items-center gap-3">
         <Skeleton className="h-8 w-48" /><Skeleton className="h-6 w-8 rounded-full" />
       </div>
-      <Skeleton className="h-10 w-80 rounded-lg" />
-      <div className="grid gap-6 lg:grid-cols-2">
-        <ProposalCardSkeleton /><ProposalCardSkeleton />
+      <Skeleton className="h-8 w-80 rounded-lg" />
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
+        <ProposalCardSkeleton /><ProposalCardSkeleton /><ProposalCardSkeleton /><ProposalCardSkeleton />
       </div>
     </div>
   );
@@ -636,6 +633,7 @@ function ProposalsPageSkeleton() {
 
 function ProposalsPageInner() {
   const searchParams = useSearchParams();
+  const router = useRouter();
   const { data, error, isLoading, mutate } = useProposals();
   const [showForm, setShowForm] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; symbol: string } | null>(null);
@@ -649,6 +647,16 @@ function ProposalsPageInner() {
   const proposals: Proposal[] = (data?.proposals ?? []).map(
     (p) => mapDbProposal(p as unknown as DbProposal),
   );
+
+  const pendingSymbols = proposals
+    .filter((p) => p.status === "PENDING")
+    .map((p) => p.symbol);
+  const uniqueSymbols = [...new Set(pendingSymbols)];
+  const { data: quotesData } = useQuotes(uniqueSymbols);
+  const quoteMap = new Map<string, BrokerQuote>();
+  if (quotesData?.quotes) {
+    for (const q of quotesData.quotes) quoteMap.set(q.symbol, q);
+  }
 
   // Deep-link from Analysis Draft Plan: /proposals?id=…
   useEffect(() => {
@@ -700,13 +708,19 @@ function ProposalsPageInner() {
   const handleApprove = useCallback(async (proposalId: string) => {
     const res = await fetch(`/api/proposals/${proposalId}/approve`, { method: "POST" });
     if (res.ok) {
-      toast.success("Trade approved", { description: "Order submitted to broker" });
+      toast.success("Trade approved", {
+        description: "Order submitted to broker",
+        action: {
+          label: "View Orders",
+          onClick: () => router.push("/orders"),
+        },
+      });
     } else {
       const data = await res.json().catch(() => ({}));
       toast.error("Approval failed", { description: data.error ?? "Unknown error" });
     }
     mutate();
-  }, [mutate]);
+  }, [mutate, router]);
 
   const handleReject = useCallback(async (proposalId: string) => {
     const res = await fetch(`/api/proposals/${proposalId}/reject`, { method: "POST" });
@@ -747,9 +761,10 @@ function ProposalsPageInner() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden">
+
       {/* Header */}
-      <div className="flex items-center gap-3">
+      <div className="flex shrink-0 items-center gap-3">
         <h1 className="text-2xl font-bold">Trade Proposals</h1>
         {proposals.length > 0 && (
           <span className="rounded-full bg-accent/10 px-2.5 py-0.5 text-sm font-semibold text-accent">
@@ -768,7 +783,7 @@ function ProposalsPageInner() {
       </div>
 
       {/* Status Tabs */}
-      <div className="flex items-center gap-1 rounded-lg bg-muted/50 p-0.5 w-fit">
+      <div className="flex w-fit shrink-0 items-center gap-1 rounded-lg bg-muted/50 p-0.5">
         {tabs.map((tab) => (
           <button
             key={tab.key}
@@ -797,7 +812,9 @@ function ProposalsPageInner() {
 
       {/* Creation form */}
       {showForm && (
-        <CreateProposalForm onClose={() => setShowForm(false)} onCreated={() => { mutate(); setShowForm(false); }} />
+        <div className="shrink-0">
+          <CreateProposalForm onClose={() => setShowForm(false)} onCreated={() => { mutate(); setShowForm(false); }} />
+        </div>
       )}
 
       {/* Cards or empty state */}
@@ -823,7 +840,10 @@ function ProposalsPageInner() {
           />
         )
       ) : (
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div
+          className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1"
+          aria-label="Trade proposals"
+        >
           {filtered.map((p) => (
             <ProposalCard
               key={p.proposalId}
@@ -832,6 +852,7 @@ function ProposalsPageInner() {
               onApprove={handleApprove}
               onReject={handleReject}
               onDelete={(id, symbol) => setDeleteTarget({ id, symbol })}
+              quote={quoteMap.get(p.symbol)}
             />
           ))}
         </div>

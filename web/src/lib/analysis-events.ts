@@ -10,62 +10,78 @@
 
 export type PhaseKey = "technical" | "fundamental" | "sentiment" | "news" | "debate" | "risk";
 
+// Hermes prefixes MCP tools with mcp__momentum_mcp__ — strip to match
+function stripMcpPrefix(name: string): string {
+  return name.replace(/^mcp__momentum_mcp__/, "");
+}
+
+// Map exact MCP tool names to phases for reliable matching
+const TOOL_PHASE_MAP: Record<string, PhaseKey> = {
+  get_historical_data: "technical",
+  analyze_technicals: "technical",
+  detect_patterns: "technical",
+  get_stock_latest_quote: "technical",
+  generate_chart: "technical",
+  get_stock_fundamentals: "fundamental",
+  scan_earnings_radar: "fundamental",
+  get_earnings_calendar: "fundamental",
+  get_stock_overview: "fundamental",
+  get_company_profile: "fundamental",
+  fetch_ticker_news: "sentiment",
+  detect_macro_regime: "sentiment",
+  get_market_summary: "news",
+  get_options_chain: "sentiment",
+  get_insider_trades: "fundamental",
+  get_institutional_holders: "fundamental",
+  scan_lookup_symbol: "technical",
+};
+
 export function classifyPhase(toolName: string, preview: string): PhaseKey | null {
-  const t = toolName.toLowerCase();
+  const stripped = stripMcpPrefix(toolName);
+  const exact = TOOL_PHASE_MAP[stripped];
+  if (exact) return exact;
+
+  const t = stripped.toLowerCase();
   const p = preview.toLowerCase();
 
-  // Technical — MCP tools: get_tv_analysis, analyze_technicals, generate_chart, get_historical_data
+  // Hermes internal tools — use preview to classify
+  if (t === "tool_search" || t === "tool_describe" || t === "execute_code" || t === "read_file") {
+    if (p.includes("technical") || p.includes("chart") || p.includes("historical") || p.includes("pattern")) return "technical";
+    if (p.includes("fundamental") || p.includes("earning") || p.includes("financial") || p.includes("valuation")) return "fundamental";
+    if (p.includes("sentiment") || p.includes("options") || p.includes("macro") || p.includes("regime")) return "sentiment";
+    if (p.includes("news") || p.includes("headline") || p.includes("filing") || p.includes("catalyst")) return "news";
+    if (p.includes("bull") || p.includes("bear") || p.includes("debate") || p.includes("synthesis")) return "debate";
+    if (p.includes("risk") || p.includes("aggressive") || p.includes("conservative") || p.includes("position")) return "risk";
+    return null;
+  }
+
+  // Technical
   if (
-    t.includes("chart") || t.includes("rsi") || t.includes("macd") ||
-    t.includes("volume") || t.includes("trend") || t.includes("sma") ||
-    t.includes("ema") || t.includes("bollinger") || t.includes("atr") ||
-    t.includes("technical") || t.includes("candle") ||
-    t.includes("moving_average") || t.includes("indicator") ||
-    t.includes("tv_analysis") || t.includes("analyze_technical") ||
-    t.includes("generate_chart") || t.includes("historical_data") ||
-    t.includes("get_historical") || t.includes("price_action") ||
-    p.includes("technical") || p.includes("relative strength") ||
-    p.includes("moving average") || p.includes("support") || p.includes("resistance") ||
-    p.includes("chart") || p.includes("trend") || p.includes("rsi") ||
-    p.includes("macd") || p.includes("volume analysis") || p.includes("price action") ||
+    t.includes("chart") || t.includes("technical") || t.includes("candle") ||
+    t.includes("indicator") || t.includes("historical_data") ||
+    t.includes("generate_chart") || t.includes("price_action") ||
     p.includes("technical analyst") || p.includes("phase 1")
   ) return "technical";
 
-  // Fundamental — MCP tools: get_fundamentals, get_financial_statements, get_ratios
+  // Fundamental
   if (
-    t.includes("earning") || t.includes("revenue") || t.includes("balance") ||
-    t.includes("financial") || t.includes("valuation") || t.includes("pe_ratio") ||
-    t.includes("fundamentals") || t.includes("income") || t.includes("cash_flow") ||
-    t.includes("balance_sheet") || t.includes("ratio") || t.includes("growth") ||
-    t.includes("get_fundamentals") || t.includes("financial_statement") ||
-    t.includes("get_ratios") || t.includes("stock_fundamental") ||
-    p.includes("fundamental") || p.includes("margin") || p.includes("eps") ||
-    p.includes("revenue") || p.includes("earnings") || p.includes("balance sheet") ||
-    p.includes("income statement") || p.includes("cash flow") || p.includes("p/e") ||
-    p.includes("valuation") || p.includes("financial") ||
+    t.includes("earning") || t.includes("fundamental") || t.includes("financial") ||
+    t.includes("valuation") || t.includes("balance") || t.includes("income") ||
+    t.includes("stock_fundamental") ||
     p.includes("fundamental analyst") || p.includes("phase 2")
   ) return "fundamental";
 
-  // Sentiment — MCP tools: get_sentiment, get_options_flow, get_short_interest
+  // Sentiment
   if (
-    t.includes("sentiment") || t.includes("options") || t.includes("put_call") ||
-    t.includes("short_interest") || t.includes("social") || t.includes("reddit") ||
-    t.includes("fear") || t.includes("greed") || t.includes("analyst_rating") ||
-    t.includes("get_sentiment") || t.includes("options_flow") ||
-    p.includes("sentiment") || p.includes("options flow") || p.includes("put/call") ||
-    p.includes("short interest") || p.includes("social media") || p.includes("analyst") ||
+    t.includes("sentiment") || t.includes("options") || t.includes("short_interest") ||
+    t.includes("macro") || t.includes("regime") ||
     p.includes("sentiment analyst") || p.includes("phase 3")
   ) return "sentiment";
 
-  // News — MCP tools: get_news, get_sec_filings, search_news
+  // News
   if (
     t.includes("news") || t.includes("sec") || t.includes("filing") ||
-    t.includes("catalyst") || t.includes("headline") || t.includes("article") ||
-    t.includes("press") || t.includes("announcement") ||
-    t.includes("get_news") || t.includes("search_news") || t.includes("sec_filing") ||
-    p.includes("news") || p.includes("headline") || p.includes("filing") ||
-    p.includes("sec") || p.includes("catalyst") || p.includes("press release") ||
-    p.includes("article") || p.includes("announcement") ||
+    t.includes("catalyst") || t.includes("headline") ||
     p.includes("news analyst") || p.includes("phase 4")
   ) return "news";
 
@@ -73,18 +89,14 @@ export function classifyPhase(toolName: string, preview: string): PhaseKey | nul
   if (
     t.includes("debate") || t.includes("bull") || t.includes("bear") ||
     t.includes("synthesis") || t.includes("adversarial") ||
-    p.includes("bull") || p.includes("bear") || p.includes("debate") ||
-    p.includes("synthesis") || p.includes("adversarial") || p.includes("counter") ||
-    p.includes("phase 5")
+    p.includes("debate") || p.includes("phase 5")
   ) return "debate";
 
   // Risk
   if (
     t.includes("risk") || t.includes("position_size") || t.includes("stop_loss") ||
-    t.includes("drawdown") || t.includes("portfolio") ||
     p.includes("risk") || p.includes("aggressive") || p.includes("conservative") ||
-    p.includes("position size") || p.includes("drawdown") || p.includes("stop loss") ||
-    p.includes("risk/reward") || p.includes("phase 6")
+    p.includes("phase 6")
   ) return "risk";
 
   return null;
@@ -93,21 +105,26 @@ export function classifyPhase(toolName: string, preview: string): PhaseKey | nul
 export function inferPhaseFromText(text: string): PhaseKey | null {
   const t = text.toLowerCase();
 
-  // Use word boundaries and multiple markers for stronger matching
-  if (t.includes("technical analysis") || t.includes("chart pattern") || t.includes("price action")) return "technical";
-  if (t.includes("fundamental analysis") || t.includes("financial statements") || t.includes("valuation analysis")) return "fundamental";
-  if (t.includes("sentiment analysis") || t.includes("options flow") || t.includes("market sentiment")) return "sentiment";
-  if (t.includes("news analysis") || t.includes("recent news") || t.includes("catalyst analysis") || t.includes("sec filing")) return "news";
-  if (t.includes("bull case") || t.includes("bear case") || t.includes("bull/bear") || t.includes("adversarial debate")) return "debate";
-  if (t.includes("risk assessment") || t.includes("position sizing") || t.includes("risk panel") || t.includes("risk/reward")) return "risk";
+  // Strong multi-word anchors only — single words like "risk" or "news"
+  // appear in normal prose and cause erratic phase jumping.
 
-  // Subagent patterns — Hermes reports subagent delegation
-  if (t.includes("technical analyst") || t.includes("technical perspective")) return "technical";
-  if (t.includes("fundamental analyst") || t.includes("fundamental perspective")) return "fundamental";
-  if (t.includes("sentiment analyst") || t.includes("sentiment perspective")) return "sentiment";
-  if (t.includes("news analyst") || t.includes("news perspective")) return "news";
-  if (t.includes("debate") || t.includes("bull vs bear")) return "debate";
-  if (t.includes("risk panel") || t.includes("risk debate")) return "risk";
+  // Persona headers (highest confidence)
+  if (/\btechnical\s+analyst\b/.test(t) || /\btechnical\s+perspective\b/.test(t)) return "technical";
+  if (/\bfundamental\s+analyst\b/.test(t) || /\bfundamental\s+perspective\b/.test(t)) return "fundamental";
+  if (/\bsentiment\s+analyst\b/.test(t) || /\bsentiment\s+perspective\b/.test(t)) return "sentiment";
+  if (/\bnews\s+analyst\b/.test(t) || /\bnews\s+perspective\b/.test(t)) return "news";
+
+  // Phase section headers
+  if (/\b(?:phase\s+1|technical\s+analysis)\b/.test(t) && t.includes("chart")) return "technical";
+  if (/\b(?:phase\s+2|fundamental\s+analysis)\b/.test(t) && (t.includes("earning") || t.includes("financial"))) return "fundamental";
+  if (/\b(?:phase\s+3|sentiment\s+analysis)\b/.test(t)) return "sentiment";
+  if (/\b(?:phase\s+4|news\s+analysis|catalyst\s+analysis)\b/.test(t)) return "news";
+  if (/\b(?:bull\s*\/?\s*bear\s+debate|adversarial\s+debate|research\s+synthesis)\b/.test(t)) return "debate";
+  if (/\b(?:risk\s+(?:assessment|debate|panel)|position\s+sizing|3-way\s+risk)\b/.test(t)) return "risk";
+
+  // Subagent delegation
+  if (t.includes("bull case") && t.includes("bear case")) return "debate";
+  if (/\b(?:aggressive|conservative|neutral)\s+(?:risk|perspective)\b/.test(t)) return "risk";
 
   return null;
 }

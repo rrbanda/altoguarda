@@ -13,6 +13,7 @@ import type { SubmitOrderPayload, SubmitBracketPayload, SubmitOrderResult } from
 import { transitionOrder } from "./order-state-machine";
 import { writeWalIntent, writeWalResponse, reconcileWalEntry } from "./order-wal";
 import { emitEvent } from "./event-emitter";
+import { isTradingAllowed } from "./trading-gate";
 
 /** Generate a unique client order ID */
 export function generateClientOrderId(
@@ -158,6 +159,7 @@ export async function submitBracketWithWal(params: {
   proposalId: string;
   approvalId: string;
   symbol: string;
+  side: "BUY" | "SELL";
   entryPrice: number;
   stopPrice: number;
   targetPrice: number;
@@ -167,6 +169,20 @@ export async function submitBracketWithWal(params: {
   accountId: string;
   mode: string;
 }): Promise<{ entryResult: SubmitOrderResult; stopResult: SubmitOrderResult; targetResult: SubmitOrderResult }> {
+  // Trading gate check
+  const gate = await isTradingAllowed();
+  if (!gate.allowed) {
+    const blocked: SubmitOrderResult = {
+      success: false,
+      clientOrderId: "",
+      status: "FAILED",
+      error: `Trading gate closed: ${gate.reason}`,
+    };
+    return { entryResult: blocked, stopResult: blocked, targetResult: blocked };
+  }
+
+  const oppositeSide = params.side === "BUY" ? "SELL" as const : "BUY" as const;
+
   const entryClientId = generateClientOrderId(params.proposalId, "ENTRY");
   const stopClientId = generateClientOrderId(params.proposalId, "STOP");
   const targetClientId = generateClientOrderId(params.proposalId, "TARGET");
@@ -177,7 +193,7 @@ export async function submitBracketWithWal(params: {
     proposalId: params.proposalId,
     approvalId: params.approvalId,
     symbol: params.symbol,
-    side: "BUY",
+    side: params.side,
     orderType: params.entryOrderType,
     quantity: params.quantity,
     limitPrice: params.entryPrice.toFixed(4),
@@ -192,7 +208,7 @@ export async function submitBracketWithWal(params: {
     clientOrderId: stopClientId,
     proposalId: params.proposalId,
     symbol: params.symbol,
-    side: "SELL",
+    side: oppositeSide,
     orderType: "STOP",
     quantity: params.quantity,
     stopPrice: params.stopPrice.toFixed(4),
@@ -208,7 +224,7 @@ export async function submitBracketWithWal(params: {
     clientOrderId: targetClientId,
     proposalId: params.proposalId,
     symbol: params.symbol,
-    side: "SELL",
+    side: oppositeSide,
     orderType: "LIMIT",
     quantity: params.quantity,
     limitPrice: params.targetPrice.toFixed(4),
@@ -224,7 +240,7 @@ export async function submitBracketWithWal(params: {
   const bracketPayload: SubmitBracketPayload = {
     entry: {
       symbol: params.symbol,
-      side: "BUY",
+      side: params.side,
       orderType: params.entryOrderType,
       quantity: params.quantity,
       limitPrice: params.entryPrice,
@@ -233,7 +249,7 @@ export async function submitBracketWithWal(params: {
     },
     stopLoss: {
       symbol: params.symbol,
-      side: "SELL",
+      side: oppositeSide,
       orderType: "STOP",
       quantity: params.quantity,
       stopPrice: params.stopPrice,
@@ -242,7 +258,7 @@ export async function submitBracketWithWal(params: {
     },
     takeProfit: {
       symbol: params.symbol,
-      side: "SELL",
+      side: oppositeSide,
       orderType: "LIMIT",
       quantity: params.quantity,
       limitPrice: params.targetPrice,

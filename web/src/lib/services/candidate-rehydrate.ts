@@ -14,7 +14,11 @@ import {
   detectPivot,
   detectActionablePivot,
   buildDeterministicExplanation,
+  classifyActionQueue,
   MAX_ABS_PIVOT_DISTANCE_PCT,
+  type ActionQueue,
+  type PreFilterResult,
+  type PivotResult,
 } from "./scoring-engine";
 import { SPY_SYMBOL } from "./universe-builder";
 import {
@@ -28,6 +32,13 @@ export interface RehydrateResult {
   invalidated: number;
   failed: string[];
   skipped: string[];
+}
+
+export interface ClassifiedCandidate {
+  candidate: Awaited<ReturnType<typeof getActiveCandidates>>[number];
+  preFilter: PreFilterResult;
+  actionQueue: ActionQueue;
+  pivot: PivotResult | null;
 }
 
 export async function rehydrateActiveCandidates(): Promise<RehydrateResult> {
@@ -165,4 +176,84 @@ export async function rehydrateActiveCandidates(): Promise<RehydrateResult> {
   }
 
   return { updated, invalidated, failed, skipped };
+}
+
+/**
+ * Fetch bars, run pre-filter, and classify action queue for all active
+ * candidates. Returns per-candidate classification so callers can decide
+ * promotions/demotions deterministically.
+ */
+export async function rehydrateAndClassify(): Promise<ClassifiedCandidate[]> {
+  const broker = getBroker();
+  const active = await getActiveCandidates();
+  if (active.length === 0) return [];
+
+  const barsStart = new Date();
+  barsStart.setMonth(barsStart.getMonth() - 18);
+  const barsStartStr = barsStart.toISOString().split("T")[0];
+
+  let spyBars: import("@/lib/broker/types").Bar[] = [];
+  try {
+    if (broker.getHistoricalBars) {
+      spyBars = await broker.getHistoricalBars(SPY_SYMBOL, {
+        timeframe: "1D",
+        limit: 252,
+        start: barsStartStr,
+      });
+    }
+  } catch (err) {
+    console.warn("[rehydrate-classify] SPY bars failed:", err);
+  }
+
+  const results: ClassifiedCandidate[] = [];
+  const toInvalidate: string[] = [];
+
+  const BATCH = 5;
+  for (let i = 0; i < active.length; i += BATCH) {
+    const batch = active.slice(i, i + BATCH);
+    await Promise.all(
+      batch.map(async (c) => {
+        try {
+          if (!broker.getHistoricalBars) return;
+          const bars = await broker.getHistoricalBars(c.symbol, {
+            timeframe: "1D",
+            limit: 252,
+            start: barsStartStr,
+          });
+          if (bars.length < 50) return;
+
+          const pf = runPreFilter(c.symbol, bars, spyBars, c.earningsDays);
+          if (!pf.passes) {
+            toInvalidate.push(c.symbol);
+            return;
+          }
+
+          const pivot = detectActionablePivot(bars);
+
+          const actionQueue = classifyActionQueue({
+            score: Math.max(pf.baseScore.totalBaseScore, c.score),
+            distanceToPivotPct: pivot?.distanceToPivotPct ?? null,
+            volumeRatio: pf.volumeRatio,
+            rsi: pf.rsi14,
+            earningsDays: c.earningsDays,
+            priceBelowSma50: pf.price < pf.sma50,
+            failedBreakout: false,
+          });
+
+          results.push({ candidate: c, preFilter: pf, actionQueue, pivot });
+        } catch (err) {
+          console.error(`[rehydrate-classify] ${c.symbol} failed:`, err);
+        }
+      })
+    );
+  }
+
+  if (toInvalidate.length > 0) {
+    await invalidateBrokenCandidates(
+      toInvalidate,
+      "SEPA template broken on classify"
+    );
+  }
+
+  return results;
 }

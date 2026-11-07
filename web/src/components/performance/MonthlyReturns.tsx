@@ -1,20 +1,32 @@
 "use client";
 
-import { Card, CardTitle } from "@/components/ui/Card";
+import { ChartCard } from "@/components/ui/ChartCard";
 import { cn } from "@/lib/utils";
 
 interface MonthlyReturnsProps {
-  /** Map of "YYYY-MM" → return percentage */
   data: Record<string, number>;
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+function formatR(value: number): string {
+  return `${value >= 0 ? "+" : ""}${value.toFixed(1)}R`;
+}
+
+function cellColor(value: number | null): string {
+  if (value === null) return "bg-muted/20";
+  if (value >= 5) return "bg-profit/60 text-white";
+  if (value >= 2) return "bg-profit/40";
+  if (value >= 0) return "bg-profit/20";
+  if (value >= -2) return "bg-loss/20";
+  if (value >= -5) return "bg-loss/40";
+  return "bg-loss/60 text-white";
+}
+
 export function MonthlyReturns({ data }: MonthlyReturnsProps) {
   const entries = Object.entries(data).sort();
   if (entries.length === 0) return null;
 
-  // Group by year
   const years = new Map<string, (number | null)[]>();
   for (const [key, value] of entries) {
     const [year, month] = key.split("-");
@@ -25,26 +37,15 @@ export function MonthlyReturns({ data }: MonthlyReturnsProps) {
     years.get(year)![monthIdx] = value;
   }
 
-  function cellColor(value: number | null): string {
-    if (value === null) return "bg-muted/30";
-    if (value >= 5) return "bg-profit/60 text-white";
-    if (value >= 2) return "bg-profit/40";
-    if (value >= 0) return "bg-profit/20";
-    if (value >= -2) return "bg-loss/20";
-    if (value >= -5) return "bg-loss/40";
-    return "bg-loss/60 text-white";
-  }
-
   return (
-    <Card>
-      <CardTitle>Monthly Returns</CardTitle>
-      <div className="mt-4 overflow-x-auto">
+    <ChartCard title="Monthly Returns" subtitle="R-multiples per month" height="h-auto">
+      <div className="overflow-x-auto -mt-1">
         <table className="w-full text-xs">
           <thead>
             <tr>
               <th className="px-2 py-1.5 text-left font-medium text-muted-foreground">Year</th>
               {MONTHS.map((m) => (
-                <th key={m} className="px-1 py-1.5 text-center font-medium text-muted-foreground w-12">
+                <th key={m} className="px-0.5 py-1.5 text-center font-medium text-muted-foreground w-12">
                   {m}
                 </th>
               ))}
@@ -64,9 +65,9 @@ export function MonthlyReturns({ data }: MonthlyReturnsProps) {
                           "flex h-7 items-center justify-center rounded-md tabular-nums font-medium text-[10px] transition-colors",
                           cellColor(value)
                         )}
-                        title={value !== null ? `${MONTHS[idx]} ${year}: ${value >= 0 ? "+" : ""}${value.toFixed(1)}%` : "No data"}
+                        title={value !== null ? `${MONTHS[idx]} ${year}: ${formatR(value)}` : "No data"}
                       >
-                        {value !== null ? `${value >= 0 ? "+" : ""}${value.toFixed(1)}` : ""}
+                        {value !== null ? formatR(value) : ""}
                       </div>
                     </td>
                   ))}
@@ -74,10 +75,10 @@ export function MonthlyReturns({ data }: MonthlyReturnsProps) {
                     <div
                       className={cn(
                         "flex h-7 items-center justify-center rounded-md tabular-nums font-bold text-[10px]",
-                        cellColor(ytd ?? 0)
+                        cellColor(ytd)
                       )}
                     >
-                      {(ytd ?? 0) >= 0 ? "+" : ""}{(ytd ?? 0).toFixed(1)}%
+                      {formatR(ytd)}
                     </div>
                   </td>
                 </tr>
@@ -85,7 +86,27 @@ export function MonthlyReturns({ data }: MonthlyReturnsProps) {
             })}
           </tbody>
         </table>
+
+        {/* Color legend */}
+        <div className="mt-3 flex items-center justify-center gap-3 text-[9px] text-muted-foreground">
+          <div className="flex items-center gap-1">
+            <div className="h-2.5 w-2.5 rounded-sm bg-loss/60" />
+            <span>&lt; -5R</span>
+          </div>
+          <div className="flex items-center gap-1">
+            <div className="h-2.5 w-2.5 rounded-sm bg-loss/20" />
+            <span>-2R to 0</span>
+          </div>
+          <div className="flex items-center gap-1">
+            <div className="h-2.5 w-2.5 rounded-sm bg-profit/20" />
+            <span>0 to +2R</span>
+          </div>
+          <div className="flex items-center gap-1">
+            <div className="h-2.5 w-2.5 rounded-sm bg-profit/60" />
+            <span>&gt; +5R</span>
+          </div>
+        </div>
       </div>
-    </Card>
+    </ChartCard>
   );
 }

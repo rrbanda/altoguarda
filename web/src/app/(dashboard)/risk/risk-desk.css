@@ -1,0 +1,251 @@
+/* Risk Desk — viewport-filling cockpit layout */
+
+.risk-desk {
+  position: relative;
+  isolation: isolate;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+/* Atmosphere */
+.risk-atmosphere {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+}
+
+.risk-atmosphere::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: -6rem;
+  height: 28rem;
+  width: min(100%, 72rem);
+  background: radial-gradient(
+    ellipse at 15% 0%,
+    color-mix(in srgb, var(--bg-secondary) 85%, transparent) 0%,
+    transparent 65%
+  );
+  opacity: 0.9;
+}
+
+.risk-atmosphere::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0.025;
+  background-image:
+    linear-gradient(var(--border) 1px, transparent 1px),
+    linear-gradient(90deg, var(--border) 1px, transparent 1px);
+  background-size: 28px 28px;
+  mask-image: linear-gradient(180deg, black 0%, transparent 60%);
+}
+
+/* ── Command Bar ─────────────────────────────────── */
+
+.risk-command-bar {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  height: 40px;
+  padding: 0 1rem;
+  border-radius: 0.625rem;
+  border: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+  background: color-mix(in srgb, var(--bg-card) 80%, transparent);
+  backdrop-filter: blur(8px);
+  font-size: 0.75rem;
+}
+
+.risk-command-bar__divider {
+  width: 1px;
+  height: 1rem;
+  background: var(--border);
+  flex-shrink: 0;
+}
+
+/* ── Two-panel body ──────────────────────────────── */
+
+.risk-desk__body {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 1rem;
+  margin-top: 0.75rem;
+}
+
+@media (min-width: 1600px) {
+  .risk-desk__body {
+    grid-template-columns: 360px minmax(0, 1fr);
+  }
+}
+
+/* ── Risk Rail (left) ────────────────────────────── */
+
+.risk-desk__rail {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--border) 60%, transparent) transparent;
+  padding-right: 0.25rem;
+}
+
+.risk-desk__rail::-webkit-scrollbar {
+  width: 4px;
+}
+.risk-desk__rail::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--border) 60%, transparent);
+  border-radius: 2px;
+}
+
+/* ── Metric Card ─────────────────────────────────── */
+
+.risk-metric {
+  border-radius: 0.625rem;
+  border: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+  background: color-mix(in srgb, var(--bg-card) 60%, transparent);
+  padding: 0.75rem 1rem;
+}
+
+.risk-metric__label {
+  font-size: 0.5625rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+  margin-bottom: 0.25rem;
+}
+
+.risk-metric__value {
+  font-size: 1.125rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.risk-metric__sub {
+  font-size: 0.625rem;
+  color: var(--text-muted);
+  margin-top: 0.125rem;
+}
+
+.risk-metric__bar {
+  height: 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--border) 30%, transparent);
+  margin-top: 0.5rem;
+  overflow: hidden;
+  position: relative;
+}
+
+.risk-metric__bar-fill {
+  height: 100%;
+  border-radius: 3px;
+  transition: width 0.4s ease, background 0.3s ease;
+}
+
+.risk-metric__bar-fill--ok {
+  background: var(--color-profit-raw, #22c55e);
+}
+.risk-metric__bar-fill--warning {
+  background: var(--color-regime-moderate, #eab308);
+}
+.risk-metric__bar-fill--critical {
+  background: var(--color-loss-raw, #ef4444);
+}
+
+/* Threshold markers on bar */
+.risk-metric__bar-marker {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  width: 2px;
+  background: var(--text-muted);
+  opacity: 0.5;
+  border-radius: 1px;
+}
+
+/* ── Main Stage (right) ──────────────────────────── */
+
+.risk-desk__stage {
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--border) 60%, transparent) transparent;
+  border-radius: 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--border) 40%, transparent);
+  background: color-mix(in srgb, var(--bg-card) 30%, transparent);
+}
+
+.risk-desk__stage::-webkit-scrollbar {
+  width: 4px;
+}
+.risk-desk__stage::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--border) 60%, transparent);
+  border-radius: 2px;
+}
+
+/* ── Action Bar (bottom) ─────────────────────────── */
+
+.risk-action-bar {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+  padding: 0.5rem 1rem;
+  border-radius: 0.625rem;
+  border: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+  background: color-mix(in srgb, var(--bg-card) 80%, transparent);
+  backdrop-filter: blur(8px);
+}
+
+/* ── Responsive ──────────────────────────────────── */
+
+@media (max-width: 1023px) {
+  .risk-desk__body {
+    grid-template-columns: 1fr;
+  }
+  .risk-desk__rail {
+    max-height: 15rem;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    overflow-y: visible;
+    overflow-x: auto;
+  }
+  .risk-metric {
+    min-width: 140px;
+    flex: 1;
+  }
+}
+
+@media (max-width: 767px) {
+  .risk-desk {
+    padding: 0.5rem 0.75rem;
+  }
+  .risk-command-bar {
+    height: auto;
+    min-height: 40px;
+    flex-wrap: wrap;
+    padding: 0.5rem 0.75rem;
+    gap: 0.5rem;
+  }
+}

@@ -290,6 +290,7 @@ export interface SubmitOrderResult {
 
 export interface InstrumentInfo {
   symbol: string;
+  name?: string;
   conid?: number;
   exchange: string;
   currency: string;
@@ -325,7 +326,7 @@ export interface BrokerAdapter {
 
   // Read — orders
   getOpenOrders(): Promise<BrokerOrder[]>;
-  getOrder(orderId: string): Promise<BrokerOrder | null>;
+  getOrder(orderId: string, nested?: boolean): Promise<BrokerOrder | null>;
   getOrderByClientId?(clientOrderId: string): Promise<BrokerOrder | null>;
   getFills(startDate: string, endDate: string): Promise<BrokerFill[]>;
 

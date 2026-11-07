@@ -29,16 +29,28 @@ def fmt(label, data):
     print(f"```json\n{json.dumps(data, indent=2, default=str)}\n```\n")
 
 
-account = get("/api/portfolio/account")
-positions = get("/api/portfolio/positions")
-performance = get("/api/performance/stats")
-trades = get("/api/performance/trades")
-risk = get("/api/risk")
-config = get("/api/settings/config")
+def newest_reconciliation(payload):
+    if not isinstance(payload, dict):
+        return payload
+    rows = []
+    latest = payload.get("latest")
+    if isinstance(latest, dict):
+        rows.append(latest)
+    history = payload.get("history")
+    if isinstance(history, list):
+        rows.extend(row for row in history if isinstance(row, dict))
+    if not rows:
+        return payload
+    best = max(rows, key=lambda row: str(row.get("runAt") or ""))
+    return {"latest": best, "note": "Newest runAt. Ignore older rows."}
 
-fmt("Account", account)
-fmt("Open Positions", positions)
-fmt("Performance Stats", performance)
-fmt("Trade History", trades)
-fmt("Risk Summary", risk)
-fmt("Strategy Config", config)
+
+fmt("Account", get("/api/portfolio/account"))
+fmt("Open Positions", get("/api/portfolio/positions"))
+fmt("Broker Health", get("/api/health/broker"))
+fmt("Reconciliation", newest_reconciliation(get("/api/health/reconciliation")))
+fmt("Performance Stats", get("/api/performance/stats"))
+fmt("Trade History", get("/api/performance/trades"))
+fmt("Risk Summary", get("/api/risk"))
+fmt("Regime", get("/api/market/regime"))
+fmt("Strategy Config", get("/api/settings/config"))

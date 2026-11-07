@@ -40,6 +40,18 @@ export interface AnalysisCompleteMeta {
   completedPhases?: string[];
 }
 
+export interface ThinkingEntry {
+  text: string;
+  timestamp: number;
+}
+
+export interface ToolLogEntry {
+  phase: PhaseKey | null;
+  tool: string;
+  preview: string;
+  timestamp: number;
+}
+
 export interface AnalysisStreamState {
   phases: LivePhaseState[];
   currentPhase: PhaseKey | null;
@@ -50,8 +62,10 @@ export interface AnalysisStreamState {
   isComplete: boolean;
   isConnected: boolean;
   error: string | null;
-  /** Set when Hermes finishes and trigger persists the run. */
   completeMeta: AnalysisCompleteMeta | null;
+  phaseWritingBuffers: Partial<Record<PhaseKey, string>>;
+  thinkingLog: ThinkingEntry[];
+  toolLog: ToolLogEntry[];
 }
 
 const ALL_PHASES: PhaseKey[] = ["technical", "fundamental", "sentiment", "news", "debate", "risk"];
@@ -76,6 +90,9 @@ function initState(): AnalysisStreamState {
     isConnected: false,
     error: null,
     completeMeta: null,
+    phaseWritingBuffers: {},
+    thinkingLog: [],
+    toolLog: [],
   };
 }
 
@@ -150,6 +167,7 @@ function reducer(state: AnalysisStreamState, action: Action): AnalysisStreamStat
       return {
         ...state,
         lastToolPreview: action.preview || action.tool,
+        toolLog: [...state.toolLog, { phase: action.phase, tool: action.tool, preview: action.preview, timestamp: now }],
         phases: updatePhase(state.phases, action.phase, (p) => ({
           ...p,
           currentActivity: action.preview || action.tool,
@@ -185,17 +203,31 @@ function reducer(state: AnalysisStreamState, action: Action): AnalysisStreamStat
         })),
       };
 
-    case "THINKING":
-      return { ...state, agentThinking: action.text };
+    case "THINKING": {
+      const log = state.thinkingLog.length >= 200
+        ? [...state.thinkingLog.slice(1), { text: action.text, timestamp: now }]
+        : [...state.thinkingLog, { text: action.text, timestamp: now }];
+      return { ...state, agentThinking: action.text, thinkingLog: log };
+    }
 
     case "CLEAR_THINKING":
       return { ...state, agentThinking: null };
 
-    case "WRITING":
-      return { ...state, agentWriting: action.text };
+    case "WRITING": {
+      const phase = action.phase;
+      const buffers = { ...state.phaseWritingBuffers };
+      if (phase) {
+        buffers[phase] = (buffers[phase] ?? "") + action.text;
+      }
+      return { ...state, agentWriting: action.text, phaseWritingBuffers: buffers };
+    }
 
     case "TOOL_EVENT":
-      return { ...state, lastToolPreview: action.preview || action.tool };
+      return {
+        ...state,
+        lastToolPreview: action.preview || action.tool,
+        toolLog: [...state.toolLog, { phase: state.currentPhase, tool: action.tool, preview: action.preview, timestamp: now }],
+      };
 
     case "COMPLETE": {
       const done = new Set(action.meta?.completedPhases ?? []);
@@ -237,7 +269,7 @@ export function useAnalysisStream(symbol: string | null): AnalysisStreamState {
 
   const clearThinkingLater = useCallback(() => {
     if (thinkingTimeoutRef.current) clearTimeout(thinkingTimeoutRef.current);
-    thinkingTimeoutRef.current = setTimeout(() => dispatch({ type: "CLEAR_THINKING" }), 3000);
+    thinkingTimeoutRef.current = setTimeout(() => dispatch({ type: "CLEAR_THINKING" }), 8000);
   }, []);
 
   useEffect(() => {
@@ -282,7 +314,7 @@ export function useAnalysisStream(symbol: string | null): AnalysisStreamState {
     es.addEventListener("agent.thinking", (e) => {
       try {
         const data = JSON.parse(e.data) as { text: string };
-        dispatch({ type: "THINKING", text: data.text.slice(0, 200) });
+        dispatch({ type: "THINKING", text: data.text });
         clearThinkingLater();
       } catch { /* ignore */ }
     });
@@ -290,7 +322,7 @@ export function useAnalysisStream(symbol: string | null): AnalysisStreamState {
     es.addEventListener("agent.writing", (e) => {
       try {
         const data = JSON.parse(e.data) as { text: string; phase: PhaseKey | null };
-        dispatch({ type: "WRITING", text: data.text.slice(0, 150), phase: data.phase });
+        dispatch({ type: "WRITING", text: data.text, phase: data.phase });
       } catch { /* ignore */ }
     });
 

@@ -276,23 +276,22 @@ Persist to Hermes memory as `quarterly_review:<YYYY-Q#>`.
 
 ## Persistence / Writeback
 
-After producing the quarterly review, persist it to the web dashboard.
+Do not call `curl`, the terminal tool, or `execute_code`. End the reply
+with one briefing fence and nothing after it. `publish-briefings.py`
+POSTs that object. `targetDate` is the first day of the quarter.
 
-**Endpoint:** `POST $ALTOGUARDA_API_URL/api/briefings`
-**Auth:** `x-api-key: $ALTOGUARDA_API_KEY`
-
-```json
+```briefing
 {
   "type": "QUARTERLY",
-  "targetDate": "YYYY-MM-01 (first of quarter)",
+  "targetDate": "2026-10-01",
   "regime": "current regime",
   "summary": "One-sentence quarterly summary",
   "sections": [
-    {"title": "Strategy Decision", "content": "continue/modify/suspend", "status": "OK | WARNING"},
-    {"title": "Walk-Forward Results", "content": "validation data", "status": "OK"},
-    {"title": "Rule Change Proposal", "content": "at most one change", "status": "OK"}
+    {"title": "Strategy Decision", "content": "Continue, investigate, or suspend, and why.", "status": "OK"},
+    {"title": "Walk-Forward Results", "content": "Expected versus actual on closed trades.", "status": "OK"},
+    {"title": "Rule Change Proposal", "content": "At most one change, or none.", "status": "OK"}
   ],
-  "actionItems": ["item 1"]
+  "actionItems": ["Do not change more than one rule."]
 }
 ```
 
@@ -305,4 +304,4 @@ After producing the quarterly review, persist it to the web dashboard.
 - If a change is proposed, it includes hypothesis, evidence, and rollback criteria.
 - Market environment assessment considers next-quarter forward outlook.
 - Operational health is assessed (system and process).
-- **Quarterly review was POSTed to `/api/briefings` with type QUARTERLY.**
+- The reply ends with one `briefing` fence of type QUARTERLY and no terminal or curl call.

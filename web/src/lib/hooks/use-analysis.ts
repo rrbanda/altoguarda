@@ -9,7 +9,7 @@
 
 import useSWR from "swr";
 import useSWRMutation from "swr/mutation";
-import { fetcher } from "@/lib/api/fetcher";
+import { fetcher, ApiError } from "@/lib/api/fetcher";
 
 /* ── Types ──────────────────────────────────────────────── */
 
@@ -108,7 +108,14 @@ export function useAnalysisRuns(enabled = true) {
   return useSWR<AnalysisRunsResponse>(
     enabled ? "/api/analysis/trigger" : null,
     fetcher,
-    { refreshInterval: 3_000 }
+    {
+      refreshInterval: 3_000,
+      onErrorRetry: (err, _key, _config, revalidate, { retryCount }) => {
+        if (err instanceof ApiError && err.status === 401) return;
+        if (retryCount >= 3) return;
+        setTimeout(() => revalidate({ retryCount }), 5000);
+      },
+    }
   );
 }
 
@@ -133,7 +140,15 @@ export function usePersistedAnalysisRuns(enabled = true) {
   return useSWR<{ runs: PersistedAnalysisRun[] }>(
     enabled ? "/api/analysis/runs?limit=50" : null,
     fetcher,
-    { refreshInterval: 5_000 }
+    {
+      refreshInterval: 5_000,
+      keepPreviousData: true,
+      onErrorRetry: (err, _key, _config, revalidate, { retryCount }) => {
+        if (err instanceof ApiError && err.status === 401) return;
+        if (retryCount >= 3) return;
+        setTimeout(() => revalidate({ retryCount }), 5000);
+      },
+    }
   );
 }
 
@@ -143,7 +158,14 @@ export function useAnalysisRunStatus(symbol: string | null) {
   return useSWR<AnalysisRun>(
     symbol ? `/api/analysis/trigger?symbol=${symbol}` : null,
     fetcher,
-    { refreshInterval: 3_000 }
+    {
+      refreshInterval: 3_000,
+      onErrorRetry: (err, _key, _config, revalidate, { retryCount }) => {
+        if (err instanceof ApiError && err.status === 401) return;
+        if (retryCount >= 3) return;
+        setTimeout(() => revalidate({ retryCount }), 5000);
+      },
+    }
   );
 }
 

@@ -19,7 +19,7 @@
 
 Analysis is the **deep-dive “should I trade this?” gate** for one symbol at a time.
 
-Where **Discover** narrows the universe into a living pipeline, **Analysis** puts a single name under a structured AI investment committee: four analyst lenses, bull/bear debate, research synthesis, three-way risk debate, and a 5-tier conviction rating.
+Where **Discover** narrows the universe into a living pipeline, **Analysis** puts a single name under a structured AI investment committee: four analyst lenses, bull/bear debate, research synthesis, three-way risk debate, and a position-aware conviction rating (10 verdicts across 3 categories).
 
 **What it helps with**
 - Slow down after a Discover (or ad-hoc) idea and pressure-test it before proposing size
@@ -44,7 +44,7 @@ Where **Discover** narrows the universe into a living pipeline, **Analysis** put
 | 1 | From **Discover** detail → **Deep Analyze**, *or* open **Analysis** and enter a broker-valid ticker | Analysis page focused on that symbol |
 | 2 | Trigger run (auto from deep-link or command bar) | Live committee stream: phases, tools, thinking |
 | 3 | Watch / click phases when complete | Technical, Fundamental, Sentiment, News, Debate, Risk, Lessons |
-| 4 | Read **Verdict** (STRONG_BUY → SELL) | Plain-language synthesis + suggested levels if provided |
+| 4 | Read **Verdict** (position-aware: BUY, WAIT, HOLD, SELL, etc.) | Plain-language synthesis + suggested levels if provided |
 | 5 | If BUY / STRONG_BUY and you agree | **Draft trade plan / create proposal** (explicit user action) |
 | 6 | Proposal → risk gate → **your approval** | Same safety path as any other proposal — Analysis never bypasses it |
 
@@ -107,9 +107,9 @@ Summary for product/acceptance:
 | 0 | Context | Instrument identity, portfolio snapshot, past lessons (inform, don’t override) |
 | 1 | Four analysts | Technical / Fundamental / Sentiment / News reports (scores 0–10 + signals) |
 | 2 | Bull/Bear debate | 2 rounds; structured bullCase / bearCase |
-| 3 | Research synthesis | Buy / Overweight / Hold / Underweight / Sell — stop plan path if not Buy/Overweight |
+| 3 | Research synthesis | Synthesise analyst findings into a directional assessment |
 | 4 | Risk debate | Aggressive / Conservative / Neutral → PROCEED / REDUCE_SIZE / PASS |
-| 5 | Conviction | STRONG_BUY / BUY / HOLD / UNDERWEIGHT / SELL |
+| 5 | Conviction | Position-aware verdict: **New Opportunity** (STRONG_BUY, BUY, WAIT, AVOID_NEW_LONG, SHORT_CANDIDATE), **Existing Position** (HOLD, REVIEW_EXISTING, SELL), or UNDERWEIGHT / REVIEW / INCOMPLETE. Actionable verdicts gated by risk-panel consensus — downgraded to INCOMPLETE if missing. |
 | 6 | Persist result | Structured analysis artifact available to UI; **proposal only on user action** (OD-AN-01) |
 
 **Data sources (agent tools):** momentum-mcp market/fundamentals/news tools; broker validate via web; portfolio + reflections via dashboard API. Gaps in tool data **degrade confidence / note risk**, never invent broker fills.
@@ -182,12 +182,12 @@ Evidence: `deploy/openshift/paper-anp-acceptance.sh` + manual/UI notes. Updated 
 
 | Area | Notes |
 |------|--------|
-| Trigger / stream / cancel API | Hermes stream; prompt forbids proposal POST (OD-AN-01) |
+| Trigger / stream / cancel API | Hermes stream. The prompt requires `skill_view` of `multi-perspective-analysis` and sends a context packet (position, portfolio, lessons, regime snapshot, Discover hints). No `skill_view` persists as `REVIEW`. The prompt forbids proposal POST (OD-AN-01) |
 | `analysis_runs` table + persist | OD-AN-03 — run lifecycle + result JSON |
 | Draft Plan API | `POST /api/analysis/runs/:runId/draft-proposal` (BUY/STRONG_BUY only; `LIVE_CONVICTION_BLOCKED` in LIVE) |
 | Live conviction gates (OD-AN-05) | UI + API block Draft Plan unless BUY/STRONG_BUY when `TRADING_MODE=LIVE`; PAPER uses same conviction rule with `CONVICTION_BLOCKED` |
 | Live UI | Desk theater: `analysis-stage.css` atmosphere, journey rail, verdict band, magazine phases; Deep Analyze `auto=1`; Draft Plan CTA |
-| Skill `multi-perspective-analysis` | v0.4.0 — human = PM; JSON artifact; ad-hoc OK in paper |
+| Skill `multi-perspective-analysis` | v0.6.0 — one Hermes skill run. Context comes from the web packet. The skill does not curl the API or post alerts. Position-aware verdicts, JSON artifact, ad-hoc OK in paper |
 | Paper ops | `paper-verify-analysis.sh` + `paper-anp-acceptance.sh`; `analysis_runs`; Hermes `mcp_servers.momentum-mcp` (stdio) |
 
 ### Still open (not blocking paper Analysis acceptance)
@@ -207,7 +207,7 @@ Evidence: `deploy/openshift/paper-anp-acceptance.sh` + manual/UI notes. Updated 
 | **OD-AN-02** | Analysis **not** mandatory before every proposal in paper; strongly encouraged from Discover. | ✅ Approved |
 | **OD-AN-03** | Persist analysis runs to DB (run id, symbol, status, phases/payload, timestamps). | ✅ Approved |
 | **OD-AN-04** | Ad-hoc ticker allowed in paper (broker-validated); prefer Discover context when present. | ✅ Approved |
-| **OD-AN-05** | Keep 5-tier conviction; block Draft Plan on HOLD/UNDERWEIGHT/SELL in **live** (`LIVE_CONVICTION_BLOCKED`). Implemented after paper AN-P* evidence. | ✅ Approved + shipped |
+| **OD-AN-05** | Position-aware conviction (10 verdicts across 3 categories); block Draft Plan unless BUY/STRONG_BUY in **live** (`LIVE_CONVICTION_BLOCKED`). Actionable verdicts gated by risk-panel consensus — downgraded to INCOMPLETE when missing. Implemented after paper AN-P* evidence. | ✅ Approved + shipped |
 
 Implementation may proceed against these decisions and paper acceptance AN-P1–P9 / AN-UX*.
 
@@ -215,7 +215,8 @@ Implementation may proceed against these decisions and paper acceptance AN-P1–
 
 ## References
 
-- Skill: `product-skills/common/multi-perspective-analysis/SKILL.md`  
+- Skill: `product-skills/common/multi-perspective-analysis/SKILL.md`
+- UI skill: `product-skills/dashboard/dashboard-analysis/SKILL.md`  
 - Discover: `feature-discovery.md`  
 - Proposals / risk / approval: `feature-proposals.md`, AR-F06–F08, ADR-0001  
 - Research: Xiao et al., *TradingAgents* (arXiv:2412.20138) — https://arxiv.org/abs/2412.20138  

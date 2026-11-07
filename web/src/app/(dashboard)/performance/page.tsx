@@ -1,9 +1,9 @@
 "use client";
 
 import { useMemo } from "react";
-import { cn, formatCurrency, formatR, formatPct } from "@/lib/utils";
+import { cn, formatCurrency, formatR } from "@/lib/utils";
 import { Card } from "@/components/ui/Card";
-import { TrendingUp, TrendingDown, Target, Activity, DollarSign, BarChart3 } from "lucide-react";
+import { TrendingUp, TrendingDown, Target, Activity, DollarSign, BarChart3, Brain } from "lucide-react";
 import { Skeleton, CardSkeleton, TableRowSkeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { EquityCurve } from "@/components/performance/EquityCurve";
@@ -14,15 +14,22 @@ import type { PerformanceStats, TradeResult, SetupType, MarketRegime, ExitReason
 
 interface ApiPerformanceStats {
   totalTrades: number;
-  winRate: number; // 0-1
+  winRate: number;
   avgRMultiple: number;
+  medianR: number;
   profitFactor: number;
   expectancy: number;
+  sharpeRatio: number;
+  sortinoRatio: number;
+  maxDrawdown: number;
+  maxDrawdownDuration: number;
   maxConsecutiveLosses: number;
   avgHoldingDays: number;
-  bestTrade: number;
-  worstTrade: number;
+  bestTrade: { symbol: string; rMultiple: number } | null;
+  worstTrade: { symbol: string; rMultiple: number } | null;
   totalRealizedPnl: number;
+  grossProfit: number;
+  grossLoss: number;
   bySetupType?: Record<string, unknown>;
   byMonth?: Record<string, unknown>;
 }
@@ -35,6 +42,8 @@ interface ApiTradeResult {
   entryPrice: string;
   exitPrice: string;
   rMultiple: string;
+  quantity: number;
+  pnl: number;
   holdingDays: number;
   exitReason: string;
   regimeAtEntry: string;
@@ -42,6 +51,11 @@ interface ApiTradeResult {
 
 interface ApiTradesResponse {
   trades: ApiTradeResult[];
+}
+
+interface MappedTrade extends TradeResult {
+  quantity: number;
+  pnl: number;
 }
 
 function mapStats(api: ApiPerformanceStats): PerformanceStats {
@@ -55,20 +69,20 @@ function mapStats(api: ApiPerformanceStats): PerformanceStats {
     winRate,
     totalR: api.avgRMultiple * api.totalTrades,
     avgR: api.avgRMultiple,
-    medianR: 0,
+    medianR: api.medianR ?? 0,
     profitFactor: api.profitFactor,
     expectancy: api.expectancy,
-    sharpeRatio: 0,
-    sortinoRatio: 0,
-    maxDrawdown: 0,
-    maxDrawdownDuration: 0,
-    grossProfit: api.totalRealizedPnl > 0 ? api.totalRealizedPnl : 0,
-    grossLoss: 0,
+    sharpeRatio: api.sharpeRatio ?? 0,
+    sortinoRatio: api.sortinoRatio ?? 0,
+    maxDrawdown: api.maxDrawdown ?? 0,
+    maxDrawdownDuration: api.maxDrawdownDuration ?? 0,
+    grossProfit: api.grossProfit ?? 0,
+    grossLoss: api.grossLoss ?? 0,
     netProfit: api.totalRealizedPnl,
   };
 }
 
-function mapTrade(api: ApiTradeResult): TradeResult {
+function mapTrade(api: ApiTradeResult): MappedTrade {
   return {
     symbol: api.symbol,
     setupType: api.setupType as SetupType,
@@ -77,10 +91,18 @@ function mapTrade(api: ApiTradeResult): TradeResult {
     entryPrice: parseFloat(api.entryPrice) || 0,
     exitPrice: parseFloat(api.exitPrice) || 0,
     rMultiple: parseFloat(api.rMultiple) || 0,
+    quantity: api.quantity,
+    pnl: api.pnl,
     holdingDays: api.holdingDays,
     exitReason: api.exitReason as ExitReason,
     regime: api.regimeAtEntry as MarketRegime,
   };
+}
+
+function pnlColor(value: number): string {
+  if (value > 0) return "text-profit";
+  if (value < 0) return "text-loss";
+  return "text-muted-foreground";
 }
 
 function setupBadgeColor(setup: SetupType): string {
@@ -197,6 +219,23 @@ export default function PerformancePage() {
   const isLoading = statsLoading || tradesLoading;
   const error = statsError || tradesError;
 
+  const stats = statsRaw ? mapStats(statsRaw) : null;
+  const trades: MappedTrade[] = useMemo(
+    () => (tradesRaw?.trades ?? []).map(mapTrade),
+    [tradesRaw]
+  );
+
+  const winners = useMemo(() => trades.filter((t) => t.rMultiple > 0), [trades]);
+  const losers = useMemo(() => trades.filter((t) => t.rMultiple <= 0), [trades]);
+
+  const chronological = useMemo(
+    () =>
+      [...trades].sort(
+        (a, b) => new Date(a.exitDate).getTime() - new Date(b.exitDate).getTime()
+      ),
+    [trades]
+  );
+
   if (isLoading) return <PerformanceLoadingSkeleton />;
 
   if (error) {
@@ -212,7 +251,7 @@ export default function PerformancePage() {
     );
   }
 
-  if (!statsRaw) {
+  if (!stats) {
     return (
       <div className="space-y-6">
         <h1 className="text-2xl font-bold">Performance</h1>
@@ -228,20 +267,23 @@ export default function PerformancePage() {
     );
   }
 
-  const stats = mapStats(statsRaw);
-  const trades: TradeResult[] = (tradesRaw?.trades ?? []).map(mapTrade);
-
-  const winners = trades.filter((t) => t.rMultiple > 0);
-  const losers = trades.filter((t) => t.rMultiple <= 0);
-
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div>
-        <h1 className="text-2xl font-bold">Performance</h1>
-        <p className="text-sm text-muted-foreground">
-          {stats.totalTrades} trades tracked
-        </p>
+      <div className="flex items-start justify-between">
+        <div>
+          <h1 className="text-2xl font-bold">Performance</h1>
+          <p className="text-sm text-muted-foreground">
+            {stats.totalTrades} trades tracked
+          </p>
+        </div>
+        <a
+          href="/reflections"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent/10 hover:text-accent"
+        >
+          <Brain className="h-3.5 w-3.5" />
+          Reflections
+        </a>
       </div>
 
       {/* Stats grid */}
@@ -251,39 +293,43 @@ export default function PerformancePage() {
           value={`${stats.winRate.toFixed(1)}%`}
           context={`${stats.winners}W / ${stats.losers}L`}
           icon={<Target className="h-4 w-4" />}
-          valueColor="text-profit"
+          valueColor={pnlColor(stats.winRate - 50)}
         />
         <StatCard
           label="Profit Factor"
-          value={stats.profitFactor.toFixed(2)}
+          value={stats.profitFactor === Infinity ? "∞" : stats.profitFactor.toFixed(2)}
           context="Gross profit / gross loss"
           icon={<BarChart3 className="h-4 w-4" />}
-          valueColor="text-profit"
+          valueColor={pnlColor(stats.profitFactor - 1)}
         />
         <StatCard
           label="Expectancy"
           value={formatR(stats.expectancy)}
           context="Average expected R per trade"
           icon={<Activity className="h-4 w-4" />}
-          valueColor="text-profit"
+          valueColor={pnlColor(stats.expectancy)}
         />
         <StatCard
           label="Total R"
           value={formatR(stats.totalR)}
           context={`Avg ${formatR(stats.avgR)} · Median ${formatR(stats.medianR)}`}
           icon={<TrendingUp className="h-4 w-4" />}
-          valueColor="text-profit"
+          valueColor={pnlColor(stats.totalR)}
         />
         <StatCard
           label="Net Profit"
           value={formatCurrency(stats.netProfit)}
-          context={stats.sharpeRatio > 0 ? `Sharpe ${stats.sharpeRatio.toFixed(2)} · Sortino ${stats.sortinoRatio.toFixed(2)}` : "Complete more trades for ratios"}
+          context={
+            stats.totalTrades >= 5
+              ? `Sharpe ${stats.sharpeRatio.toFixed(2)} · Sortino ${stats.sortinoRatio.toFixed(2)}`
+              : "Need 5+ trades for ratios"
+          }
           icon={<DollarSign className="h-4 w-4" />}
-          valueColor="text-profit"
+          valueColor={pnlColor(stats.netProfit)}
         />
         <StatCard
           label="Max Drawdown"
-          value={stats.maxDrawdown > 0 ? `-${stats.maxDrawdown}%` : "\u2014"}
+          value={stats.maxDrawdown > 0 ? formatR(-stats.maxDrawdown) : "—"}
           context={stats.maxDrawdownDuration > 0 ? `Duration: ${stats.maxDrawdownDuration} days` : "No drawdown recorded"}
           icon={<TrendingDown className="h-4 w-4" />}
           valueColor="text-loss"
@@ -294,23 +340,26 @@ export default function PerformancePage() {
       {stats.totalTrades > 0 && (
         <div className="grid gap-4 lg:grid-cols-2">
           <EquityCurve
-            data={trades.map((t, i) => ({
-              date: t.exitDate ? new Date(t.exitDate).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : `Trade ${i + 1}`,
-              equity: 100000 + trades.slice(0, i + 1).reduce((sum, tr) => sum + (tr.exitPrice - tr.entryPrice) * 100, 0),
+            data={chronological.map((t, i) => ({
+              date: t.exitDate
+                ? new Date(t.exitDate).toLocaleDateString("en-US", { month: "short", day: "numeric" })
+                : `Trade ${i + 1}`,
+              equity: chronological
+                .slice(0, i + 1)
+                .reduce((sum, tr) => sum + tr.pnl, 0),
             }))}
           />
           <RDistribution trades={trades} />
         </div>
       )}
 
-      {/* Monthly returns */}
+      {/* Monthly returns — total R per month */}
       {stats.totalTrades > 0 && (
         <MonthlyReturns
-          data={trades.reduce<Record<string, number>>((acc, t) => {
+          data={chronological.reduce<Record<string, number>>((acc, t) => {
             if (!t.exitDate) return acc;
-            const key = t.exitDate.slice(0, 7); // "YYYY-MM"
-            const pct = ((t.exitPrice - t.entryPrice) / t.entryPrice) * 100;
-            acc[key] = (acc[key] ?? 0) + pct;
+            const key = t.exitDate.slice(0, 7);
+            acc[key] = (acc[key] ?? 0) + t.rMultiple;
             return acc;
           }, {})}
         />
@@ -330,7 +379,7 @@ export default function PerformancePage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border bg-muted/50">
-                  {["Symbol", "Setup", "Entry", "Exit", "R-Multiple", "Exit Reason", "Days", "Regime"].map(
+                  {["Symbol", "Setup", "Entry", "Exit", "R-Multiple", "Exit Reason", "Days", "Regime", ""].map(
                     (h) => (
                       <th
                         key={h}
@@ -378,6 +427,15 @@ export default function PerformancePage() {
                         {t.regime.replace("_", " ")}
                       </span>
                     </td>
+                    <td className="px-4 py-3">
+                      <a
+                        href={`/reflections?symbol=${t.symbol}`}
+                        className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent/10 hover:text-accent"
+                        title="View reflection"
+                      >
+                        <Brain className="h-3.5 w-3.5" />
+                      </a>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -405,7 +463,9 @@ export default function PerformancePage() {
               )}
               <div>
                 <span className="text-muted-foreground">Net</span>{" "}
-                <span className="tabular-nums font-semibold text-profit">{formatCurrency(stats.netProfit)}</span>
+                <span className={cn("tabular-nums font-semibold", pnlColor(stats.netProfit))}>
+                  {formatCurrency(stats.netProfit)}
+                </span>
               </div>
             </div>
           </div>

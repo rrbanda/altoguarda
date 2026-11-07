@@ -1,3 +1,4 @@
+timezone: America/New_York
 model:
   default: "gemini-2.5-pro"
   base_url: "https://generativelanguage.googleapis.com/v1beta/openai/"
@@ -19,10 +20,8 @@ tools:
     enabled: "off"
 terminal:
   env_passthrough:
-    - ALTOGUARDA_API_URL
-    - ALTOGUARDA_API_KEY
-    - TRADING_MODE
-    - PAPER_AUTO_APPROVE
+      - ALTOGUARDA_API_URL
+      - ALTOGUARDA_API_KEY
 toolsets:
   skills: true
   memory: true
@@ -49,126 +48,49 @@ skills:
 
 cronjobs:
   morning-briefing:
-    schedule: "0 13 * * 1-5"
+    schedule: "30 8 * * 1-5"
     timezone: "America/New_York"
     script: morning-data.py
     skills:
       - morning-briefing
     prompt: >
-      Produce today's morning briefing by executing these data-gathering
-      steps IN ORDER, then assembling the briefing. Do NOT skip steps —
-      if a tool errors, note it and move on.
+      Produce today's morning briefing from the pre-run sections only.
+      Do not call curl, the terminal, Alpaca, get_historical_data,
+      run_stock_screen, or get_earnings_calendar. If earningsDays is null,
+      the date is not on file. Report a broker authentication failure only
+      when Broker Health says authenticated is false, or the newest
+      reconciliation row has positionsMatch false.
 
-      STEP 1 — Pre-market prices (required):
-        Call get_historical_data for SPY, QQQ, IWM (interval=1min, period=1d).
-        Record the latest price, change from prior close, and pre-market %.
+      Assemble the briefing following the morning-briefing skill.
 
-      STEP 2 — Market regime (required):
-        Call detect_macro_regime to get the current regime classification.
-        Call get_market_pulse for breadth and momentum summary.
-        Call analyze_breadth for advance/decline and new highs/lows.
-        Call get_market_stats for sector performance.
-
-      STEP 3 — News (required):
-        Call fetch_ticker_news for "SPY" (limit=5) to get top market news.
-
-      STEP 4 — Portfolio and positions (required):
-        Run: curl -s "$ALTOGUARDA_API_URL/api/portfolio/account" \
-          -H "x-api-key: $ALTOGUARDA_API_KEY"
-        Run: curl -s "$ALTOGUARDA_API_URL/api/portfolio/positions" \
-          -H "x-api-key: $ALTOGUARDA_API_KEY"
-        Note equity, buying power, and each open position with current P&L.
-
-      STEP 5 — Watchlist proximity:
-        Run: curl -s "$ALTOGUARDA_API_URL/api/watchlist" \
-          -H "x-api-key: $ALTOGUARDA_API_KEY"
-        For each watchlist entry, note distance to buy point.
-
-      STEP 6 — Earnings calendar (optional, may fail):
-        Call get_earnings_calendar(week="current").
-        If it errors (TRADERDADDY_API_URL not configured), skip gracefully.
-
-      STEP 7 — Assemble the briefing following the morning-briefing skill
-      structure. Include all 8 sections from the skill.
-
-      STEP 8 — WRITEBACK (mandatory, do not skip):
-        After producing the briefing, persist it to the web dashboard:
-
-        curl -s -X POST "$ALTOGUARDA_API_URL/api/briefings" \
-          -H "Content-Type: application/json" \
-          -H "x-api-key: $ALTOGUARDA_API_KEY" \
-          -d '{
-            "type": "MORNING",
-            "targetDate": "<YYYY-MM-DD today>",
-            "regime": "<regime from Step 2, e.g. RISK_MODERATE>",
-            "summary": "<one-sentence summary>",
-            "sections": [
-              {"title": "Market Calendar", "content": "<calendar section>", "status": "OK"},
-              {"title": "Pre-Market Context", "content": "<overnight + futures>", "status": "OK"},
-              {"title": "Settlement & Buying Power", "content": "<from Step 4>", "status": "OK"},
-              {"title": "Position Review", "content": "<open positions from Step 4>", "status": "OK"},
-              {"title": "Watchlist", "content": "<proximity from Step 5>", "status": "OK"},
-              {"title": "Regime Assessment", "content": "<regime from Step 2>", "status": "OK"},
-              {"title": "Earnings Calendar", "content": "<from Step 6 or N/A>", "status": "OK"},
-              {"title": "Action Plan", "content": "<today's plan>", "status": "OK"}
-            ],
-            "actionItems": ["<item 1>", "<item 2>"]
-          }'
-
-        Verify the response is 201. Set status to WARNING or CRITICAL for
-        sections that need attention (missing stops, earnings today, regime
-        downgrade).
-
-        If any URGENT condition is found, also create an alert:
-        curl -s -X POST "$ALTOGUARDA_API_URL/api/alerts" \
-          -H "Content-Type: application/json" \
-          -H "x-api-key: $ALTOGUARDA_API_KEY" \
-          -d '{"severity":"WARNING","category":"RISK","title":"<title>","message":"<detail>"}'
+      WRITEBACK (mandatory, do not skip):
+        Do not call curl, the terminal tool, or execute_code. End the reply
+        with one markdown fence whose language is briefing and whose body is
+        the MORNING briefing JSON from the morning-briefing skill. Put urgent
+        alerts in a preceding alerts fence. publish-briefings.py POSTs both.
     deliver: origin
 
   watchlist-check:
-    schedule: "*/15 14-20 * * 1-5"
+    schedule: "*/15 9-15 * * 1-5"
     timezone: "America/New_York"
     script: watchlist-check.py
     skills:
       - watchlist-alerts
     prompt: >
       The watchlist proximity data above shows symbols approaching buy
-      points. For each APPROACHING or IN_ZONE entry, use momentum-mcp
-      to check the current chart setup quality. Report which are
-      actionable and which need more consolidation.
-
-      IMPORTANT — For any symbol that is IN_ZONE or APPROACHING with a
-      valid setup, create an alert on the web dashboard:
-
-      curl -s -X POST "$ALTOGUARDA_API_URL/api/alerts" \
-        -H "Content-Type: application/json" \
-        -H "x-api-key: $ALTOGUARDA_API_KEY" \
-        -d '{
-          "severity": "INFO",
-          "category": "WATCHLIST",
-          "title": "Buy Zone Alert: <SYMBOL>",
-          "message": "<symbol> is <distance>% from buy point at $<price>. Setup quality: <good/weak>.",
-          "symbol": "<SYMBOL>"
-        }'
-
-      Create one alert per actionable symbol. Use severity WARNING if
-      the symbol is IN_ZONE (very close to entry).
+      points. Report which are actionable from that data. Do not call
+      curl or the terminal. Put one alert per actionable symbol in an
+      alerts fence. Use severity WARNING when the symbol is IN_ZONE.
+      publish-briefings.py POSTs that fence.
     deliver: origin
 
   discover-alert-poll:
-    schedule: "*/15 14-20 * * 1-5"
+    schedule: "*/15 9-15 * * 1-5"
     timezone: "America/New_York"
     no_agent: true
     prompt: >
-      Poll Discover Actionable price alerts (deterministic web path).
-
-      curl -s -X POST "$ALTOGUARDA_API_URL/api/discover/alerts/poll" \
-        -H "Content-Type: application/json" \
-        -H "x-api-key: $ALTOGUARDA_API_KEY" \
-        -d '{}'
-
-      Log the response. Do not invent alerts locally.
+      Not registered. watchlist-check.py already POSTs
+      /api/discover/alerts/poll. Do not curl.
     deliver: origin
 
   eod-review:
@@ -183,89 +105,13 @@ cronjobs:
       after-hours earnings for held positions, note any reconciliation
       issues, and prepare carryover notes for tomorrow.
 
-      IMPORTANT — After producing the review, persist it to the web
-      dashboard:
-
-      curl -s -X POST "$ALTOGUARDA_API_URL/api/briefings" \
-        -H "Content-Type: application/json" \
-        -H "x-api-key: $ALTOGUARDA_API_KEY" \
-        -d '{
-          "type": "EOD",
-          "targetDate": "<YYYY-MM-DD today>",
-          "regime": "<current regime>",
-          "summary": "<one-sentence summary of the day>",
-          "sections": [
-            {"title": "Protective Orders", "content": "<stop verification>", "status": "OK"},
-            {"title": "Daily P&L", "content": "<P&L breakdown>", "status": "OK"},
-            {"title": "After-Hours Earnings", "content": "<earnings impact>", "status": "OK"},
-            {"title": "Reconciliation", "content": "<any issues>", "status": "OK"},
-            {"title": "Tomorrow Prep", "content": "<carryover notes>", "status": "OK"}
-          ],
-          "actionItems": ["<item 1>", "<item 2>"]
-        }'
-
-      If any protective order is MISSING, set that section status to
-      CRITICAL and create a CRITICAL alert via POST /api/alerts.
+      Do not call curl, the terminal tool, or execute_code. End the reply
+      with one markdown fence whose language is briefing and whose body is
+      the EOD briefing JSON from the end-of-day-review skill. A missing stop
+      goes in a preceding alerts fence. publish-briefings.py POSTs both.
     deliver: origin
     continuity: true
 
-  settle-reflections:
-    schedule: "30 16 * * 1-5"
-    timezone: "America/New_York"
-    skills:
-      - trade-reflection
-    prompt: >
-      Settlement and reflection pipeline. Execute these steps in order:
-
-      1. Trigger the settlement scan to find closed positions without
-         settled reflections:
-
-         curl -s -X POST "$ALTOGUARDA_API_URL/api/settlement" \
-           -H "Content-Type: application/json" \
-           -H "x-api-key: $ALTOGUARDA_API_KEY" \
-           -d '{}'
-
-         This creates PENDING reflections with pre-computed metrics
-         (R-multiple, alpha, holding days).
-
-      2. Fetch all PENDING reflections:
-
-         curl -s "$ALTOGUARDA_API_URL/api/settlement" \
-           -H "x-api-key: $ALTOGUARDA_API_KEY"
-
-      3. For each PENDING reflection, use the trade-reflection skill:
-         a. Read the computed metrics and original thesis
-         b. Assess thesis outcome: CONFIRMED | PARTIAL | INVALIDATED | INCONCLUSIVE
-         c. Write a 2-4 sentence reflection (what happened, why, what was learned)
-         d. Extract ONE specific, actionable lesson
-         e. Settle it:
-
-         curl -s -X POST "$ALTOGUARDA_API_URL/api/settlement" \
-           -H "Content-Type: application/json" \
-           -H "x-api-key: $ALTOGUARDA_API_KEY" \
-           -d '{
-             "reflectionId": "<id from pending reflection>",
-             "reflection": "<2-4 sentence reflection>",
-             "thesisOutcome": "<CONFIRMED|PARTIAL|INVALIDATED|INCONCLUSIVE>",
-             "lesson": "<one specific actionable lesson>"
-           }'
-
-      4. After settling all reflections, create an alert summarizing:
-
-         curl -s -X POST "$ALTOGUARDA_API_URL/api/alerts" \
-           -H "Content-Type: application/json" \
-           -H "x-api-key: $ALTOGUARDA_API_KEY" \
-           -d '{
-             "severity": "INFO",
-             "category": "SYSTEM",
-             "title": "Reflections Settled: N trades",
-             "message": "Settled N trade reflections. Outcomes: X confirmed, Y invalidated, Z partial. Lessons stored for future analysis."
-           }'
-
-      If no PENDING reflections exist, skip silently — nothing to settle.
-      Each lesson feeds into future multi-perspective-analysis via the
-      memory reflection injection (Phase 0.3).
-    deliver: origin
 
   broker-reconciliation:
     schedule: "45 16 * * 1-5"
@@ -286,30 +132,15 @@ cronjobs:
       strategy adherence check, and one specific improvement focus for
       next week.
 
-      IMPORTANT — After producing the review, persist it:
-
-      curl -s -X POST "$ALTOGUARDA_API_URL/api/briefings" \
-        -H "Content-Type: application/json" \
-        -H "x-api-key: $ALTOGUARDA_API_KEY" \
-        -d '{
-          "type": "WEEKLY",
-          "targetDate": "<YYYY-MM-DD of the Saturday>",
-          "regime": "<current regime>",
-          "summary": "<one-sentence weekly summary>",
-          "sections": [
-            {"title": "Weekly Performance", "content": "<net R, wins/losses>", "status": "OK"},
-            {"title": "Weekend Carry Risk", "content": "<open position risk>", "status": "OK"},
-            {"title": "Regime Outlook", "content": "<next week outlook>", "status": "OK"},
-            {"title": "Strategy Adherence", "content": "<did we follow rules?>", "status": "OK"},
-            {"title": "Improvement Focus", "content": "<one thing to improve>", "status": "OK"}
-          ],
-          "actionItems": ["<item 1>"]
-        }'
+      Do not call curl, the terminal tool, or execute_code. End the reply
+      with one markdown fence whose language is briefing and whose body is
+      the WEEKLY briefing JSON from the weekly-review skill.
+      publish-briefings.py POSTs that fence.
     deliver: origin
     context_from: self
 
   monthly-review:
-    schedule: "0 10 1-7 * 6"
+    schedule: "0 10 * * 6#1"
     timezone: "America/New_York"
     script: performance-data.py
     skills:
@@ -319,28 +150,14 @@ cronjobs:
       full performance breakdown, cost basis reconciliation, strategy
       degradation analysis, and parameter tuning recommendations.
 
-      IMPORTANT — After producing the review, persist it:
-
-      curl -s -X POST "$ALTOGUARDA_API_URL/api/briefings" \
-        -H "Content-Type: application/json" \
-        -H "x-api-key: $ALTOGUARDA_API_KEY" \
-        -d '{
-          "type": "MONTHLY",
-          "targetDate": "<YYYY-MM-DD first of month>",
-          "regime": "<current regime>",
-          "summary": "<one-sentence monthly summary>",
-          "sections": [
-            {"title": "Performance Breakdown", "content": "<detailed stats>", "status": "OK"},
-            {"title": "Cost Basis", "content": "<reconciliation>", "status": "OK"},
-            {"title": "Strategy Health", "content": "<degradation check>", "status": "OK"},
-            {"title": "Parameter Tuning", "content": "<recommendations>", "status": "OK"}
-          ],
-          "actionItems": ["<item 1>"]
-        }'
+      Do not call curl, the terminal tool, or execute_code. End the reply
+      with one markdown fence whose language is briefing and whose body is
+      the MONTHLY briefing JSON from the monthly-review skill.
+      publish-briefings.py POSTs that fence.
     deliver: origin
 
   quarterly-review:
-    schedule: "0 10 1-7 1,4,7,10 6"
+    schedule: "0 10 * 1,4,7,10 6#1"
     timezone: "America/New_York"
     script: performance-data.py
     skills:
@@ -350,35 +167,15 @@ cronjobs:
       review: continuation/modification decision, walk-forward validation,
       and at most one backtested rule change proposal.
 
-      IMPORTANT — After producing the review, persist it:
-
-      curl -s -X POST "$ALTOGUARDA_API_URL/api/briefings" \
-        -H "Content-Type: application/json" \
-        -H "x-api-key: $ALTOGUARDA_API_KEY" \
-        -d '{
-          "type": "QUARTERLY",
-          "targetDate": "<YYYY-MM-DD first of quarter>",
-          "regime": "<current regime>",
-          "summary": "<one-sentence quarterly summary>",
-          "sections": [
-            {"title": "Strategy Decision", "content": "<continue/modify/suspend>", "status": "OK"},
-            {"title": "Walk-Forward Results", "content": "<validation data>", "status": "OK"},
-            {"title": "Rule Change Proposal", "content": "<at most one change>", "status": "OK"}
-          ],
-          "actionItems": ["<item 1>"]
-        }'
+      Do not call curl, the terminal tool, or execute_code. End the reply
+      with one markdown fence whose language is briefing and whose body is
+      the QUARTERLY briefing JSON from the quarterly-strategy-review skill.
+      publish-briefings.py POSTs that fence.
     deliver: origin
 
-  # ── Bot Mode: Autonomous Paper Trading Cycle ──────────────
-  # These crons implement the autonomous trading cycle from
-  # paper-trading-strategy.md Part 2. They only fire when
-  # PAPER_AUTO_APPROVE=true is set in the environment.
 
-  # Discover ownership: web runs deterministic SEPA/scoring + evaluate-candidate
-  # enrichment. Hermes must NOT bulk-score the universe or POST disposable
-  # candidates to /api/discover. This cron only triggers the web scan pipeline.
   pre-market-scan:
-    schedule: "15 13 * * 1-5"
+    schedule: "0 8 * * 1-5"
     timezone: "America/New_York"
     no_agent: true
     prompt: >
@@ -394,123 +191,6 @@ cronjobs:
       response body. Do not fall back to POST /api/discover with a candidate array.
     deliver: origin
 
-  entry-window:
-    schedule: "45 13 * * 1-5"
-    timezone: "America/New_York"
-    script: morning-data.py
-    skills:
-      - evaluate-setup
-      - multi-perspective-analysis
-      - risk-sizing
-      - draft-trade-plan
-    prompt: >
-      Review the latest scan results and open positions. For the top
-      1-3 candidates from today's scan, run this pipeline in order:
-
-      1. evaluate-setup — produce GO/WAIT/NO_GO verdict with levels.
-         Only continue to step 2 for GO verdicts.
-
-      2. multi-perspective-analysis — run the full 6-phase analysis:
-         Phase 0: Resolve context (identity, portfolio, lessons)
-         Phase 1: 4 sequential analyst reports (Technical, Fundamental,
-                  Sentiment, News) each using their assigned MCP tools
-         Phase 2: 2-round bull/bear debate with progressive arguments
-         Phase 3: Research synthesis with Buy/Overweight/Hold/Underweight/Sell
-         Phase 4: 2-round 3-way risk debate (Aggressive/Conservative/Neutral)
-         Phase 5: Final 5-tier conviction rating (STRONG_BUY to SELL)
-         Phase 6: Assemble structured output
-
-         If the Research Manager (Phase 3) recommends Hold, Underweight,
-         or Sell — STOP. Do not draft a trade plan for this candidate.
-
-         If the risk verdict has <2 PROCEED — STOP.
-
-      3. risk-sizing — calculate position size using the conviction and
-         risk parameters from the multi-perspective analysis.
-
-      4. draft-trade-plan — create the proposal including the full
-         multi-perspective analysis output (analystReports, bullCase,
-         bearCase, debateSummary, riskAssessment, convictionRating).
-
-      For each actionable candidate that passes all phases, POST a
-      trade proposal:
-
-      curl -s -X POST "$ALTOGUARDA_API_URL/api/proposals" \
-        -H "Content-Type: application/json" \
-        -H "x-api-key: $ALTOGUARDA_API_KEY" \
-        -d '{
-          "symbol": "<SYMBOL>",
-          "side": "buy",
-          "setupType": "<VCP|PULLBACK|BREAKOUT>",
-          "entryPrice": "<entry price>",
-          "stopPrice": "<stop price>",
-          "targetPrice": "<target price>",
-          "quantity": "<shares>",
-          "rationale": "<why this trade>",
-          "conviction": <1-5>,
-          "convictionRating": "<STRONG_BUY|BUY>",
-          "analystReports": <analyst reports JSON from Phase 1>,
-          "bullCase": "<refined bull case from Phase 3>",
-          "bearCase": "<refined bear case from Phase 3>",
-          "debateSummary": "<research synthesis from Phase 3>",
-          "riskAssessment": <risk verdict JSON from Phase 4>,
-          "expiresAt": "<ISO timestamp, 4 hours from now>"
-        }'
-
-      Only propose trades that pass all risk gates AND got BUY or
-      STRONG_BUY from multi-perspective-analysis. If the environment
-      variable PAPER_AUTO_APPROVE is "true", also approve the proposal
-      by calling POST /api/proposals/<id>/approve after creating it.
-      Never auto-approve in LIVE mode.
-    deliver: origin
-
-  position-management:
-    schedule: "0 14-20/1 * * 1-5"
-    timezone: "America/New_York"
-    script: eod-data.py
-    skills:
-      - manage-position
-    prompt: >
-      Review all open positions. For each position, evaluate:
-      1. Should the stop be trailed? (use ATR-based trailing logic)
-      2. Is the time stop approaching? (check days held vs limit)
-      3. Are there earnings within 5 days? (earnings proximity risk)
-      4. Has the thesis been invalidated?
-
-      If any stop adjustment is needed, use the broker API to modify
-      the order. POST an alert for any significant position event:
-
-      curl -s -X POST "$ALTOGUARDA_API_URL/api/alerts" \
-        -H "Content-Type: application/json" \
-        -H "x-api-key: $ALTOGUARDA_API_KEY" \
-        -d '{
-          "severity": "INFO",
-          "category": "TRADE",
-          "title": "Position Update: <SYMBOL>",
-          "message": "<what changed and why>",
-          "symbol": "<SYMBOL>"
-        }'
-    deliver: origin
-
-  pre-close-check:
-    schedule: "45 15 * * 1-5"
-    timezone: "America/New_York"
-    script: eod-data.py
-    skills:
-      - manage-position
-      - execute-exit
-    prompt: >
-      Pre-close check (15 min before market close). Review all open
-      positions for:
-      1. Time stops expiring today
-      2. Positions that should be closed before close
-      3. Protective orders need adjustment for overnight
-
-      If any exits are needed and PAPER_AUTO_APPROVE is "true",
-      execute them. Otherwise, create proposals for review.
-
-      POST alerts for any pre-close actions taken.
-    deliver: origin
 
 display:
   skin:

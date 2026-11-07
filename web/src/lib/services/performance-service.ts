@@ -1,25 +1,33 @@
 /**
  * Performance Service — compute stats from closed positions
  *
- * Metrics: win rate, avg R, profit factor, expectancy, max drawdown,
- * Sharpe ratio (simplified), by setup type, by regime, by month.
+ * Metrics: win rate, avg R, median R, profit factor, expectancy,
+ * Sharpe / Sortino (R-based), max drawdown (cumulative R),
+ * by setup type, by regime, by month.
  */
 
 import { db } from "@/lib/db";
 import { positions } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { eq, desc } from "drizzle-orm";
 
 export interface PerformanceStats {
   totalTrades: number;
   winRate: number;
   avgRMultiple: number;
+  medianR: number;
   profitFactor: number;
   expectancy: number;
+  sharpeRatio: number;
+  sortinoRatio: number;
+  maxDrawdown: number;
+  maxDrawdownDuration: number;
   maxConsecutiveLosses: number;
   avgHoldingDays: number;
   bestTrade: { symbol: string; rMultiple: number } | null;
   worstTrade: { symbol: string; rMultiple: number } | null;
   totalRealizedPnl: number;
+  grossProfit: number;
+  grossLoss: number;
   bySetupType: Record<string, SetupTypeStats>;
   byMonth: Record<string, MonthlyStats>;
 }
@@ -44,9 +52,35 @@ export interface TradeResult {
   entryPrice: string;
   exitPrice: string | null;
   rMultiple: string | null;
+  quantity: number;
+  pnl: number;
   holdingDays: number;
   exitReason: string | null;
   regimeAtEntry: string;
+}
+
+function computeMedian(values: number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 !== 0
+    ? sorted[mid]
+    : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+function computeStdDev(values: number[], mean: number): number {
+  if (values.length < 2) return 0;
+  const variance =
+    values.reduce((sum, v) => sum + (v - mean) ** 2, 0) / (values.length - 1);
+  return Math.sqrt(variance);
+}
+
+function computeDownsideDev(values: number[]): number {
+  const downside = values.filter((v) => v < 0);
+  if (downside.length < 2) return 0;
+  const variance =
+    downside.reduce((sum, v) => sum + v ** 2, 0) / (downside.length - 1);
+  return Math.sqrt(variance);
 }
 
 /** Compute performance stats from closed positions */
@@ -61,13 +95,20 @@ export async function computePerformanceStats(): Promise<PerformanceStats> {
       totalTrades: 0,
       winRate: 0,
       avgRMultiple: 0,
+      medianR: 0,
       profitFactor: 0,
       expectancy: 0,
+      sharpeRatio: 0,
+      sortinoRatio: 0,
+      maxDrawdown: 0,
+      maxDrawdownDuration: 0,
       maxConsecutiveLosses: 0,
       avgHoldingDays: 0,
       bestTrade: null,
       worstTrade: null,
       totalRealizedPnl: 0,
+      grossProfit: 0,
+      grossLoss: 0,
       bySetupType: {},
       byMonth: {},
     };
@@ -97,16 +138,73 @@ export async function computePerformanceStats(): Promise<PerformanceStats> {
       holdingDays,
       exitReason: p.exitReason,
       regimeAtEntry: p.regimeAtEntry,
+      quantity: p.quantity,
       pnl: (exitPrice - entryPrice) * p.quantity,
     };
+  });
+
+  // Sort by exit date for sequential calculations (drawdown, streaks)
+  trades.sort((a, b) => {
+    const dateA = a.exitDate || a.entryDate;
+    const dateB = b.exitDate || b.entryDate;
+    return new Date(dateA).getTime() - new Date(dateB).getTime();
   });
 
   const wins = trades.filter((t) => t.rMultiple > 0);
   const losses = trades.filter((t) => t.rMultiple <= 0);
 
-  const totalR = trades.reduce((sum, t) => sum + t.rMultiple, 0);
-  const grossProfit = wins.reduce((sum, t) => sum + t.rMultiple, 0);
-  const grossLoss = Math.abs(losses.reduce((sum, t) => sum + t.rMultiple, 0));
+  const rValues = trades.map((t) => t.rMultiple);
+  const totalR = rValues.reduce((sum, r) => sum + r, 0);
+  const avgR = trades.length > 0 ? totalR / trades.length : 0;
+
+  // Profit factor (R-based)
+  const grossProfitR = wins.reduce((sum, t) => sum + t.rMultiple, 0);
+  const grossLossR = Math.abs(
+    losses.reduce((sum, t) => sum + t.rMultiple, 0)
+  );
+
+  // Dollar-based gross profit/loss
+  const grossProfit = wins.reduce((sum, t) => sum + t.pnl, 0);
+  const grossLoss = Math.abs(losses.reduce((sum, t) => sum + t.pnl, 0));
+
+  // Median R
+  const medianR = computeMedian(rValues);
+
+  // Sharpe (R-based): mean(R) / stddev(R)
+  const rStdDev = computeStdDev(rValues, avgR);
+  const sharpeRatio = rStdDev > 0 ? avgR / rStdDev : 0;
+
+  // Sortino (R-based): mean(R) / downside deviation
+  const downsideDev = computeDownsideDev(rValues);
+  const sortinoRatio = downsideDev > 0 ? avgR / downsideDev : 0;
+
+  // Max drawdown in cumulative R
+  let cumulativeR = 0;
+  let peakR = 0;
+  let peakDate = trades[0]?.exitDate || trades[0]?.entryDate || "";
+  let maxDD = 0;
+  let maxDDDuration = 0;
+
+  for (const t of trades) {
+    cumulativeR += t.rMultiple;
+    const tradeDate = t.exitDate || t.entryDate;
+
+    if (cumulativeR >= peakR) {
+      peakR = cumulativeR;
+      peakDate = tradeDate;
+    }
+
+    const dd = peakR - cumulativeR;
+    if (dd > maxDD) {
+      maxDD = dd;
+      if (peakDate && tradeDate) {
+        maxDDDuration = Math.ceil(
+          (new Date(tradeDate).getTime() - new Date(peakDate).getTime()) /
+            (1000 * 60 * 60 * 24)
+        );
+      }
+    }
+  }
 
   // Max consecutive losses
   let maxConsecLosses = 0;
@@ -120,7 +218,7 @@ export async function computePerformanceStats(): Promise<PerformanceStats> {
     }
   }
 
-  // Best / worst
+  // Best / worst trade by R
   let bestTrade = null;
   let worstTrade = null;
   if (trades.length > 0) {
@@ -176,9 +274,19 @@ export async function computePerformanceStats(): Promise<PerformanceStats> {
   return {
     totalTrades: trades.length,
     winRate: trades.length > 0 ? wins.length / trades.length : 0,
-    avgRMultiple: trades.length > 0 ? totalR / trades.length : 0,
-    profitFactor: grossLoss > 0 ? grossProfit / grossLoss : grossProfit > 0 ? Infinity : 0,
-    expectancy: trades.length > 0 ? totalR / trades.length : 0,
+    avgRMultiple: avgR,
+    medianR,
+    profitFactor:
+      grossLossR > 0
+        ? grossProfitR / grossLossR
+        : grossProfitR > 0
+          ? Infinity
+          : 0,
+    expectancy: avgR,
+    sharpeRatio,
+    sortinoRatio,
+    maxDrawdown: maxDD,
+    maxDrawdownDuration: maxDDDuration,
     maxConsecutiveLosses: maxConsecLosses,
     avgHoldingDays:
       trades.length > 0
@@ -187,6 +295,8 @@ export async function computePerformanceStats(): Promise<PerformanceStats> {
     bestTrade,
     worstTrade,
     totalRealizedPnl: trades.reduce((s, t) => s + t.pnl, 0),
+    grossProfit,
+    grossLoss,
     bySetupType,
     byMonth,
   };
@@ -198,25 +308,32 @@ export async function getTradeResults(limit = 100): Promise<TradeResult[]> {
     .select()
     .from(positions)
     .where(eq(positions.status, "CLOSED"))
+    .orderBy(desc(positions.exitDate))
     .limit(limit);
 
-  return closedPositions.map((p) => ({
-    symbol: p.symbol,
-    setupType: p.setupType,
-    entryDate: p.entryDate,
-    exitDate: p.exitDate,
-    entryPrice: p.avgEntryPrice,
-    exitPrice: p.exitPrice,
-    rMultiple: p.rMultiple,
-    holdingDays:
-      p.entryDate && p.exitDate
-        ? Math.ceil(
-            (new Date(p.exitDate).getTime() -
-              new Date(p.entryDate).getTime()) /
-              (1000 * 60 * 60 * 24)
-          )
-        : 0,
-    exitReason: p.exitReason,
-    regimeAtEntry: p.regimeAtEntry,
-  }));
+  return closedPositions.map((p) => {
+    const entryPrice = parseFloat(p.avgEntryPrice);
+    const exitPrice = p.exitPrice ? parseFloat(p.exitPrice) : entryPrice;
+    return {
+      symbol: p.symbol,
+      setupType: p.setupType,
+      entryDate: p.entryDate,
+      exitDate: p.exitDate,
+      entryPrice: p.avgEntryPrice,
+      exitPrice: p.exitPrice,
+      rMultiple: p.rMultiple,
+      quantity: p.quantity,
+      pnl: (exitPrice - entryPrice) * p.quantity,
+      holdingDays:
+        p.entryDate && p.exitDate
+          ? Math.ceil(
+              (new Date(p.exitDate).getTime() -
+                new Date(p.entryDate).getTime()) /
+                (1000 * 60 * 60 * 24)
+            )
+          : 0,
+      exitReason: p.exitReason,
+      regimeAtEntry: p.regimeAtEntry,
+    };
+  });
 }

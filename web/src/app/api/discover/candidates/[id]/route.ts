@@ -20,6 +20,9 @@ import {
 } from "@/lib/services/candidate-service";
 import { ensureTradePlanOnPromote, parseMoney } from "@/lib/services/candidate-trade-plan";
 import { createProposal } from "@/lib/services/proposal-service";
+import { getBroker } from "@/lib/broker";
+import { computePositionSize } from "@/lib/services/risk-engine";
+import { bridgeDiscoverToWatchlist, expireWatchlistForCandidate } from "@/lib/services/watchlist-service";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -54,6 +57,8 @@ export async function POST(req: NextRequest, { params }: Params) {
           try {
             const { plan, source } = await ensureTradePlanOnPromote(candidateId);
             const refreshed = await getCandidate(candidateId);
+            // Bridge to watchlist for price alerts
+            try { await bridgeDiscoverToWatchlist(updated); } catch {}
             return NextResponse.json({
               ...refreshed,
               planSource: source,
@@ -62,6 +67,8 @@ export async function POST(req: NextRequest, { params }: Params) {
           } catch (planErr) {
             console.warn("[discover/promote] plan draft failed:", planErr);
           }
+          // Bridge even if plan draft failed
+          try { await bridgeDiscoverToWatchlist(updated); } catch {}
         }
         return NextResponse.json(updated);
       }
@@ -94,9 +101,21 @@ export async function POST(req: NextRequest, { params }: Params) {
           );
         }
 
-        const quantity = candidate.planShares && candidate.planShares > 0
+        let quantity = candidate.planShares && candidate.planShares > 0
           ? candidate.planShares
-          : 1;
+          : 0;
+        if (quantity === 0) {
+          try {
+            const balances = await getBroker().getBalances();
+            quantity = computePositionSize({
+              equity: balances.equity,
+              entryPrice: entry,
+              stopPrice: stop,
+            }).quantity;
+          } catch {
+            quantity = 1;
+          }
+        }
 
         const proposal = await createProposal({
           symbol: candidate.symbol,
@@ -118,6 +137,7 @@ export async function POST(req: NextRequest, { params }: Params) {
         });
 
         const updated = await markExecuted(candidateId);
+        try { await expireWatchlistForCandidate(candidateId); } catch {}
         return NextResponse.json({
           candidate: updated,
           proposalId: proposal.proposalId,
@@ -185,7 +205,9 @@ export async function DELETE(req: NextRequest, { params }: Params) {
   const reason = body.reason ?? "Rejected by trader";
 
   try {
-    const updated = await rejectCandidate(parseInt(id, 10), reason);
+    const candidateIdNum = parseInt(id, 10);
+    const updated = await rejectCandidate(candidateIdNum, reason);
+    try { await expireWatchlistForCandidate(candidateIdNum); } catch {}
     return NextResponse.json(updated);
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Rejection failed";

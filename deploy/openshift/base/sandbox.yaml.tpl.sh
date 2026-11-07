@@ -170,6 +170,10 @@ spec:
                   name: ${INSTANCE}-auth
                   key: altoguarda-api-key
                   optional: true
+            - name: HERMES_TIMEZONE
+              value: America/New_York
+            - name: TZ
+              value: America/New_York
             - name: PATH
               value: /sandbox/.venv/bin:/usr/local/bin:/usr/bin:/bin
           resources:

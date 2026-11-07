@@ -65,12 +65,8 @@ export function TradingModeProvider({ children }: { children: ReactNode }) {
 
   // Hydrate from localStorage
   useEffect(() => {
-    const stored = localStorage.getItem(STORAGE_KEY) as TradingMode | null;
-    // Only allow PAPER from storage — LIVE requires fresh confirmation
-    // per AGENTS.md rule #3
-    const initial: TradingMode = stored === "LIVE" ? "LIVE" : "PAPER";
-    setMode(initial);
-    applyModeToDOM(initial);
+    setMode("PAPER");
+    applyModeToDOM("PAPER");
   }, []);
 
   const requestModeChange = useCallback(
@@ -91,7 +87,6 @@ export function TradingModeProvider({ children }: { children: ReactNode }) {
 
   const confirmLive = useCallback(() => {
     setMode("LIVE");
-    localStorage.setItem(STORAGE_KEY, "LIVE");
     applyModeToDOM("LIVE");
     setConfirmingLive(false);
   }, []);

@@ -4,8 +4,8 @@ description: >
   Produce a pre-market morning briefing for the trading session. Covers
   overnight developments, index futures, open position status, watchlist
   updates, economic calendar, and actionable items. Designed to run as a
-  scheduled automation 30-60 minutes before market open (8:30-9:00 AM ET).
-  Uses trading state from context, momentum-mcp, and Equibles/Finviz MCP tools.
+  scheduled automation at 8:30 AM ET, one hour before the cash open.
+  Uses the pre-run sections from morning-data.py. Do not curl or call Alpaca.
 version: 0.1.0
 license: Apache-2.0
 metadata:
@@ -13,7 +13,7 @@ metadata:
     tags: [Trading, Morning-Briefing, Pre-Market, Daily-Routine, Swing-Trading]
     related_skills: [assess-market-regime, scan-market, manage-position, end-of-day-review, market-calendar, corporate-action-handler, reconcile-broker]
     blueprint:
-      schedule: "0 13 * * 1-5"
+      schedule: "30 8 * * 1-5"
       deliver: origin
       prompt: "Run the morning-briefing skill for today's pre-market session."
 ---
@@ -28,13 +28,28 @@ This is the daily pre-market ritual. Run it Monday through Friday, 30-60
 minutes before the US market opens (9:30 AM ET). The briefing should take
 5 minutes to read and tell you exactly what needs attention today.
 
+## Facts already loaded
+
+`morning-data.py` has already loaded, from the web app: market clock, the
+next week of the exchange calendar, SPY/QQQ/IWM quotes, regime, broker
+session health, account, positions, open orders, the newest reconciliation
+row, risk, watchlist, the Discover briefing (`earningsDays` on each name),
+the Discover price-alert poll, and unread alerts.
+
+Use those sections. Do not call curl, the terminal, Alpaca,
+`get_historical_data`, `run_stock_screen`, `fetch_ticker_news`, or
+`get_earnings_calendar`. If `earningsDays` is null, write that the date is
+not on file. Do not invent a date. Report a broker authentication failure
+only when Broker Health says `authenticated` is false, or the newest
+reconciliation row has `positionsMatch` false.
+
 ## Briefing Structure
 
 ### Section 1 — Market Calendar and Session Check
 
 Before anything else, confirm today is a trading day.
 
-1. Check market calendar (via Finviz MCP or system health data):
+1. Read Market Clock and Exchange Calendar from the pre-run sections:
    - Is the market open today? (Skip briefing on holidays)
    - Is it a half-day? (Early close at 1:00 PM ET on some days)
    - Next market open and close times
@@ -55,15 +70,11 @@ Output:
 
 Assess what happened while the market was closed.
 
-1. Check S&P 500 futures (ES), Nasdaq futures (NQ) via pre-market data:
-   - Get latest quotes for SPY, QQQ, IWM (from context or momentum-mcp)
-   - Note the pre-market change from prior close
-2. Check international markets (optional context):
-   - European markets (if open): direction and magnitude
-   - Asian markets (closed by US pre-market): overnight performance
-3. Major overnight news:
-   - Call `fetch_ticker_news` (momentum-mcp) for general market news
-   - Any geopolitical events, central bank actions, or macro surprises?
+1. Read Index Quotes and Regime from the pre-run sections:
+   - SPY, QQQ, and IWM last price and change from the prior close
+   - Say that pre-market volume is thin and does not change the plan by itself
+2. Use the regime label and breadth fields already in the Regime section.
+3. Overnight news is only what those sections contain. Do not invent headlines.
 
 Output:
 ```
@@ -171,8 +182,41 @@ Report:
   Earnings ≤7d: [SYMBOL Nd]
 ```
 
-Also call `POST /api/discover/alerts/poll` when market is open to fire any
-Actionable Discover price alerts (idempotent).
+The pre-run script already polled Discover price alerts. Use that section.
+Do not call the poll endpoint yourself.
+
+### Section 4c — Risk Posture
+
+Assess the portfolio's risk state using the Risk Summary, Risk Events,
+and Stress Test sections from the pre-run data.
+
+1. **Portfolio heat**: Current heat vs regime limit. How much room for
+   new trades? If heat is >80% of limit, flag as constrained.
+2. **Drawdown trajectory**: Current drawdown from peak. Is it improving
+   (recovering) or worsening? Compare against the pause threshold (6%)
+   and hard stop (10%).
+3. **Circuit breaker status**: Are any breakers in WARNING or TRIGGERED?
+   If triggered, new entries are blocked — note this explicitly.
+4. **Buying power**: Available cash and unsettled funds. Any settlement
+   constraints on entries today?
+5. **Next trade budget**: What's the max risk $ for a single new trade at
+   the current regime? How many shares at a typical $50-150 stock?
+6. **Stress check**: If all stops triggered, what's the max portfolio loss?
+   If the market drops 5%, what's the estimated impact?
+7. **Recent risk events**: Gate blocks, breaker trips, regime changes in
+   the last 24h. Pattern of blocks suggests the portfolio is at capacity.
+
+Output:
+```
+🛡️ Risk Posture:
+  Heat: [X.X]% of [Y.Y]% limit ([Z] slots open of [N] max)
+  Drawdown: [X.X]% from peak (pause at 6%, stop at 10%)
+  Breakers: [All OK | WARNING: Daily Loss | TRIGGERED: Heat]
+  Buying power: $[amount] available ($[unsettled] settling)
+  Next trade budget: $[amount] risk ([X.X]% of equity)
+  Stress: All-stops-hit = -$[amount] (-[X.X]%), Market -5% = -$[amount]
+  Recent events: [N gate blocks, M breaker warnings in last 24h | Clean]
+```
 
 ### Section 5 — Quick Regime Update
 
@@ -196,8 +240,8 @@ Check:
 
 Check earnings dates for everything you own or are watching.
 
-1. Call `get_earnings_calendar` or `scan_earnings_radar` (momentum-mcp)
-2. Filter for symbols in your positions and watchlist
+1. Read `earningsDays` on Discover briefing rows and on watchlist rows
+2. If the field is null, the date is not on file. Do not invent one.
 
 ```
 📆 Earnings this week:
@@ -282,43 +326,49 @@ On Friday after close (or Saturday morning), produce a weekly summary:
 
 ## Persistence / Writeback
 
-After producing the briefing, persist it to the web dashboard so it appears
-in the Briefings tab and is available for the user to review asynchronously.
+Do not call `curl`, the terminal tool, or `execute_code` to POST this
+briefing or an alert. Unattended cron runs block that call, and the
+dashboard then stays empty. End the reply with the fences below and
+nothing after the briefing fence. The scheduler script
+`publish-briefings.py` POSTs them to `/api/briefings` and `/api/alerts`.
 
-**Endpoint:** `POST $ALTOGUARDA_API_URL/api/briefings`
-**Auth:** `x-api-key: $ALTOGUARDA_API_KEY`
+Put urgent alerts in an `alerts` fence first. Omit the fence when there
+is nothing urgent. `severity` is `CRITICAL`, `WARNING`, or `INFO`.
+`category` is `TRADE`, `RISK`, `DATA`, `SYSTEM`, or `WATCHLIST`.
 
-```json
+```alerts
+[
+  {
+    "severity": "WARNING",
+    "category": "RISK",
+    "title": "Stop not confirmed",
+    "message": "SYMBOL has no broker stop.",
+    "symbol": "SYMBOL"
+  }
+]
+```
+
+The briefing fence is one JSON object. `type` is `MORNING`. `targetDate`
+is `YYYY-MM-DD`. `sections` is a non-empty array of `{title, content, status}`.
+`status` is `OK`, `WARNING`, or `CRITICAL`. `actionItems` is an array of
+strings. Section content is plain text, not a placeholder.
+
+```briefing
 {
   "type": "MORNING",
-  "targetDate": "YYYY-MM-DD",
+  "targetDate": "2026-11-06",
   "regime": "RISK_ON | RISK_MODERATE | RISK_CAUTIOUS | RISK_OFF",
   "summary": "One-sentence summary of the briefing",
   "sections": [
-    {"title": "Market Calendar", "content": "...", "status": "OK | WARNING | CRITICAL"},
-    {"title": "Pre-Market Context", "content": "...", "status": "OK"},
-    {"title": "Position Review", "content": "...", "status": "OK"},
-    {"title": "Watchlist", "content": "...", "status": "OK"},
-    {"title": "Regime Assessment", "content": "...", "status": "OK"},
-    {"title": "Action Plan", "content": "...", "status": "OK"}
+    {"title": "Market Calendar", "content": "Cash session and today's events.", "status": "OK"},
+    {"title": "Pre-Market Context", "content": "Overnight tone and what it does not change.", "status": "OK"},
+    {"title": "Position Review", "content": "Each open position, stop, and R.", "status": "OK"},
+    {"title": "Watchlist", "content": "Names at a planned level, and setups that died.", "status": "OK"},
+    {"title": "Risk Posture", "content": "Heat, drawdown, breakers, buying power, stress.", "status": "OK"},
+    {"title": "Regime Assessment", "content": "Buy or no-buy, and the max new positions.", "status": "OK"},
+    {"title": "Action Plan", "content": "What to do and what not to do today.", "status": "OK"}
   ],
-  "actionItems": ["item 1", "item 2"]
-}
-```
-
-Set `status` to `WARNING` or `CRITICAL` on sections that need immediate
-attention (e.g., missing stops, earnings today, regime downgrade).
-
-If any urgent risk conditions are detected, also create an alert:
-
-**Endpoint:** `POST $ALTOGUARDA_API_URL/api/alerts`
-```json
-{
-  "severity": "WARNING | CRITICAL",
-  "category": "RISK | TRADE | SYSTEM",
-  "title": "Alert title",
-  "message": "Description of the condition",
-  "symbol": "TICKER (if applicable)"
+  "actionItems": ["Stay flat if nothing is at a planned level."]
 }
 ```
 
@@ -330,5 +380,5 @@ If any urgent risk conditions are detected, also create an alert:
 - Action items are prioritized by urgency (red/yellow/green).
 - The briefing was generated within 90 minutes of market open.
 - Pre-market data timestamps are noted (they're thin and may not persist).
-- **Briefing was POSTed to `/api/briefings` and a 201 response was received.**
-- **Critical/warning conditions were POSTed to `/api/alerts`.**
+- The reply ends with one `briefing` fence and no terminal or curl call.
+- Urgent conditions are in a preceding `alerts` fence, or the fence is omitted.

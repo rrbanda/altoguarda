@@ -16,14 +16,15 @@ product-skills/
 
 | Hermes Instance | Loads | Count |
 |----------------|-------|-------|
-| **Paper agent** | `common/*` + `paper/*` | 28 + 5 = 33 skills |
-| **Live agent** | `common/*` + `live/*` | 28 + 5 = 33 skills |
-| **Web app** | `dashboard/*` | 14 skills |
+| **Paper agent** | `common/*` + `paper/*` | 30 + 5 = 35 skills |
+| **Live agent** | `common/*` + `live/*` | 30 + 5 = 35 skills |
+| **Web app** | `dashboard/*` | 16 skills |
 
-### Common Skills (28) — both agents
+### Common Skills (30) — both agents
 
 Intelligence & analysis: `morning-briefing`, `assess-market-regime`,
-`scan-market`, `evaluate-setup`, `analyze-catalysts`
+`scan-market`, `evaluate-candidate`, `evaluate-setup`, `analyze-catalysts`,
+`multi-perspective-analysis`
 
 Planning: `risk-sizing`, `draft-trade-plan`
 
@@ -37,8 +38,9 @@ Reconciliation: `reconcile-broker`
 
 Emergency: `emergency-procedures`
 
-Reviews: `end-of-day-review`, `trade-journal`, `explain-performance`,
-`weekly-review`, `monthly-review`, `quarterly-strategy-review`
+Reviews: `end-of-day-review`, `trade-journal`, `trade-reflection`,
+`explain-performance`, `weekly-review`, `monthly-review`,
+`quarterly-strategy-review`
 
 Continuous ops: `market-calendar`, `corporate-action-handler`, `audit-trail`
 
@@ -70,6 +72,8 @@ Reference: `references/CONFIG.md`
 
 UI skills for the Next.js web app. Not loaded by either trading agent.
 Mode-independent — the web app renders data from whichever mode is active.
+
+`dashboard-analysis` is the Decision Brief for `/analysis`. `dashboard-audit` is the read-only hash-chain page at `/audit`. The other fourteen are listed in [runtime-agent-skills.md](../docs/02-architecture/runtime-agent-skills.md).
 
 ## Why This Split?
 

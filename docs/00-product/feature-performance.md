@@ -69,7 +69,7 @@ Position closed (broker-confirmed)
 
 | Field | Description |
 |-------|-------------|
-| `thesisOutcome` | CONFIRMED, INVALIDATED, or PARTIAL |
+| `thesisOutcome` | CONFIRMED, PARTIAL, INVALIDATED, or INCONCLUSIVE |
 | `lesson` | Reusable insight extracted by the agent |
 | `rMultiple` | Actual R-multiple achieved |
 | `alphaReturn` | Return vs SPY over same period |

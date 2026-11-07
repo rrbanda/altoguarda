@@ -195,6 +195,7 @@ export const positions = pgTable(
     targetOrderId: bigserial("target_order_id", { mode: "number" }),
     proposalId: uuid("proposal_id").references(() => proposals.proposalId),
     setupType: text("setup_type").notNull(),
+    sector: text("sector"),
     entryDate: date("entry_date").notNull(),
     regimeAtEntry: text("regime_at_entry").notNull(),
     initialRisk: numeric("initial_risk", { precision: 12, scale: 4 }).notNull(),
@@ -287,6 +288,8 @@ export const tradeReflections = pgTable(
     // Status
     status: text("status").notNull().default("PENDING"), // PENDING | SETTLED | FAILED
     settledAt: timestamp("settled_at", { withTimezone: true }),
+    retryCount: integer("retry_count").notNull().default(0),
+    failedReason: text("failed_reason"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -315,6 +318,9 @@ export const watchlist = pgTable("watchlist", {
   expiresAt: timestamp("expires_at", { withTimezone: true }),
   status: text("status").notNull().default("MONITORING"),
   // MONITORING | APPROACHING | IN_ZONE | TRIGGERED | EXPIRED | REMOVED
+  source: text("source").notNull().default("MANUAL"),
+  // AGENT_SCAN | MANUAL
+  discoverCandidateId: integer("discover_candidate_id"),
 });
 
 // ── Alerts ──
@@ -616,6 +622,60 @@ export const authSessions = pgTable("auth_sessions", {
     .references(() => authUsers.id, { onDelete: "cascade" }),
   expires: timestamp("expires", { mode: "date" }).notNull(),
 });
+
+// ── Risk Snapshots (periodic portfolio risk state) ──
+
+export const riskSnapshots = pgTable(
+  "risk_snapshots",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    capturedAt: timestamp("captured_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    equity: numeric("equity", { precision: 14, scale: 2 }).notNull(),
+    peakEquity: numeric("peak_equity", { precision: 14, scale: 2 }).notNull(),
+    heat: numeric("heat", { precision: 8, scale: 6 }).notNull(),
+    heatLimit: numeric("heat_limit", { precision: 8, scale: 6 }).notNull(),
+    dailyPnl: numeric("daily_pnl", { precision: 12, scale: 2 }),
+    dailyPnlPct: numeric("daily_pnl_pct", { precision: 8, scale: 6 }),
+    drawdownPct: numeric("drawdown_pct", { precision: 8, scale: 6 }).notNull(),
+    positionCount: integer("position_count").notNull(),
+    regime: text("regime").notNull(),
+    buyingPower: numeric("buying_power", { precision: 14, scale: 2 }),
+    breakerDailyLoss: text("breaker_daily_loss").notNull().default("OK"),
+    breakerDrawdown: text("breaker_drawdown").notNull().default("OK"),
+    breakerHeat: text("breaker_heat").notNull().default("OK"),
+    breakerPositions: text("breaker_positions").notNull().default("OK"),
+    positionDetails: jsonb("position_details"),
+    sectorExposure: jsonb("sector_exposure"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [index("idx_risk_snapshots_captured").on(t.capturedAt)]
+);
+
+// ── Risk Events (gate decisions, breaker trips, regime changes) ──
+
+export const riskEvents = pgTable(
+  "risk_events",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    eventType: text("event_type").notNull(),
+    symbol: text("symbol"),
+    details: jsonb("details").notNull(),
+    severity: text("severity").notNull().default("INFO"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    index("idx_risk_events_created").on(t.createdAt),
+    index("idx_risk_events_type").on(t.eventType),
+  ]
+);
+
+// ── Auth (next-auth) ──
 
 export const authVerificationTokens = pgTable(
   "auth_verification_tokens",

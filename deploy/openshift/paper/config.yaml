@@ -5,6 +5,7 @@ metadata:
   namespace: altoguarda-paper
 data:
   config.yaml: |
+    timezone: America/New_York
     model:
       default: "gemini-2.5-pro"
       base_url: "https://generativelanguage.googleapis.com/v1beta/openai/"
@@ -43,7 +44,7 @@ data:
       # Web owns Discover SEPA/scoring; this cron only triggers POST /api/discover/scan.
       # Do not POST bulk candidates to /api/discover (old disposable scan_results path).
       pre-market-scan:
-        schedule: "15 13 * * 1-5"
+        schedule: "0 8 * * 1-5"
         timezone: "America/New_York"
         no_agent: true
         prompt: >
@@ -59,7 +60,7 @@ data:
           response body. Do not fall back to POST /api/discover with a candidate array.
         deliver: origin
       morning-briefing:
-        schedule: "0 13 * * 1-5"
+        schedule: "30 8 * * 1-5"
         timezone: "America/New_York"
         script: morning-data.py
         skills:
@@ -67,37 +68,32 @@ data:
         prompt: >
           Analyze the trading context above. Produce today's morning briefing:
           pre-market assessment, position status review, watchlist proximity,
-          calendar events, and regime classification. Use momentum-mcp tools
-          for current market data and breadth analysis. End with today's
-          action plan.
+          calendar events, and regime classification. Use only the pre-run
+          sections from morning-data.py. Do not call market-data tools.
           Follow-up (Phase B2): include Discover pipeline state
           (Qualified / On Deck / Actionable counts and notable moves).
+          Do not call curl or the terminal tool. End with a briefing
+          fence. publish-briefings.py POSTs it.
         deliver: origin
       watchlist-check:
-        schedule: "*/15 14-20 * * 1-5"
+        schedule: "*/15 9-15 * * 1-5"
         timezone: "America/New_York"
         script: watchlist-check.py
         skills:
           - watchlist-alerts
         prompt: >
           The watchlist proximity data above shows symbols approaching buy
-          points. For each APPROACHING or IN_ZONE entry, use momentum-mcp
-          to check the current chart setup quality. Report which are
-          actionable and which need more consolidation.
+          points. Report which are actionable from that data. Do not call
+          curl or the terminal. Put one alert per actionable symbol in an
+          alerts fence. publish-briefings.py POSTs that fence.
         deliver: origin
       discover-alert-poll:
-        schedule: "*/15 14-20 * * 1-5"
+        schedule: "*/15 9-15 * * 1-5"
         timezone: "America/New_York"
         no_agent: true
         prompt: >
-          Poll Discover Actionable price alerts (deterministic web path).
-
-          curl -s -X POST "$ALTOGUARDA_API_URL/api/discover/alerts/poll" \
-            -H "Content-Type: application/json" \
-            -H "x-api-key: $ALTOGUARDA_API_KEY" \
-            -d '{}'
-
-          Log the response. Do not invent alerts locally.
+          Not registered. watchlist-check.py already POSTs
+          /api/discover/alerts/poll. Do not curl.
         deliver: origin
       eod-review:
         schedule: "15 16 * * 1-5"
@@ -110,6 +106,8 @@ data:
           verify all protective orders are in place, log today's P&L, check
           after-hours earnings for held positions, note any reconciliation
           issues, and prepare carryover notes for tomorrow.
+          Do not call curl or the terminal tool. End with a briefing
+          fence. publish-briefings.py POSTs it.
         deliver: origin
         continuity: true
       broker-reconciliation:
@@ -129,10 +127,12 @@ data:
           net R for the week, weekend carry risk assessment, regime outlook,
           strategy adherence check, and one specific improvement focus for
           next week.
+          Do not call curl or the terminal tool. End with a briefing
+          fence. publish-briefings.py POSTs it.
         deliver: origin
         context_from: self
       monthly-review:
-        schedule: "0 10 1-7 * 6"
+        schedule: "0 10 * * 6#1"
         timezone: "America/New_York"
         script: performance-data.py
         skills:
@@ -141,9 +141,11 @@ data:
           Analyze the performance data above. Produce the monthly review:
           full performance breakdown, cost basis reconciliation, strategy
           degradation analysis, and parameter tuning recommendations.
+          Do not call curl or the terminal tool. End with a briefing
+          fence. publish-briefings.py POSTs it.
         deliver: origin
       quarterly-review:
-        schedule: "0 10 1-7 1,4,7,10 6"
+        schedule: "0 10 * 1,4,7,10 6#1"
         timezone: "America/New_York"
         script: performance-data.py
         skills:
@@ -152,6 +154,8 @@ data:
           Analyze the performance data above. Produce the quarterly strategy
           review: continuation/modification decision, walk-forward validation,
           and at most one backtested rule change proposal.
+          Do not call curl or the terminal tool. End with a briefing
+          fence. publish-briefings.py POSTs it.
         deliver: origin
     display:
       skin:

@@ -294,6 +294,8 @@ export interface JournalEntry {
   createdAt: string;
 }
 
+export type WatchlistSource = "AGENT_SCAN" | "MANUAL";
+
 export interface WatchlistItem {
   id: number;
   symbol: string;
@@ -307,6 +309,8 @@ export interface WatchlistItem {
   addedAt: string;
   expiresAt?: string;
   status: WatchlistItemStatus;
+  source: WatchlistSource;
+  discoverCandidateId?: number;
 }
 
 export interface Alert {

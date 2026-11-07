@@ -13,14 +13,14 @@ product-skills/
 ├── common/          # Both agents load (30 skills)
 ├── paper/           # Paper agent ONLY (5 skills)
 ├── live/            # Live agent ONLY (5 skills)
-└── dashboard/       # Web app, not loaded by agents (14 skills)
+└── dashboard/       # Web app, not loaded by agents (16 skills)
 ```
 
 | Hermes Instance | Loads | Total Skills |
 |----------------|-------|--------------|
 | **Paper agent** | `common/*` + `paper/*` | 35 |
 | **Live agent** | `common/*` + `live/*` | 35 |
-| **Web app** | `dashboard/*` | 14 |
+| **Web app** | `dashboard/*` | 16 |
 
 Mode-specific skills (e.g., `approve-trade`) have separate paper and live versions
 in their respective folders. Skills in `common/` call the `BrokerAdapter` interface
@@ -109,12 +109,13 @@ The skills form a complete operational lifecycle covering setup, daily trading, 
                     │  dashboard-orders      dashboard-journal                    │
                     │  dashboard-health      dashboard-alerts                     │
                     │  dashboard-briefing    dashboard-replay                     │
+                    │  dashboard-analysis    dashboard-audit                      │
                     └────────────────────────────────────────────────────────────┘
 ```
 
-## Complete skill map (52 skill files across 4 folders)
+## Complete skill map (56 skill files across 4 folders)
 
-### Dashboard skills — `product-skills/dashboard/` (14 skills)
+### Dashboard skills — `product-skills/dashboard/` (16 skills)
 | Skill | Purpose |
 |-------|---------|
 | `ui-shell` | Application shell, navigation, layout, theme system, WebSocket management, error boundaries |
@@ -131,8 +132,10 @@ The skills form a complete operational lifecycle covering setup, daily trading, 
 | `dashboard-alerts` | Notification center with categories, actions, preferences, escalation, history |
 | `dashboard-briefing` | Morning briefing and EOD review rendered views, weekly review, history navigation |
 | `dashboard-replay` | Historical replay with timeline controls, decision log, demo scenarios |
+| `dashboard-analysis` | One-symbol Decision Brief: verdict, calm phase progress, evidence tabs, Draft Plan that never submits |
+| `dashboard-audit` | Read-only `/audit` hash-chain browser and verify action |
 
-### Common skills — `product-skills/common/` (28 skills)
+### Common skills — `product-skills/common/` (30 skills)
 
 #### Setup (shared)
 | Skill | Purpose |
@@ -145,13 +148,14 @@ The skills form a complete operational lifecycle covering setup, daily trading, 
 | `morning-briefing` | Pre-market briefing: overnight, positions, watchlist, calendar, settlement, corporate actions |
 | `assess-market-regime` | SPY/QQQ/IWM trend, breadth, VIX → regime classification with exposure guidance |
 | `scan-market` | 6 scan strategies across the approved universe → ranked watchlist |
+| `evaluate-candidate` | Enrich one web-prequalified Discover name. Does not re-score SEPA or scan the universe |
 
 ### Analysis skills (per candidate)
 | Skill | Purpose |
 |-------|---------|
 | `evaluate-setup` | Multi-timeframe analysis, pattern classification, GO/WAIT/NO_GO |
 | `analyze-catalysts` | Earnings, SEC filings, insider buying, institutional flow, event risk |
-| `multi-perspective-analysis` | TradingAgents-inspired: instrument identity → portfolio context → past lessons → parallel analyst reports → bull/bear debate → 3-way risk → 5-tier conviction rating |
+| `multi-perspective-analysis` | TradingAgents-inspired: instrument identity → portfolio context → past lessons → parallel analyst reports → bull/bear debate → 3-way risk → position-aware conviction rating (10 verdicts, 3 categories) |
 | `risk-sizing` | Position size calculation, portfolio heat, concentration checks |
 | `draft-trade-plan` | Complete trade proposal with broker-specific bracket order format |
 

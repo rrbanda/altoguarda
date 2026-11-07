@@ -5,6 +5,7 @@ metadata:
   namespace: altoguarda-live
 data:
   config.yaml: |
+    timezone: America/New_York
     model:
       default: "gemini-2.5-pro"
       base_url: "https://generativelanguage.googleapis.com/v1beta/openai/"
@@ -43,7 +44,7 @@ data:
       # Web owns Discover SEPA/scoring; cron only triggers POST /api/discover/scan.
       # Do not POST bulk candidates to /api/discover. Never place LIVE orders from this job.
       pre-market-scan:
-        schedule: "15 13 * * 1-5"
+        schedule: "0 8 * * 1-5"
         timezone: "America/New_York"
         no_agent: true
         prompt: >
@@ -60,7 +61,7 @@ data:
           response body. Do not fall back to POST /api/discover with a candidate array.
         deliver: origin
       morning-briefing:
-        schedule: "0 13 * * 1-5"
+        schedule: "30 8 * * 1-5"
         timezone: "America/New_York"
         script: morning-data.py
         skills:
@@ -69,13 +70,15 @@ data:
           Analyze the trading context above. Produce today's morning briefing
           for LIVE trading: pre-market assessment, position status review with
           stop verification, watchlist proximity, calendar events (FOMC, earnings),
-          and regime classification. Verify broker reconciliation is clean before
-          any trading activity. Use momentum-mcp tools for current market data.
-          Include Discover Pipeline Changes (GET /api/discover/briefing).
+          and regime classification. Verify broker reconciliation from the
+          pre-run sections before any trading activity. Use only those
+          sections, including the Discover briefing. Do not call market-data tools.
+          Do not call curl or the terminal tool. End with a briefing
+          fence. publish-briefings.py POSTs it. Do NOT submit broker orders.
           Do NOT initiate any orders — report only.
         deliver: origin
       watchlist-check:
-        schedule: "*/15 14-20 * * 1-5"
+        schedule: "*/15 9-15 * * 1-5"
         timezone: "America/New_York"
         script: watchlist-check.py
         skills:
@@ -88,19 +91,12 @@ data:
           only; the human acts through the dashboard.
         deliver: origin
       discover-alert-poll:
-        schedule: "*/15 14-20 * * 1-5"
+        schedule: "*/15 9-15 * * 1-5"
         timezone: "America/New_York"
         no_agent: true
         prompt: >
-          Poll Discover Actionable price alerts (deterministic web path).
-          Do NOT initiate any orders.
-
-          curl -s -X POST "$ALTOGUARDA_API_URL/api/discover/alerts/poll" \
-            -H "Content-Type: application/json" \
-            -H "x-api-key: $ALTOGUARDA_API_KEY" \
-            -d '{}'
-
-          Log the response. Do not invent alerts locally.
+          Not registered. watchlist-check.py already POSTs
+          /api/discover/alerts/poll. Do not curl. Do NOT submit orders.
         deliver: origin
       eod-review:
         schedule: "15 16 * * 1-5"
@@ -114,6 +110,8 @@ data:
           order. Log today's P&L, check after-hours earnings for held
           positions, flag any reconciliation mismatches, and prepare
           carryover notes. Any missing stops must be flagged as URGENT.
+          Do not call curl or the terminal tool. End with a briefing
+          fence. publish-briefings.py POSTs it. Do NOT submit broker orders.
         deliver: origin
         continuity: true
       broker-reconciliation:
@@ -133,10 +131,12 @@ data:
           weekly review: net R, weekend carry risk with specific position
           risk for each held symbol, regime outlook, adherence assessment,
           and one improvement focus.
+          Do not call curl or the terminal tool. End with a briefing
+          fence. publish-briefings.py POSTs it. Do NOT submit broker orders.
         deliver: origin
         context_from: self
       monthly-review:
-        schedule: "0 10 1-7 * 6"
+        schedule: "0 10 * * 6#1"
         timezone: "America/New_York"
         script: performance-data.py
         skills:
@@ -145,9 +145,11 @@ data:
           Analyze the LIVE performance data above. Produce the monthly review:
           full performance breakdown, tax lot review, cost basis reconciliation,
           strategy degradation analysis, and parameter tuning recommendations.
+          Do not call curl or the terminal tool. End with a briefing
+          fence. publish-briefings.py POSTs it. Do NOT submit broker orders.
         deliver: origin
       quarterly-review:
-        schedule: "0 10 1-7 1,4,7,10 6"
+        schedule: "0 10 * 1,4,7,10 6#1"
         timezone: "America/New_York"
         script: performance-data.py
         skills:
@@ -156,6 +158,8 @@ data:
           Analyze the LIVE performance data above. Produce the quarterly
           strategy review: continuation/modification decision, walk-forward
           validation, and at most one backtested rule change proposal.
+          Do not call curl or the terminal tool. End with a briefing
+          fence. publish-briefings.py POSTs it. Do NOT submit broker orders.
         deliver: origin
     display:
       skin:

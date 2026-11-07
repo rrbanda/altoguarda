@@ -12,9 +12,34 @@
 
 import { db } from "@/lib/db";
 import { positions, proposals, tradeReflections } from "@/db/schema";
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, lt } from "drizzle-orm";
+import { HERMES_PROMPTS } from "@/lib/hermes-prompts.config";
+import { getBroker } from "@/lib/broker";
 
 const DEFAULT_BENCHMARK = "SPY";
+
+async function fetchBenchmarkPrices(
+  entryDate: string,
+  exitDate: string
+): Promise<{ entry: number; exit: number } | null> {
+  try {
+    const broker = getBroker();
+    if (!broker.getHistoricalBars) return null;
+
+    const bars = await broker.getHistoricalBars(DEFAULT_BENCHMARK, {
+      timeframe: "1D",
+      start: entryDate,
+      end: exitDate,
+      sort: "asc",
+    });
+    if (bars.length < 2) return null;
+
+    return { entry: bars[0].c, exit: bars[bars.length - 1].c };
+  } catch (err) {
+    console.warn("[settlement] Failed to fetch benchmark prices:", err);
+    return null;
+  }
+}
 
 export interface TradeOutcome {
   rawReturn: number;       // (exit - entry) / entry
@@ -273,6 +298,27 @@ export function formatPastContextForPrompt(context: {
     : "No past reflections available yet.";
 }
 
+/* ── Failure Tracking ───────────────────────────────────── */
+
+const MAX_RETRIES = 3;
+
+async function markReflectionFailed(reflectionId: number, reason: string) {
+  const [current] = await db
+    .select({ retryCount: tradeReflections.retryCount })
+    .from(tradeReflections)
+    .where(eq(tradeReflections.id, reflectionId))
+    .limit(1);
+
+  await db
+    .update(tradeReflections)
+    .set({
+      status: "FAILED",
+      failedReason: reason.slice(0, 500),
+      retryCount: (current?.retryCount ?? 0) + 1,
+    })
+    .where(eq(tradeReflections.id, reflectionId));
+}
+
 /* ── Agent Reflection Trigger ─────────────────────────────── */
 
 function hermesApiUrl() {
@@ -311,7 +357,7 @@ function buildReflectionPrompt(reflection: {
     r.rMultiple != null && parseFloat(r.rMultiple) > 0;
 
   return [
-    `Reflect on this completed trade and provide a structured analysis.`,
+    HERMES_PROMPTS.reflection.intro,
     ``,
     `## Trade Facts`,
     `- **Symbol:** ${r.symbol}`,
@@ -326,20 +372,16 @@ function buildReflectionPrompt(reflection: {
       : `- **Original Thesis:** Not recorded`,
     ``,
     `## Your Task`,
-    `Write a trade reflection in EXACTLY this JSON format (no markdown, just JSON):`,
+    HERMES_PROMPTS.reflection.taskInstruction,
     ``,
-    `{`,
-    `  "reflection": "2-4 sentence reflection on what happened. ${isWinner ? "What worked?" : "What went wrong?"} Was the timing right? Was the sizing appropriate?",`,
-    `  "thesisOutcome": "CONFIRMED | PARTIAL | INVALIDATED | INCONCLUSIVE",`,
-    `  "lesson": "One concrete, actionable lesson for future trades of this type. Be specific — reference the setup type, sector, or pattern."`,
-    `}`,
+    HERMES_PROMPTS.reflection.jsonFormat,
     ``,
     `Guidelines:`,
-    `- thesisOutcome: CONFIRMED if the thesis played out, PARTIAL if partially, INVALIDATED if wrong, INCONCLUSIVE if the trade was stopped out before thesis could be tested.`,
-    `- The lesson should be reusable — something the agent can apply to future ${r.setupType ?? ""} trades or ${r.symbol} trades.`,
-    `- Be honest about mistakes. A ${rMultiple}R trade ${isWinner ? "may still have execution issues" : "needs root-cause analysis"}.`,
+    `- ${HERMES_PROMPTS.reflection.outcomeGuideline}`,
+    `- The lesson should be reusable — applicable to future ${r.setupType ?? ""} or ${r.symbol} trades.`,
+    `- Be honest about mistakes.`,
     ``,
-    `IMPORTANT: Respond with ONLY the JSON object, no markdown fences, no explanation.`,
+    HERMES_PROMPTS.reflection.footer,
   ].join("\n");
 }
 
@@ -383,8 +425,7 @@ export async function triggerAgentReflection(reflectionId: number): Promise<bool
         messages: [
           {
             role: "system",
-            content:
-              "You are a trading journal analyst. Given trade facts, write structured reflections that help improve future trading decisions. Respond with ONLY valid JSON.",
+            content: HERMES_PROMPTS.reflection.system,
           },
           { role: "user", content: prompt },
         ],
@@ -415,11 +456,7 @@ export async function triggerAgentReflection(reflectionId: number): Promise<bool
     } catch {
       console.error("[settlement] Failed to parse agent JSON:", content.slice(0, 300));
 
-      // Mark as FAILED so we don't retry indefinitely
-      await db
-        .update(tradeReflections)
-        .set({ status: "FAILED" })
-        .where(eq(tradeReflections.id, reflectionId));
+      await markReflectionFailed(reflectionId, "JSON parse error: " + content.slice(0, 200));
       return false;
     }
 
@@ -432,10 +469,9 @@ export async function triggerAgentReflection(reflectionId: number): Promise<bool
       !parsed.lesson
     ) {
       console.error("[settlement] Invalid reflection structure:", parsed);
-      await db
-        .update(tradeReflections)
-        .set({ status: "FAILED" })
-        .where(eq(tradeReflections.id, reflectionId));
+      await markReflectionFailed(reflectionId, "Invalid structure: missing " +
+        [!parsed.reflection && "reflection", !parsed.thesisOutcome && "thesisOutcome", !parsed.lesson && "lesson"]
+          .filter(Boolean).join(", "));
       return false;
     }
 
@@ -495,6 +531,11 @@ export async function runSettlementScan(): Promise<{
       }
 
       try {
+        const posEntryDate = position.entryDate;
+        const posExitDate =
+          position.exitDate ?? new Date().toISOString().split("T")[0];
+        const benchmark = await fetchBenchmarkPrices(posEntryDate, posExitDate);
+
         await createPendingReflection({
           positionId: Number(position.id),
           symbol: position.symbol,
@@ -504,12 +545,13 @@ export async function runSettlementScan(): Promise<{
             ? parseFloat(position.exitPrice)
             : parseFloat(position.avgEntryPrice),
           stopPrice: parseFloat(position.currentStop),
-          entryDate: position.entryDate,
-          exitDate:
-            position.exitDate ?? new Date().toISOString().split("T")[0],
+          entryDate: posEntryDate,
+          exitDate: posExitDate,
           exitReason: position.exitReason ?? "UNKNOWN",
           proposalId: position.proposalId ?? undefined,
           convictionAtEntry,
+          benchmarkEntryPrice: benchmark?.entry,
+          benchmarkExitPrice: benchmark?.exit,
         });
         reflectionsCreated++;
       } catch (err) {
@@ -539,6 +581,33 @@ export async function runSettlementScan(): Promise<{
     }
   } catch (err) {
     console.error("[settlement] Failed to trigger agent reflections:", err);
+  }
+
+  // Step 3: Retry FAILED reflections (up to 2 per scan, max MAX_RETRIES total)
+  try {
+    const failed = await db
+      .select()
+      .from(tradeReflections)
+      .where(
+        and(
+          eq(tradeReflections.status, "FAILED"),
+          lt(tradeReflections.retryCount, MAX_RETRIES)
+        )
+      )
+      .orderBy(tradeReflections.createdAt)
+      .limit(2);
+
+    for (const reflection of failed) {
+      await db
+        .update(tradeReflections)
+        .set({ status: "PENDING", failedReason: null })
+        .where(eq(tradeReflections.id, reflection.id));
+
+      const success = await triggerAgentReflection(reflection.id);
+      if (success) agentTriggered++;
+    }
+  } catch (err) {
+    console.error("[settlement] Failed to retry failed reflections:", err);
   }
 
   return { reflectionsCreated, agentTriggered };
@@ -589,7 +658,7 @@ export async function getSettlementStats() {
   // Setup breakdown
   const setupMap = new Map<
     string,
-    { count: number; wins: number; totalR: number; lessons: string[] }
+    { count: number; wins: number; totalR: number; totalAlpha: number; lessons: string[] }
   >();
   for (const r of settled) {
     const setup = r.setupType ?? "Unknown";
@@ -597,11 +666,13 @@ export async function getSettlementStats() {
       count: 0,
       wins: 0,
       totalR: 0,
+      totalAlpha: 0,
       lessons: [],
     };
     entry.count++;
     if (r.rMultiple && parseFloat(r.rMultiple) > 0) entry.wins++;
     entry.totalR += r.rMultiple ? parseFloat(r.rMultiple) : 0;
+    entry.totalAlpha += r.alphaReturn ? parseFloat(r.alphaReturn) : 0;
     if (r.lesson) entry.lessons.push(r.lesson);
     setupMap.set(setup, entry);
   }
@@ -611,8 +682,40 @@ export async function getSettlementStats() {
     trades: data.count,
     winRate: data.count > 0 ? (data.wins / data.count) * 100 : 0,
     avgR: data.count > 0 ? data.totalR / data.count : 0,
+    avgAlpha: data.count > 0 ? data.totalAlpha / data.count : 0,
     topLesson: data.lessons[data.lessons.length - 1] ?? null,
   }));
+
+  // Recent reflections for timeline charts
+  const recentReflections = settled
+    .sort((a, b) => (a.tradeDate > b.tradeDate ? 1 : -1))
+    .slice(-20)
+    .map((r) => ({
+      tradeDate: r.tradeDate,
+      rMultiple: r.rMultiple ? parseFloat(r.rMultiple) : 0,
+      rawReturn: r.rawReturn ? parseFloat(r.rawReturn) : 0,
+      alphaReturn: r.alphaReturn ? parseFloat(r.alphaReturn) : 0,
+      thesisOutcome: r.thesisOutcome,
+      symbol: r.symbol,
+    }));
+
+  // Monthly R aggregation
+  const monthMap = new Map<string, { totalR: number; count: number }>();
+  for (const r of settled) {
+    const month = r.tradeDate.slice(0, 7); // YYYY-MM
+    const entry = monthMap.get(month) ?? { totalR: 0, count: 0 };
+    entry.totalR += r.rMultiple ? parseFloat(r.rMultiple) : 0;
+    entry.count++;
+    monthMap.set(month, entry);
+  }
+  const monthlyR = Array.from(monthMap.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([month, data]) => ({
+      month,
+      totalR: data.totalR,
+      trades: data.count,
+      avgR: data.count > 0 ? data.totalR / data.count : 0,
+    }));
 
   return {
     total: all.length,
@@ -625,5 +728,7 @@ export async function getSettlementStats() {
     thesisBreakdown: { confirmed, invalidated, partial, inconclusive },
     avgAlpha,
     setupBreakdown,
+    recentReflections,
+    monthlyR,
   };
 }

@@ -11,7 +11,7 @@ metadata:
     tags: [Trading, Review, Daily, Portfolio, Swing-Trading]
     related_skills: [reconcile-broker, manage-position, watchlist-alerts, morning-briefing, trade-journal]
     blueprint:
-      schedule: "15 20 * * 1-5"
+      schedule: "15 16 * * 1-5"
       deliver: origin
       prompt: "Run end-of-day review for today's trading session."
 ---
@@ -23,11 +23,12 @@ the regular session close). This is the daily housekeeping process.**
 
 ## Section 1 — Broker Reconciliation
 
-Run `reconcile-broker` with trigger = END_OF_DAY.
+Read Broker Health and the newest Reconciliation row in the pre-run
+sections. Do not call Alpaca yourself. Do not report an authentication
+failure unless Broker Health says `authenticated` is false, or that newest
+row has `positionsMatch` false.
 
-This is the most important step. Everything else depends on accurate state.
-
-If reconciliation returns MISMATCH_CRITICAL:
+If that row is a critical mismatch:
 - Escalate to human immediately.
 - Skip the rest of the review until the mismatch is resolved.
 - Document the mismatch in today's notes.
@@ -108,14 +109,11 @@ stock at tomorrow's open.
 
 ### 4a. Check held positions
 
-For each open position:
-- Call `get_earnings_calendar` or similar (via momentum-mcp or Equibles)
-  to check if earnings were reported today after close.
-- If earnings were reported: check the reaction in after-hours trading
-  via `get_stock_latest_quote` (extended hours quotes).
-- If the stock is moving significantly against the position after hours,
-  ALERT the human. The stop-loss won't protect during extended hours
-  (unless you have an active extended-hours stop-limit).
+For each open position, read `earningsDays` on the Discover briefing.
+If it is null, the date is not on file. Do not invent one and do not call
+`get_earnings_calendar`. A stop does not protect the open in the
+extended session. If a holding reports today and the plan was to be out,
+say so in the alerts fence.
 
 ### 4b. Check tomorrow's pre-market earnings
 
@@ -171,6 +169,27 @@ daily_pnl:
     new_today: entries made today
     closed_today: exits made today
 ```
+
+## Section 5b — Risk Posture at Close
+
+Review the Risk Summary, Risk Events, and Stress Test sections from the
+pre-run data. This captures the day's risk state for records and flags
+any deterioration.
+
+1. **Heat at close**: Current vs limit. Did heat increase or decrease today?
+2. **Drawdown trajectory**: Current drawdown. Improving or worsening vs
+   yesterday? If above 6% pause threshold, flag as action item.
+3. **Circuit breakers**: Any breaker changes today? Check Risk Events for
+   BREAKER_WARNING or BREAKER_TRIGGERED events from today.
+4. **Stress at close**: All-stops-hit max loss in dollars and percent.
+   Market -5% estimated impact. These numbers should be compared to
+   yesterday's stress test if available.
+5. **Gate activity**: How many gate ALLOW vs BLOCK decisions today?
+   Pattern of blocks indicates the portfolio is near capacity.
+6. **Risk budget for tomorrow**: Available heat headroom, buying power
+   after settlement, next trade max risk.
+
+Include this in the briefing as a "Risk at Close" section.
 
 ## Section 6 — Carryover Notes
 
@@ -262,39 +281,40 @@ eod_review:
 
 ## Persistence / Writeback
 
-After producing the EOD review, persist it to the web dashboard.
+Do not call `curl`, the terminal tool, or `execute_code` to POST this
+review or an alert. End the reply with the fences below and nothing after
+the briefing fence. `publish-briefings.py` POSTs them.
 
-**Endpoint:** `POST $ALTOGUARDA_API_URL/api/briefings`
-**Auth:** `x-api-key: $ALTOGUARDA_API_KEY`
+A missing stop or a critical reconciliation mismatch goes in the alerts
+fence. Omit that fence when nothing is urgent.
 
-```json
+```alerts
+[
+  {
+    "severity": "CRITICAL",
+    "category": "RISK",
+    "title": "Missing Stop: SYMBOL",
+    "message": "Position SYMBOL has no confirmed stop-loss order.",
+    "symbol": "SYMBOL"
+  }
+]
+```
+
+```briefing
 {
   "type": "EOD",
-  "targetDate": "YYYY-MM-DD",
+  "targetDate": "2026-11-06",
   "regime": "current regime",
   "summary": "One-sentence summary of the day",
   "sections": [
-    {"title": "Protective Orders", "content": "stop verification", "status": "OK | CRITICAL"},
-    {"title": "Daily P&L", "content": "P&L breakdown", "status": "OK"},
-    {"title": "After-Hours Earnings", "content": "earnings impact", "status": "OK | WARNING"},
-    {"title": "Reconciliation", "content": "any issues", "status": "OK | WARNING | CRITICAL"},
-    {"title": "Tomorrow Prep", "content": "carryover notes", "status": "OK"}
+    {"title": "Protective Orders", "content": "Stop verification for each open position.", "status": "OK"},
+    {"title": "Daily P&L", "content": "Realized and unrealized P&L.", "status": "OK"},
+    {"title": "After-Hours Earnings", "content": "Earnings that affect holdings before the next open.", "status": "OK"},
+    {"title": "Risk at Close", "content": "Heat, drawdown, breakers, stress test, gate activity.", "status": "OK"},
+    {"title": "Reconciliation", "content": "Broker versus book.", "status": "OK"},
+    {"title": "Tomorrow Prep", "content": "Carryover notes for the next morning brief.", "status": "OK"}
   ],
-  "actionItems": ["item 1", "item 2"]
-}
-```
-
-If any protective order is MISSING or reconciliation has a critical mismatch,
-also create a CRITICAL alert:
-
-**Endpoint:** `POST $ALTOGUARDA_API_URL/api/alerts`
-```json
-{
-  "severity": "CRITICAL",
-  "category": "RISK",
-  "title": "Missing Stop: SYMBOL",
-  "message": "Position SYMBOL has no confirmed stop-loss order",
-  "symbol": "TICKER"
+  "actionItems": ["Confirm the stop that is closest."]
 }
 ```
 
@@ -306,5 +326,5 @@ also create a CRITICAL alert:
 - Daily P&L logged with realized and unrealized breakdown.
 - Carryover notes persisted for tomorrow's morning briefing.
 - Next-day calendar checked (holiday, FOMC, etc.).
-- **EOD review was POSTed to `/api/briefings` with type EOD.**
-- **Critical conditions (missing stops, reconciliation issues) were POSTed to `/api/alerts`.**
+- The reply ends with one `briefing` fence of type EOD and no terminal or curl call.
+- A missing stop or critical mismatch is in a preceding `alerts` fence.

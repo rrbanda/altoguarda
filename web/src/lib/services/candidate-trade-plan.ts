@@ -6,6 +6,9 @@
 import type { TradePlan } from "@/lib/services/candidate-service";
 import { updateTradePlan, getCandidate } from "@/lib/services/candidate-service";
 import { suggestPlanFromLive } from "@/lib/chart/sync";
+import { HERMES_PROMPTS } from "@/lib/hermes-prompts.config";
+import { getBroker } from "@/lib/broker";
+import { computePositionSize } from "@/lib/services/risk-engine";
 
 const PLAN_TIMEOUT_MS = 40_000;
 
@@ -88,9 +91,7 @@ async function draftPlanWithAgent(symbol: string, context: string): Promise<Trad
         messages: [
           {
             role: "system",
-            content: `Follow the draft-trade-plan skill for ONE Discover candidate.
-Return ONLY JSON with entry, stop, target (strings with $) and rewardToRisk (number).
-Do not submit broker orders. Do not create a proposal unless asked — just the plan levels.`,
+            content: HERMES_PROMPTS.tradePlan.system,
           },
           {
             role: "user",
@@ -170,6 +171,27 @@ export async function ensureTradePlanOnPromote(candidateId: number): Promise<{
     const t = parseMoney(plan.target);
     if (e && s && t && e !== s) {
       plan.rewardRisk = Math.round(((t - e) / Math.abs(e - s)) * 100) / 100;
+    }
+  }
+
+  // Compute position size from account equity
+  if (plan.shares == null) {
+    const entryNum = parseMoney(plan.entry);
+    const stopNum = parseMoney(plan.stop);
+    if (entryNum && stopNum && entryNum > 0 && stopNum > 0) {
+      try {
+        const balances = await getBroker().getBalances();
+        const sizing = computePositionSize({
+          equity: balances.equity,
+          entryPrice: entryNum,
+          stopPrice: stopNum,
+        });
+        plan.shares = sizing.quantity;
+        plan.riskAmount = sizing.riskAmount;
+        plan.riskPct = sizing.riskPct;
+      } catch {
+        console.warn("[trade-plan] Could not fetch equity for sizing — leaving shares blank");
+      }
     }
   }
 

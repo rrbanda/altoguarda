@@ -248,7 +248,7 @@ export class IBKRAdapter implements BrokerAdapter {
     return result.orders.map(mapIBKROrder);
   }
 
-  async getOrder(orderId: string): Promise<BrokerOrder | null> {
+  async getOrder(orderId: string, _nested?: boolean): Promise<BrokerOrder | null> {
     try {
       const order = await this.request<IBKROrderResponse>(
         `/v1/api/iserver/account/order/status/${orderId}`

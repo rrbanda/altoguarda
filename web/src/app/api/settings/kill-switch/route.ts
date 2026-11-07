@@ -12,6 +12,7 @@ import { db } from "@/lib/db";
 import { orders } from "@/db/schema";
 import { and, eq, ne, inArray } from "drizzle-orm";
 import { emitEvent } from "@/lib/services/event-emitter";
+import { logRiskEvent } from "@/lib/services/risk-events";
 
 export async function POST(req: NextRequest) {
   const { error } = await requireAuth();
@@ -68,6 +69,12 @@ export async function POST(req: NextRequest) {
       positionsLiquidated: liquidated,
       timestamp: new Date().toISOString(),
     });
+
+    await logRiskEvent(
+      "KILL_SWITCH",
+      { action: "activated", entriesCancelled: cancelled, positionsLiquidated: liquidated },
+      { severity: "CRITICAL" }
+    );
 
     return NextResponse.json({
       success: true,

@@ -48,6 +48,7 @@ const navItems: NavItem[] = [
   { label: "Alerts", href: "/alerts", icon: Bell },
   { label: "Briefings", href: "/briefings", icon: Newspaper },
   { label: "Audit Trail", href: "/audit", icon: ScrollText },
+  { label: "Chat", href: "/chat", icon: MessageSquare },
   { label: "Settings", href: "/settings", icon: Settings },
 ];
 
@@ -139,18 +140,6 @@ export function Sidebar({
           })}
         </ul>
       </nav>
-
-      {/* Agent chat shortcut */}
-      <div className="border-t border-border p-2">
-        <Link
-          href="/chat"
-          className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-muted-foreground transition-all duration-200 hover:bg-accent/10 hover:text-accent"
-          title={collapsed ? "Agent Chat" : undefined}
-        >
-          <MessageSquare className="h-4 w-4 shrink-0" />
-          {!collapsed && <span>Agent Chat</span>}
-        </Link>
-      </div>
 
       {/* Collapse toggle */}
       <div className="border-t border-border p-2">

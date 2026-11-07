@@ -16,6 +16,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/api/auth-guard";
 import { getBroker } from "@/lib/broker";
 import type { Bar } from "@/lib/broker/types";
+import { HERMES_PROMPTS } from "@/lib/hermes-prompts.config";
 
 /* ── Types ──────────────────────────────────────────────── */
 
@@ -151,38 +152,11 @@ async function fetchRegimeFromAgent(): Promise<RegimeAssessment> {
       messages: [
         {
           role: "system",
-          content: `You are the Altoguarda trading assistant running the assess-market-regime skill.
-
-RULES:
-- Use momentum-mcp tools to assess current market conditions.
-- Call detect_macro_regime for the overall market regime.
-- Call analyze_breadth for market internals.
-- Call get_tv_analysis for SPY and QQQ daily timeframes.
-- Synthesize into a single regime classification.
-
-REGIME DEFINITIONS:
-- RISK_ON: Broad advance, SPY above 50 SMA, VIX < 20, breadth > 60%, most sectors participating
-- MODERATE: Selective advance, mixed breadth 40-60%, VIX 15-25, some sector rotation
-- CAUTIOUS: Narrow advance, breadth < 40%, VIX > 25, defensive sectors leading
-- OFF: Broad decline, SPY below 200 SMA, VIX > 30, or major breakdown in progress
-
-Return ONLY a JSON object (no markdown, no explanation):
-{
-  "regime": "RISK_ON|MODERATE|CAUTIOUS|OFF",
-  "spyChange": 0.42,
-  "qqqChange": 0.67,
-  "vix": 13.2,
-  "breadthAbove200": 64,
-  "breadthAbove50": 58,
-  "sectorLeaders": ["Technology", "Healthcare"],
-  "sectorLaggards": ["Energy", "Utilities"],
-  "reasoning": "One paragraph explaining the assessment",
-  "scanGuidance": "What types of setups to favor in this regime"
-}`,
+          content: HERMES_PROMPTS.regime.system,
         },
         {
           role: "user",
-          content: "Assess the current market regime for swing trading. What is the overall market condition right now?",
+          content: HERMES_PROMPTS.regime.user,
         },
       ],
       stream: true,
