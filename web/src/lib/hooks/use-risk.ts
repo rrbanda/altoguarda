@@ -145,6 +145,11 @@ export interface StressResult {
 export function useRisk() {
   return useSWR<RiskResponse>("/api/risk", fetcher, {
     refreshInterval: 30_000,
+    revalidateOnFocus: false,
+    dedupingInterval: 15_000,
+    errorRetryInterval: 30_000,
+    errorRetryCount: 3,
+    keepPreviousData: true,
   });
 }
 

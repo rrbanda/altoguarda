@@ -12,7 +12,9 @@ interface WatchlistResponse {
 
 export function useWatchlist() {
   const swr = useSWR<WatchlistResponse>(WATCHLIST_KEY, fetcher, {
-    refreshInterval: 15_000,
+    refreshInterval: 30_000,
+    dedupingInterval: 15_000,
+    keepPreviousData: true,
   });
   return {
     data: swr.data,

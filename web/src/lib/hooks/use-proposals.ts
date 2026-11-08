@@ -19,13 +19,17 @@ export function useProposals(filters?: { status?: string; limit?: number }) {
   const qs = params.toString();
   const key = `/api/proposals${qs ? `?${qs}` : ""}`;
 
-  return useSWR<ProposalsResponse>(key, fetcher, { refreshInterval: 5_000 });
+  return useSWR<ProposalsResponse>(key, fetcher, {
+    refreshInterval: 15_000,
+    dedupingInterval: 10_000,
+    keepPreviousData: true,
+  });
 }
 
 export function useProposal(proposalId: string | null) {
   return useSWR(
     proposalId ? `/api/proposals/${proposalId}` : null,
     fetcher,
-    { refreshInterval: 3_000 }
+    { refreshInterval: 10_000, keepPreviousData: true }
   );
 }

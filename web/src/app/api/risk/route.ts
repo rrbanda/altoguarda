@@ -6,6 +6,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/api/auth-guard";
 import { getBroker } from "@/lib/broker";
+import { cachedCall } from "@/lib/broker/broker-cache";
 import { db } from "@/lib/db";
 import { positions as positionsTable } from "@/db/schema";
 import { eq } from "drizzle-orm";
@@ -30,8 +31,8 @@ export async function GET(req: NextRequest) {
     const broker = getBroker();
     const [balances, brokerPositions, regimeData, configData] =
       await Promise.all([
-        broker.getBalances(),
-        broker.getPositions(),
+        cachedCall("broker:balances", () => broker.getBalances()),
+        cachedCall("broker:positions", () => broker.getPositions()),
         getCurrentRegime(),
         getLatestConfig(),
       ]);

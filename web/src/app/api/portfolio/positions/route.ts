@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/api/auth-guard";
 import { getBroker } from "@/lib/broker";
+import { cachedCall } from "@/lib/broker/broker-cache";
 
 export async function GET() {
   const { error } = await requireAuth();
@@ -8,11 +9,14 @@ export async function GET() {
 
   try {
     const broker = getBroker();
-    const brokerPositions = await broker.getPositions();
+    const brokerPositions = await cachedCall(
+      "broker:positions",
+      () => broker.getPositions(),
+    );
 
     const positions = brokerPositions.map((p) => ({
       symbol: p.symbol,
-      companyName: p.symbol, // enriched later from DB
+      companyName: p.symbol,
       quantity: p.quantity,
       avgEntryPrice: p.avgEntryPrice,
       currentPrice: p.currentPrice,
@@ -30,7 +34,7 @@ export async function GET() {
   } catch (err) {
     console.error("Portfolio positions error:", err);
     return NextResponse.json(
-      { error: "Failed to fetch positions", detail: String(err) },
+      { error: "Failed to fetch positions" },
       { status: 502 }
     );
   }

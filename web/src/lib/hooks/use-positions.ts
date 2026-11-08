@@ -23,8 +23,11 @@ interface PositionsResponse {
 
 export function usePositions() {
   return useSWR<PositionsResponse>("/api/portfolio/positions", fetcher, {
-    refreshInterval: 15_000, // 15s
-    revalidateOnFocus: true,
-    dedupingInterval: 5_000,
+    refreshInterval: 30_000,
+    revalidateOnFocus: false,
+    dedupingInterval: 15_000,
+    errorRetryInterval: 30_000,
+    errorRetryCount: 3,
+    keepPreviousData: true,
   });
 }

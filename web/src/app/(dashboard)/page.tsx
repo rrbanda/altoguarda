@@ -20,7 +20,6 @@ import { useAgentStatus } from "@/lib/hooks/use-agent-status";
 import { useLatestBriefing } from "@/lib/hooks/use-briefings";
 import type { MarketRegime, CircuitBreaker } from "@/types/trading";
 import {
-  Zap,
   ShieldAlert,
   AlertTriangle,
   Clock,
@@ -38,14 +37,11 @@ function num(v: unknown): number {
 }
 
 export default function OverviewPage() {
-  const { data: account, isLoading: accountLoading, error: accountError } =
-    useAccount();
-  const { data: posData, isLoading: posLoading, error: posError } =
-    usePositions();
+  const { data: account, isLoading: accountLoading } = useAccount();
+  const { data: posData, isLoading: posLoading } = usePositions();
   const { data: trackedData } = useTrackedPositions("OPEN");
-  const { data: riskData, isLoading: riskLoading, error: riskError } =
-    useRisk();
-  const { data: alertsData, isLoading: alertsLoading, error: alertsError } =
+  const { data: riskData, isLoading: riskLoading } = useRisk();
+  const { data: alertsData, isLoading: alertsLoading } =
     useAlerts({ limit: 20, acknowledged: false });
   const { data: proposalsData } = useProposals({ status: "PENDING" });
   const { data: perfData } = usePerformanceStats();
@@ -56,8 +52,11 @@ export default function OverviewPage() {
   });
   const { data: quotesData } = useQuotes(["SPY", "QQQ"]);
 
-  const isLoading = accountLoading || posLoading || riskLoading || alertsLoading;
-  const hasError = accountError || posError || riskError || alertsError;
+  const isLoading =
+    accountLoading && !account ||
+    posLoading && !posData ||
+    riskLoading && !riskData ||
+    alertsLoading && !alertsData;
 
   /* ── Derived values ──────────────────────────────────── */
 
@@ -336,29 +335,7 @@ export default function OverviewPage() {
     );
   }
 
-  /* ── Error ───────────────────────────────────────────── */
-
-  if (hasError) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <div className="text-center">
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-loss/10">
-            <Zap className="h-6 w-6 text-loss" />
-          </div>
-          <h2 className="mb-2 text-lg font-semibold">
-            Failed to load dashboard
-          </h2>
-          <p className="text-sm text-muted-foreground max-w-md">
-            {accountError?.message ||
-              posError?.message ||
-              riskError?.message ||
-              alertsError?.message ||
-              "An unexpected error occurred. Check your connection and try again."}
-          </p>
-        </div>
-      </div>
-    );
-  }
+  /* ── Error — no longer blocks render; page degrades gracefully ── */
 
   /* ── Render ──────────────────────────────────────────── */
 

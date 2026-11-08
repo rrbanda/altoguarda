@@ -19,8 +19,11 @@ interface AccountData {
 
 export function useAccount() {
   return useSWR<AccountData>("/api/portfolio/account", fetcher, {
-    refreshInterval: 30_000, // 30s
-    revalidateOnFocus: true,
-    dedupingInterval: 10_000,
+    refreshInterval: 30_000,
+    revalidateOnFocus: false,
+    dedupingInterval: 15_000,
+    errorRetryInterval: 30_000,
+    errorRetryCount: 3,
+    keepPreviousData: true,
   });
 }

@@ -34,21 +34,27 @@ interface NavItem {
   separator?: boolean;
 }
 
+// Ordered by the trading workflow: Find → Evaluate → Decide → Execute → Manage → Review
 const navItems: NavItem[] = [
   { label: "Overview", href: "/", icon: LayoutDashboard },
   { label: "Agent", href: "/chat", icon: Bot },
+  // Find & evaluate
   { label: "Discover", href: "/discover", icon: Search, separator: true },
-  { label: "Watchlist", href: "/watchlist", icon: Eye },
-  { label: "Proposals", href: "/proposals", icon: FileText },
-  { label: "Orders", href: "/orders", icon: ClipboardList },
-  { label: "Positions", href: "/positions", icon: Wallet },
-  { label: "Risk", href: "/risk", icon: ShieldAlert, separator: true },
-  { label: "Pipeline", href: "/pipeline", icon: Workflow },
   { label: "Analysis", href: "/analysis", icon: Microscope },
-  { label: "Performance", href: "/performance", icon: BarChart3 },
-  { label: "Alerts", href: "/alerts", icon: Bell, separator: true },
-  { label: "Briefings", href: "/briefings", icon: Newspaper },
+  { label: "Watchlist", href: "/watchlist", icon: Eye },
+  // Decide & execute
+  { label: "Proposals", href: "/proposals", icon: FileText, separator: true },
+  { label: "Orders", href: "/orders", icon: ClipboardList },
+  // Manage
+  { label: "Positions", href: "/positions", icon: Wallet, separator: true },
+  { label: "Risk", href: "/risk", icon: ShieldAlert },
+  { label: "Alerts", href: "/alerts", icon: Bell },
+  // Review & learn
+  { label: "Performance", href: "/performance", icon: BarChart3, separator: true },
   { label: "Reflections", href: "/reflections", icon: Brain },
+  { label: "Briefings", href: "/briefings", icon: Newspaper },
+  // System
+  { label: "Pipeline", href: "/pipeline", icon: Workflow, separator: true },
   { label: "Health", href: "/health", icon: Activity },
   { label: "Audit Trail", href: "/audit", icon: ScrollText },
   { label: "Settings", href: "/settings", icon: Settings },
