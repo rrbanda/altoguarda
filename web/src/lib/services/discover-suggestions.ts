@@ -6,6 +6,8 @@
 
 import { getCandidatesByStage } from "@/lib/services/candidate-service";
 import { AUTO_PROMOTE_PIVOT_PCT } from "@/lib/services/discover-auto-promote";
+import { getTradingPlan } from "@/lib/services/trading-plan-service";
+import { setupMatchesStrategy } from "@/lib/strategy-templates";
 
 export interface PromoteSuggestion {
   id: number;
@@ -21,7 +23,11 @@ const SUGGEST_MAX_PCT = 15;
 
 /** Qualified names in (10%, 15%] of pivot — setup forming, trader may promote. */
 export async function getPromoteSuggestions(): Promise<PromoteSuggestion[]> {
-  const watchlist = await getCandidatesByStage("WATCHLIST");
+  const [watchlist, plan] = await Promise.all([
+    getCandidatesByStage("WATCHLIST"),
+    getTradingPlan().catch(() => null),
+  ]);
+  const strategyId = plan?.strategy;
   const out: PromoteSuggestion[] = [];
 
   for (const c of watchlist) {
@@ -29,9 +35,17 @@ export async function getPromoteSuggestions(): Promise<PromoteSuggestion[]> {
     const dist = parseFloat(c.distanceToPivotPct);
     if (!Number.isFinite(dist)) continue;
     const abs = Math.abs(dist);
-    // ≤10% should already be On Deck via auto-promote; still show if lagging
     if (abs > SUGGEST_MAX_PCT) continue;
     if (abs <= AUTO_PROMOTE_PIVOT_PCT) continue;
+    if (
+      strategyId &&
+      c.setupType &&
+      c.setupType !== "SEPA" &&
+      c.setupType !== "NONE" &&
+      !setupMatchesStrategy(c.setupType, strategyId)
+    ) {
+      continue;
+    }
     out.push({
       id: c.id,
       symbol: c.symbol,

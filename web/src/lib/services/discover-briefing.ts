@@ -12,6 +12,8 @@ import { db } from "@/lib/db";
 import { briefings } from "@/db/schema";
 import { desc, eq } from "drizzle-orm";
 import { RS_CLIFF } from "@/lib/services/discover-invalidation";
+import { getTradingPlan } from "@/lib/services/trading-plan-service";
+import { setupMatchesStrategy } from "@/lib/strategy-templates";
 
 export type BriefingAction =
   | "PROMOTE"
@@ -96,7 +98,8 @@ function setupTag(setupType: string | null | undefined): string {
 /** Pure classifier — exported for unit tests. */
 export function classifyBriefingItems(
   candidates: BriefingCandidateInput[],
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  strategyId?: string,
 ): {
   newQualified: DiscoverBriefingItem[];
   approachingPivot: DiscoverBriefingItem[];
@@ -111,7 +114,14 @@ export function classifyBriefingItems(
   // Track primary bucket membership to avoid contradictory lists
   const primary = new Map<number, "earn" | "deter" | "pivot" | "new">();
 
+  const matchesStrategy = (setup: string | null | undefined): boolean => {
+    if (!strategyId) return true;
+    if (!setup || setup === "SEPA" || setup === "NONE") return true;
+    return setupMatchesStrategy(setup, strategyId);
+  };
+
   for (const c of candidates) {
+    const onStrategy = matchesStrategy(c.setupType);
     const dist = c.distanceToPivotPct;
     const ad = absDist(dist);
     const addedMs = new Date(c.addedAt).getTime();
@@ -171,8 +181,9 @@ export function classifyBriefingItems(
       if (!primary.has(c.id)) primary.set(c.id, "deter");
     }
 
-    // Near pivot — only if not already earning-blocked / broken
+    // Near pivot — only if not already earning-blocked / broken, and on-strategy
     if (
+      onStrategy &&
       !brokenSepa &&
       ad <= FORMING_PIVOT_PCT &&
       (c.stage === "WATCHLIST" ||
@@ -220,8 +231,8 @@ export function classifyBriefingItems(
       }
     }
 
-    // New Qualified — fresh AND not a junk far-below-pivot name
-    if (c.stage === "WATCHLIST" && ageOk && ad <= NEW_QUALIFIED_MAX_PIVOT_PCT) {
+    // New Qualified — fresh, on-strategy, not already in pivot, not far-below-pivot
+    if (onStrategy && !primary.has(c.id) && c.stage === "WATCHLIST" && ageOk && ad <= NEW_QUALIFIED_MAX_PIVOT_PCT) {
       newQualified.push({
         ...base,
         action: ad <= NEAR_PIVOT_PCT ? "PROMOTE" : "REVIEW",
@@ -356,10 +367,12 @@ export function buildBriefingCopy(parts: {
 }
 
 export async function buildDiscoverBriefing(): Promise<DiscoverBriefing> {
-  const [active, counts] = await Promise.all([
+  const [active, counts, plan] = await Promise.all([
     getActiveCandidates(),
     getPipelineCounts(),
+    getTradingPlan().catch(() => null),
   ]);
+  const strategyId = plan?.strategy;
 
   const inputs: BriefingCandidateInput[] = active.map((c) => ({
     id: c.id,
@@ -378,7 +391,7 @@ export async function buildDiscoverBriefing(): Promise<DiscoverBriefing> {
     addedAt: c.addedAt,
   }));
 
-  const buckets = classifyBriefingItems(inputs);
+  const buckets = classifyBriefingItems(inputs, Date.now(), strategyId ?? undefined);
   const topActions = buildTopActions(buckets);
   const { headline, summary } = buildBriefingCopy({
     topActions,

@@ -709,6 +709,76 @@ export function buildDeterministicExplanation(params: {
   );
 }
 
+/* ── Deterministic Setup Type Detection ───────────────── */
+
+function checkRangeContraction(bars: Bar[]): boolean {
+  if (bars.length < 30) return false;
+  const recent = bars.slice(-10);
+  const prior = bars.slice(-30, -10);
+  const rHi = Math.max(...recent.map((b) => b.h));
+  const rLo = Math.min(...recent.map((b) => b.l));
+  const pHi = Math.max(...prior.map((b) => b.h));
+  const pLo = Math.min(...prior.map((b) => b.l));
+  if (pLo <= 0 || rLo <= 0) return false;
+  const recentPct = (rHi - rLo) / rLo;
+  const priorPct = (pHi - pLo) / pLo;
+  return recentPct < priorPct * 0.7;
+}
+
+export function detectSetupType(
+  bars: Bar[],
+  pivot: PivotResult | null,
+  relativeStrength: number,
+): string {
+  if (bars.length < 50) return "NONE";
+
+  const closes = bars.map((b) => b.c);
+  const volumes = bars.map((b) => b.v);
+  const highs = bars.map((b) => b.h);
+  const price = closes[closes.length - 1];
+  const sma21 = mean(closes.slice(-21));
+  const sma50 = mean(closes.slice(-50));
+  const sma200 = bars.length >= 200 ? mean(closes.slice(-200)) : 0;
+  const high52w = Math.max(...highs.slice(-252));
+  const avgVol50 = mean(volumes.slice(-50));
+  const avgVol10 = mean(volumes.slice(-10));
+
+  if (
+    pivot &&
+    pivot.distanceToPivotPct >= -2 &&
+    avgVol10 > avgVol50 * 1.3
+  ) {
+    return "BREAKOUT";
+  }
+
+  const nearHigh = price >= high52w * 0.85;
+  const volDryUp = avgVol10 < avgVol50 * 0.8;
+  if (
+    nearHigh &&
+    volDryUp &&
+    checkRangeContraction(bars) &&
+    pivot &&
+    pivot.distanceToPivotPct != null &&
+    pivot.distanceToPivotPct < 0 &&
+    pivot.distanceToPivotPct > -15
+  ) {
+    return "VCP";
+  }
+
+  const inUptrend = sma200 > 0 && sma50 > sma200 && price > sma200;
+  const nearSma21 = Math.abs(price - sma21) / sma21 < 0.03;
+  const nearSma50 = Math.abs(price - sma50) / sma50 < 0.03;
+  if (inUptrend && (nearSma21 || nearSma50)) {
+    return "PULLBACK";
+  }
+
+  if (relativeStrength >= 80 && price > sma50 && price >= high52w * 0.9) {
+    return "RS_LEADER";
+  }
+
+  return "SEPA";
+}
+
 /* ── Volume Signal Classification ──────────────────────── */
 
 export function classifyVolumeSignal(

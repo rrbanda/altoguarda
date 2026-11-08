@@ -46,6 +46,7 @@ import {
   classifyActionQueue,
   classifyVolumeSignal,
   detectActionablePivot,
+  detectSetupType,
   MAX_ABS_PIVOT_DISTANCE_PCT,
   buildDeterministicExplanation,
   type PreFilterResult,
@@ -629,6 +630,7 @@ async function runScanPipeline(
     const universeStock = universe.stocks.find((s) => s.symbol === pf.symbol);
     const pivot = detectActionablePivot(bars);
     const volumeSignal = classifyVolumeSignal(bars);
+    const detectedSetup = detectSetupType(bars, pivot, pf.relativeStrength);
     const explanation = buildDeterministicExplanation({
       symbol: pf.symbol,
       sepaPassCount: pf.sepa.passCount,
@@ -652,7 +654,7 @@ async function runScanPipeline(
         baseScore: pf.baseScore.totalBaseScore,
         sepaPassCount: pf.sepa.passCount,
         sepaDetails: JSON.stringify(pf.sepa.criteria),
-        setupType: "SEPA",
+        setupType: detectedSetup,
         currentPrice: pf.price,
         pivotPrice: pivot?.pivotPrice,
         distanceToPivotPct: pivot?.distanceToPivotPct,
@@ -674,10 +676,10 @@ async function runScanPipeline(
           result: {
             symbol: pf.symbol,
             score: pf.baseScore.totalBaseScore,
-            setupType: "SEPA",
+            setupType: detectedSetup,
             baseScore: pf.baseScore.totalBaseScore,
             sepaPassCount: pf.sepa.passCount,
-            trendStatus: `SEPA ${pf.sepa.passCount}/8 — queued for enrichment`,
+            trendStatus: `${detectedSetup} · SEPA ${pf.sepa.passCount}/8 — queued for enrichment`,
           },
         },
       });
@@ -822,7 +824,10 @@ async function runScanPipeline(
     );
 
     const multiScan = (universeStock?.sources.length ?? 0) > 1;
-    const candidateSetupType = agentResult?.setupType ?? "SEPA";
+    const detectedFallback = detectSetupType(bars, pivot, pf.relativeStrength);
+    const candidateSetupType = agentResult?.setupType && agentResult.setupType !== "NONE"
+      ? agentResult.setupType
+      : detectedFallback;
     const compositeScore = computeCompositeScore(
       pf.baseScore.totalBaseScore,
       tvPoints,

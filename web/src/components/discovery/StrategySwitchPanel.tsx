@@ -60,23 +60,35 @@ export function StrategySwitchPanel({ candidates, onSwitch, onClose }: Props) {
           const Icon = STRATEGY_ICONS[t.icon] ?? TrendingUp;
 
           return (
-            <button
+            <div
               key={t.id}
-              type="button"
-              disabled={isActive || switching}
+              role="button"
+              tabIndex={isActive || switching ? -1 : 0}
+              aria-disabled={isActive || switching}
               onClick={() => {
-                if (isConfirming) return;
+                if (isActive || switching || isConfirming) return;
                 if (impact === 0) {
                   void handleConfirm(t.id);
                 } else {
                   setConfirming(t.id);
                 }
               }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  if (isActive || switching || isConfirming) return;
+                  if (impact === 0) {
+                    void handleConfirm(t.id);
+                  } else {
+                    setConfirming(t.id);
+                  }
+                }
+              }}
               className={cn(
                 "relative flex flex-col gap-2 rounded-xl border p-4 text-left transition-all",
                 isActive
                   ? "border-accent/50 bg-accent/[0.06] cursor-default"
-                  : "border-border/60 bg-card/80 hover:border-accent/30 hover:bg-accent/[0.02]",
+                  : "border-border/60 bg-card/80 hover:border-accent/30 hover:bg-accent/[0.02] cursor-pointer",
                 switching && "opacity-60 pointer-events-none",
               )}
             >
@@ -149,7 +161,7 @@ export function StrategySwitchPanel({ candidates, onSwitch, onClose }: Props) {
                   </button>
                 </div>
               )}
-            </button>
+            </div>
           );
         })}
       </div>

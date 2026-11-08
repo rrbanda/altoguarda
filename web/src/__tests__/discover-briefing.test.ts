@@ -41,8 +41,8 @@ describe("classifyBriefingItems", () => {
     expect(approachingPivot[0].note).toMatch(/advance to Actionable/i);
   });
 
-  it("excludes far-below-pivot names from New Qualified", () => {
-    const { newQualified } = classifyBriefingItems([
+  it("excludes far-below-pivot and near-pivot from New Qualified (dedup)", () => {
+    const { newQualified, approachingPivot } = classifyBriefingItems([
       cand({
         id: 2,
         symbol: "CDT",
@@ -57,8 +57,17 @@ describe("classifyBriefingItems", () => {
         sepaPassCount: 7,
         addedAt: new Date(),
       }),
+      cand({
+        id: 4,
+        symbol: "FRESH",
+        distanceToPivotPct: -20,
+        sepaPassCount: 7,
+        addedAt: new Date(),
+      }),
     ]);
-    expect(newQualified.map((x) => x.symbol)).toEqual(["NEAR"]);
+    // CDT is too far from pivot; NEAR is in approachingPivot (dedup); FRESH qualifies
+    expect(newQualified.map((x) => x.symbol)).toEqual(["FRESH"]);
+    expect(approachingPivot.map((x) => x.symbol)).toContain("NEAR");
   });
 
   it("does not call SEPA 6/8 deteriorating", () => {
