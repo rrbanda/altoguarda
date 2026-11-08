@@ -20,6 +20,8 @@ import { ensureTradePlanOnPromote, parseMoney } from "@/lib/services/candidate-t
 import { bridgeDiscoverToWatchlist, expireWatchlistForCandidate } from "@/lib/services/watchlist-service";
 import { rehydrateAndClassify } from "./candidate-rehydrate";
 import { draftProposalFromAnalysisRun } from "./analysis-run-service";
+import { getTradingPlan } from "@/lib/services/trading-plan-service";
+import { setupMatchesStrategy } from "@/lib/strategy-templates";
 import { db } from "@/lib/db";
 import { proposals, analysisRuns } from "@/db/schema";
 import { eq, and, or, desc } from "drizzle-orm";
@@ -50,13 +52,21 @@ export function shouldAutoPromoteToOnDeck(
  * then ensure a draft trade plan exists.
  */
 export async function autoPromoteNearPivot(): Promise<AutoPromoteResult[]> {
-  const watchlist = await getCandidatesByStage("WATCHLIST");
+  const [watchlist, plan] = await Promise.all([
+    getCandidatesByStage("WATCHLIST"),
+    getTradingPlan().catch(() => null),
+  ]);
+  const strategyId = plan?.strategy;
   const results: AutoPromoteResult[] = [];
 
   for (const c of watchlist) {
     const dist =
       c.distanceToPivotPct != null ? parseFloat(c.distanceToPivotPct) : null;
     if (!shouldAutoPromoteToOnDeck(c.stage, dist)) continue;
+
+    if (strategyId && c.setupType && !setupMatchesStrategy(c.setupType, strategyId)) {
+      continue;
+    }
 
     const updated = await promoteCandidate(c.id, {
       note: `auto: within ${AUTO_PROMOTE_PIVOT_PCT}% of pivot (${dist!.toFixed(1)}%)`,
@@ -170,8 +180,17 @@ export interface AutoProposalResult {
 }
 
 export async function autoCreateProposals(): Promise<AutoProposalResult[]> {
-  const actionable = await getCandidatesByStage("ACTIONABLE");
-  const sorted = [...actionable].sort((a, b) => b.score - a.score);
+  const [actionable, plan] = await Promise.all([
+    getCandidatesByStage("ACTIONABLE"),
+    getTradingPlan().catch(() => null),
+  ]);
+  const strategyId = plan?.strategy;
+  const strategyFiltered = strategyId
+    ? actionable.filter(
+        (c) => !c.setupType || setupMatchesStrategy(c.setupType, strategyId),
+      )
+    : actionable;
+  const sorted = [...strategyFiltered].sort((a, b) => b.score - a.score);
   const top = sorted.slice(0, MAX_AUTO_PROPOSALS);
   const results: AutoProposalResult[] = [];
   const DRAFTABLE_CONVICTIONS = new Set(["BUY", "STRONG_BUY"]);

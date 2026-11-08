@@ -29,6 +29,7 @@ export function useAlerts(params?: {
     refreshInterval: 60_000,
     revalidateOnFocus: false,
     dedupingInterval: 15_000,
+    keepPreviousData: true,
   });
 }
 
@@ -36,7 +37,7 @@ export function useUnreadAlertCount() {
   const { data, ...rest } = useSWR<{ alerts: unknown[]; unreadCount: number }>(
     "/api/alerts?acknowledged=false&limit=1",
     fetcher,
-    { refreshInterval: 60_000, revalidateOnFocus: false, dedupingInterval: 15_000 }
+    { refreshInterval: 60_000, revalidateOnFocus: false, dedupingInterval: 15_000, keepPreviousData: true }
   );
   return { count: data?.unreadCount ?? 0, ...rest };
 }

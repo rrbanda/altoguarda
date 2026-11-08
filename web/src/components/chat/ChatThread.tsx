@@ -38,10 +38,14 @@ import {
 import { useChat } from "@ai-sdk/react";
 import { AssistantChatTransport, useAISDKRuntime } from "@assistant-ui/ai-sdk";
 import { createPortal } from "react-dom";
+import { Bot, ChevronRight, RotateCcw, ArrowUpRight } from "lucide-react";
 import { ChatMarkdown } from "./markdown";
 import { agentToolkit } from "./agent-toolkit";
+import { ProposalCard } from "./ProposalCard";
+import { ActionCard, type ActionCardData } from "./ActionCard";
 import { ThreadListSidebar } from "./ThreadListSidebar";
 import Link from "next/link";
+import { useSWRConfig } from "swr";
 import { useTradingMode } from "@/providers/TradingModeProvider";
 import { useChatContext, type ChatContext } from "@/lib/hooks/use-chat-context";
 
@@ -478,13 +482,81 @@ function buildGreeting(ctx: ChatContext | undefined, mode: string): string {
 function EmptyState() {
   const { data: ctx } = useChatContext();
   const { mode } = useTradingMode();
+  const aui = useAui();
+
+  const needsProfile = ctx?.hasTraderProfile === false;
+  const needsStrategy = ctx?.hasTradingPlan === false;
+
+  const profilePrompts = [
+    { label: "Set up my profile", prompt: "Let's set up my trading profile — walk me through the questions about my experience, capital, and goals." },
+  ];
+
+  const strategyPrompts = [
+    { label: "Momentum Breakout", prompt: "Tell me about the Momentum Breakout strategy" },
+    { label: "Trend Pullback", prompt: "Tell me about the Trend Pullback strategy" },
+    { label: "RS Leaders", prompt: "Tell me about the RS Leaders strategy" },
+    { label: "I have my own stocks", prompt: "I have my own stocks and ETFs I want to trade" },
+  ];
+
+  if (needsProfile || needsStrategy) {
+    const prompts = needsProfile
+      ? [...profilePrompts, ...strategyPrompts.slice(0, 3)]
+      : strategyPrompts;
+    const heading = needsProfile
+      ? "Welcome to Altoguarda"
+      : "Choose your strategy";
+    const subtitle = needsProfile
+      ? "Start by setting up your trading profile so the system can adapt to your experience, capital, and risk tolerance."
+      : "Choose an approach to get started. The agent will explain each strategy before you commit.";
+
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center px-2 text-center">
+        <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-accent/30 bg-accent/10">
+          <Bot className="h-7 w-7 text-accent" />
+        </div>
+        <p className="text-lg font-semibold text-foreground">
+          {heading}
+        </p>
+        <p className="mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
+          {subtitle}
+        </p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Altoguarda Agent &middot;{" "}
+          <span
+            className={
+              mode === "LIVE"
+                ? "font-semibold text-live-mode"
+                : "text-paper-mode"
+            }
+          >
+            {mode}
+          </span>{" "}
+          mode
+        </p>
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-2">
+          {prompts.map((s) => (
+            <ThreadPrimitive.Suggestion
+              key={s.label}
+              prompt={s.prompt}
+              send
+              className="group/chip inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/50 px-4 py-2 text-sm text-foreground/70 transition-all hover:border-accent/40 hover:bg-muted/80 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            >
+              {s.label}
+              <ArrowUpRight className="h-3 w-3 opacity-0 transition-opacity group-hover/chip:opacity-100" />
+            </ThreadPrimitive.Suggestion>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   const chips = selectChips(ctx);
   const greeting = buildGreeting(ctx, mode);
 
   return (
     <div className="flex flex-1 flex-col items-center justify-center px-2 text-center">
-      <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-accent/30 bg-accent/15">
-        <span className="text-2xl">🤖</span>
+      <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-accent/30 bg-accent/10">
+        <Bot className="h-7 w-7 text-accent" />
       </div>
       <p className="max-w-lg text-sm leading-relaxed text-foreground">
         {greeting}
@@ -508,9 +580,10 @@ function EmptyState() {
             key={s.label}
             prompt={s.prompt}
             send
-            className="rounded-full border border-border bg-muted/50 px-4 py-2 text-sm text-foreground/70 transition-colors hover:border-accent/40 hover:bg-muted/80 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            className="group/chip inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/50 px-4 py-2 text-sm text-foreground/70 transition-all hover:border-accent/40 hover:bg-muted/80 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           >
             {s.label}
+            <ArrowUpRight className="h-3 w-3 opacity-0 transition-opacity group-hover/chip:opacity-100" />
           </ThreadPrimitive.Suggestion>
         ))}
       </div>
@@ -625,32 +698,37 @@ function UserText() {
 
 function AssistantMessage() {
   return (
-    <MessagePrimitive.Root className="group mb-8">
-      <MessageLoadingIndicator />
-      <MessagePrimitive.Parts>
-        {({ part }) => {
-          if (part.type === "reasoning") return <ReasoningDisplay />;
-          if (part.type === "text") return <AssistantText />;
-          if (part.type === "tool-call") return <ToolCallUI />;
-          if (part.type === "data") return <DataPartDisplay />;
-          return null;
-        }}
-      </MessagePrimitive.Parts>
-      <StallDetector />
-      <MessagePrimitive.Error>
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          <ErrorPrimitive.Root
-            className="text-sm text-muted-foreground"
-            role="alert"
-          >
-            <ErrorPrimitive.Message />
-          </ErrorPrimitive.Root>
-          <ActionBarPrimitive.Reload className="rounded-full border border-border/70 px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:border-border hover:text-foreground">
-            Try again
-          </ActionBarPrimitive.Reload>
-        </div>
-      </MessagePrimitive.Error>
-      <AssistantActionBar />
+    <MessagePrimitive.Root className="group mb-6 flex gap-3">
+      <div className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-accent/25 bg-accent/10">
+        <Bot className="h-3.5 w-3.5 text-accent" />
+      </div>
+      <div className="min-w-0 flex-1">
+        <MessageLoadingIndicator />
+        <MessagePrimitive.Parts>
+          {({ part }) => {
+            if (part.type === "reasoning") return <ReasoningDisplay />;
+            if (part.type === "text") return <AssistantText />;
+            if (part.type === "tool-call") return <ToolCallUI />;
+            if (part.type === "data") return <DataPartDisplay />;
+            return null;
+          }}
+        </MessagePrimitive.Parts>
+        <StallDetector />
+        <MessagePrimitive.Error>
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <ErrorPrimitive.Root
+              className="text-sm text-muted-foreground"
+              role="alert"
+            >
+              <ErrorPrimitive.Message />
+            </ErrorPrimitive.Root>
+            <ActionBarPrimitive.Reload className="rounded-full border border-border/70 px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:border-border hover:text-foreground">
+              Try again
+            </ActionBarPrimitive.Reload>
+          </div>
+        </MessagePrimitive.Error>
+        <AssistantActionBar />
+      </div>
     </MessagePrimitive.Root>
   );
 }
@@ -737,6 +815,19 @@ function ReasoningDisplay() {
 
 /* ── Data Part Display ──────────────────────────────────── */
 
+function ActionCardInMessage({ card }: { card: ActionCardData }) {
+  const aui = useAui();
+  return (
+    <ActionCard
+      card={card}
+      onSendMessage={(text) => {
+        aui.composer.setText(text);
+        aui.composer.send();
+      }}
+    />
+  );
+}
+
 function DataPartDisplay() {
   const part = useAuiState(
     (state) => (state.part.type === "data" ? state.part : null)
@@ -773,10 +864,204 @@ function DataPartDisplay() {
     );
   }
 
+  if (data?.type === "proposal-created" && typeof data?.proposalId === "string") {
+    return (
+      <ProposalCard
+        proposal={{
+          proposalId: data.proposalId as string,
+          symbol: (data.symbol as string) ?? "",
+          side: (data.side as string) ?? "BUY",
+          setupType: (data.setupType as string) ?? "",
+          entryPrice: Number(data.entryPrice) || 0,
+          stopPrice: Number(data.stopPrice) || 0,
+          targetPrice: Number(data.targetPrice) || 0,
+          quantity: Number(data.quantity) || 0,
+          riskAmount: Number(data.riskAmount) || 0,
+          riskPct: Number(data.riskPct) || 0,
+          rewardToRisk: Number(data.rewardToRisk) || 0,
+          riskGateDecision: (data.riskGateDecision as string) ?? "BLOCK",
+          reasons: Array.isArray(data.reasons) ? (data.reasons as string[]) : [],
+          regime: data.regime as string | undefined,
+          equity: data.equity ? Number(data.equity) : undefined,
+        }}
+      />
+    );
+  }
+
+  if (data?.type === "watchlist-updated") {
+    return <WatchlistUpdatedCard data={data} />;
+  }
+
+  if (data?.type === "proposal-drafted") {
+    return <ProposalDraftedCard />;
+  }
+
+  if (data?.type === "trading-plan-updated") {
+    return <TradingPlanUpdatedCard />;
+  }
+
+  if (data?.type === "action-card" && typeof data?.cardType === "string") {
+    return <ActionCardInMessage card={data as unknown as ActionCardData} />;
+  }
+
   return null;
 }
 
+function WatchlistUpdatedCard({ data }: { data: Record<string, unknown> }) {
+  const { mutate } = useSWRConfig();
+  const revalidated = useRef(false);
+
+  useEffect(() => {
+    if (!revalidated.current) {
+      revalidated.current = true;
+      mutate("/api/watchlist");
+    }
+  }, [mutate]);
+
+  const symbol = (data.symbol as string) ?? "";
+  const added = data.added === true;
+  const removed = data.removed === true;
+
+  if (!symbol) return null;
+
+  return (
+    <Link
+      href="/watchlist"
+      className="my-1.5 flex items-center gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-muted/50"
+    >
+      <span className="font-medium text-foreground">{symbol}</span>
+      <span>{added ? "added to" : removed ? "removed from" : "updated on"} watchlist</span>
+      <ChevronRight className="ml-auto h-3 w-3" />
+    </Link>
+  );
+}
+
+function ProposalDraftedCard() {
+  const { mutate } = useSWRConfig();
+  const fetched = useRef(false);
+  const [proposal, setProposal] = useState<{
+    proposalId: string;
+    symbol: string;
+    side: string;
+    setupType: string;
+    entryPrice: number;
+    stopPrice: number;
+    targetPrice: number;
+    quantity: number;
+    riskAmount: number;
+    riskPct: number;
+    rewardToRisk: number;
+    riskGateDecision: string;
+    reasons: string[];
+    regime?: string;
+    equity?: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (fetched.current) return;
+    fetched.current = true;
+    mutate("/api/proposals");
+
+    fetch("/api/proposals?status=PENDING&limit=1")
+      .then((r) => r.json())
+      .then((data) => {
+        const proposals = data.proposals ?? [];
+        if (proposals.length > 0) {
+          const p = proposals[0];
+          setProposal({
+            proposalId: p.proposalId,
+            symbol: p.symbol ?? "",
+            side: p.side ?? "BUY",
+            setupType: p.setupType ?? "",
+            entryPrice: Number(p.entryPrice) || 0,
+            stopPrice: Number(p.stopPrice) || 0,
+            targetPrice: Number(p.targetPrice) || 0,
+            quantity: Number(p.quantity) || 0,
+            riskAmount: Number(p.riskAmount) || 0,
+            riskPct: Number(p.riskPct) * 100 || 0,
+            rewardToRisk: Number(p.rewardToRisk) || 0,
+            riskGateDecision: p.riskGateDecision ?? "BLOCK",
+            reasons: [],
+            regime: p.regimeAtPlan,
+          });
+        }
+      })
+      .catch(() => {});
+  }, [mutate]);
+
+  if (proposal) {
+    return <ProposalCard proposal={proposal} />;
+  }
+
+  return (
+    <Link
+      href="/proposals"
+      className="my-1.5 flex items-center gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-muted/50"
+    >
+      <span className="font-medium text-foreground">Proposal drafted</span>
+      <span>Review in Proposals</span>
+      <ChevronRight className="ml-auto h-3 w-3" />
+    </Link>
+  );
+}
+
+function TradingPlanUpdatedCard() {
+  const { mutate } = useSWRConfig();
+  const revalidated = useRef(false);
+
+  useEffect(() => {
+    if (!revalidated.current) {
+      revalidated.current = true;
+      mutate("/api/settings/trading-plan");
+      mutate("/api/profile");
+      mutate("/api/risk");
+    }
+  }, [mutate]);
+
+  return (
+    <Link
+      href="/settings"
+      className="my-1.5 flex items-center gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-muted/50"
+    >
+      <span className="font-medium text-foreground">Trading plan updated</span>
+      <ChevronRight className="ml-auto h-3 w-3" />
+    </Link>
+  );
+}
+
 /* ── Tool Call UI ───────────────────────────────────────── */
+
+const TOOL_LINKS: Record<string, { label: string; href: string }> = {
+  scan_market: { label: "View in Discover", href: "/discover" },
+  evaluate_setup: { label: "Full Analysis", href: "/analysis" },
+  get_portfolio: { label: "View Positions", href: "/positions" },
+  assess_regime: { label: "View Risk", href: "/risk" },
+  morning_briefing: { label: "View Briefings", href: "/briefings" },
+  add_to_watchlist: { label: "View Watchlist", href: "/watchlist" },
+  remove_from_watchlist: { label: "View Watchlist", href: "/watchlist" },
+  "mcp__dashboard_mcp__get_trading_plan": { label: "View Settings", href: "/settings" },
+  "mcp__dashboard_mcp__update_trading_plan": { label: "View Settings", href: "/settings" },
+  "mcp__dashboard_mcp__get_watchlist": { label: "View Watchlist", href: "/watchlist" },
+  "mcp__dashboard_mcp__add_to_watchlist": { label: "View Watchlist", href: "/watchlist" },
+  "mcp__dashboard_mcp__remove_from_watchlist": { label: "View Watchlist", href: "/watchlist" },
+  "mcp__dashboard_mcp__draft_proposal": { label: "View Proposals", href: "/proposals" },
+};
+
+function toolDisplayName(toolName: string): string {
+  const DASHBOARD_LABELS: Record<string, string> = {
+    "mcp__dashboard_mcp__get_trading_plan": "Reading trading plan",
+    "mcp__dashboard_mcp__update_trading_plan": "Updating trading plan",
+    "mcp__dashboard_mcp__get_watchlist": "Reading watchlist",
+    "mcp__dashboard_mcp__add_to_watchlist": "Adding to watchlist",
+    "mcp__dashboard_mcp__remove_from_watchlist": "Removing from watchlist",
+    "mcp__dashboard_mcp__draft_proposal": "Drafting trade proposal",
+  };
+  if (DASHBOARD_LABELS[toolName]) return DASHBOARD_LABELS[toolName];
+  return toolName
+    .replace(/^mcp__momentum_mcp__/, "")
+    .replace(/^mcp__[^_]+__/, "")
+    .replace(/_/g, " ");
+}
 
 function ToolCallUI() {
   const part = useAuiState(
@@ -789,57 +1074,21 @@ function ToolCallUI() {
   const result = part.result as Record<string, unknown> | undefined;
   const dynamicLabel =
     typeof args?.command === "string" ? args.command : null;
-  const argEmoji =
-    typeof args?.emoji === "string" ? args.emoji : null;
-  const resultSummary =
-    typeof result?.summary === "string" ? result.summary : null;
-  const resultEmoji =
-    typeof result?.emoji === "string" ? result.emoji : null;
   const resultLabel =
     typeof result?.label === "string" ? result.label : null;
+  const resultSummary =
+    typeof result?.summary === "string" ? result.summary : null;
   const duration =
     typeof result?.duration_s === "number" ? result.duration_s : null;
 
-  const TOOL_LINKS: Record<string, { label: string; href: string }> = {
-    scan_market: { label: "View in Discover", href: "/discover" },
-    evaluate_setup: { label: "Full Analysis", href: "/analysis" },
-    get_portfolio: { label: "View Positions", href: "/positions" },
-    assess_regime: { label: "View Risk", href: "/risk" },
-    morning_briefing: { label: "View Briefings", href: "/briefings" },
-  };
-
-  const TOOL_EMOJIS: Record<string, string> = {
-    get_portfolio: "📊",
-    scan_market: "🔍",
-    evaluate_setup: "📈",
-    get_account: "🏦",
-    assess_regime: "🌡️",
-    get_orders: "📋",
-    create_order: "📝",
-    morning_briefing: "☀️",
-    risk_summary: "🛡️",
-    terminal: "💻",
-    web_search: "🔍",
-    delegate_task: "🤖",
-    memory: "🧠",
-  };
-
-  const emoji =
-    argEmoji ?? resultEmoji ?? TOOL_EMOJIS[part.toolName] ?? "⚙️";
-  const displayLabel =
-    dynamicLabel ?? resultLabel ?? null;
+  const displayLabel = dynamicLabel ?? resultLabel ?? null;
+  const displayName = displayLabel ?? toolDisplayName(part.toolName);
 
   if (isRunning) {
     return (
-      <div className="my-2 flex items-center gap-2 rounded-xl border border-border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-        <span className="inline-flex items-center gap-1.5">
-          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
-          <span>{emoji}</span>
-          <span>
-            {displayLabel ??
-              `${part.toolName.replace(/_/g, " ")}\u2026`}
-          </span>
-        </span>
+      <div className="my-1.5 flex items-center gap-2 rounded-lg border border-accent/20 bg-accent/5 px-3 py-2 text-xs text-foreground/80">
+        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
+        <span>{displayName}{"\u2026"}</span>
       </div>
     );
   }
@@ -847,35 +1096,24 @@ function ToolCallUI() {
   const toolLink = TOOL_LINKS[part.toolName];
 
   return (
-    <div className="my-2">
-      <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-        <span className="inline-flex items-center gap-1.5">
-          <span className="text-profit">✓</span>
-          <span>{emoji}</span>
-          <span>
-            {displayLabel ?? part.toolName.replace(/_/g, " ")}
-            {resultSummary && !displayLabel
-              ? ` — ${resultSummary}`
-              : ""}
-          </span>
+    <div className="my-0.5 flex items-center gap-1.5 py-0.5 text-xs text-muted-foreground">
+      <span className="text-profit text-[10px]">{"\u2713"}</span>
+      <span>{displayName}</span>
+      {resultSummary && !displayLabel && (
+        <span className="text-muted-foreground/60">{"\u2014"} {resultSummary}</span>
+      )}
+      {duration !== null && (
+        <span className="tabular-nums text-muted-foreground/50">
+          {duration < 1 ? `${Math.round(duration * 1000)}ms` : `${duration.toFixed(1)}s`}
         </span>
-        {duration !== null && (
-          <span className="ml-auto tabular-nums text-muted-foreground/80">
-            {duration < 1
-              ? `${Math.round(duration * 1000)}ms`
-              : `${duration.toFixed(1)}s`}
-          </span>
-        )}
-      </div>
+      )}
       {toolLink && (
         <Link
           href={toolLink.href}
-          className="mt-1 ml-1 inline-flex items-center gap-1 text-xs font-medium text-accent transition-colors hover:text-accent/80"
+          className="ml-auto inline-flex items-center gap-0.5 text-accent transition-colors hover:text-accent/80"
         >
           {toolLink.label}
-          <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-          </svg>
+          <ChevronRight className="h-3 w-3" />
         </Link>
       )}
     </div>
@@ -897,6 +1135,10 @@ function AssistantActionBar() {
       className="mt-2 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 data-[state=visible]:opacity-100"
     >
       <CopyButton />
+      <ActionBarPrimitive.Reload className="inline-flex h-7 items-center gap-1 rounded-full border border-border px-2.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-accent/40 hover:text-foreground">
+        <RotateCcw className="h-3 w-3" />
+        Retry
+      </ActionBarPrimitive.Reload>
     </ActionBarPrimitive.Root>
   );
 }
@@ -954,7 +1196,7 @@ function CopyButton() {
 
 /* ── Stall / loading indicators ─────────────────────────── */
 
-const STALL_TIMEOUT_MS = 30_000;
+const STALL_TIMEOUT_MS = 60_000;
 
 function StallDetector() {
   const isRunning = useAuiState(

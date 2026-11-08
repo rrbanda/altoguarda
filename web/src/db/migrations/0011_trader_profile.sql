@@ -1,0 +1,1 @@
+ALTER TABLE trading_plans ADD COLUMN IF NOT EXISTS trader_profile jsonb NOT NULL DEFAULT '{}';

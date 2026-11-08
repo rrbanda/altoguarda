@@ -34,7 +34,7 @@ export function getDraftPlanConvictionBlock(opts: {
       code: "LIVE_CONVICTION_BLOCKED",
       message:
         `Draft Plan is blocked in LIVE mode: only BUY or STRONG_BUY may draft a plan (conviction: ${label}). ` +
-        "HOLD, UNDERWEIGHT, SELL, and REVIEW cannot create proposals.",
+        "HOLD, SELL, STRONG_SELL, and REVIEW cannot create proposals.",
     };
   }
 

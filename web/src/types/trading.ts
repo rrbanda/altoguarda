@@ -20,13 +20,12 @@ export type TimeInForce = "DAY" | "GTC" | "IOC" | "GTD";
 
 export type OrderStatus =
   | "PENDING_NEW"
-  | "SUBMITTED"
-  | "ACKNOWLEDGED"
+  | "ACCEPTED"
   | "PARTIALLY_FILLED"
   | "FILLED"
-  | "CANCELLED"
-  | "REJECTED"
+  | "CANCELED"
   | "EXPIRED"
+  | "REJECTED"
   | "FAILED"
   | "UNKNOWN";
 
@@ -42,16 +41,16 @@ export type ProposalStatus =
   | "REJECTED"
   | "EXPIRED"
   | "EXECUTED"
-  | "INVALIDATED"
+  | "CANCELED"
   | "BLOCKED";
 
-/** 5-tier conviction rating (TradingAgents pattern: Buy/Overweight/Hold/Underweight/Sell) */
+/** 5-tier analyst conviction rating (S&P/Morningstar standard) */
 export type ConvictionRating =
   | "STRONG_BUY"
   | "BUY"
   | "HOLD"
-  | "UNDERWEIGHT"
-  | "SELL";
+  | "SELL"
+  | "STRONG_SELL";
 
 /** Thesis outcome assessment for trade reflections */
 export type ThesisOutcome =

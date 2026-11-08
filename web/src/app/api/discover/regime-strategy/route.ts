@@ -1,20 +1,36 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/api/auth-guard";
 import { getCurrentRegime } from "@/lib/services/regime-classifier";
-import { regimeThresholds } from "@/lib/services/scoring-engine";
+import { regimeThresholds, strategyAwareThresholds } from "@/lib/services/scoring-engine";
+import { getTradingPlan } from "@/lib/services/trading-plan-service";
+import { getTemplateById } from "@/lib/strategy-templates";
+import type { MarketRegime } from "@/types/trading";
 
 export async function GET() {
   const { error } = await requireAuth();
   if (error) return error;
 
   try {
-    const regimeData = await getCurrentRegime();
-    const thresholds = regimeThresholds(regimeData.regime);
+    const [regimeData, plan] = await Promise.all([
+      getCurrentRegime(),
+      getTradingPlan().catch(() => null),
+    ]);
+    const thresholds = plan?.strategy
+      ? strategyAwareThresholds(regimeData.regime, plan.strategy)
+      : regimeThresholds(regimeData.regime);
+
+    const template = plan?.strategy ? getTemplateById(plan.strategy) : null;
 
     return NextResponse.json({
       regime: regimeData.regime,
       spyChange: regimeData.spyChange ?? null,
       vixLevel: regimeData.vixLevel ?? null,
+      strategy: plan?.strategy ?? null,
+      strategyName: template?.name ?? null,
+      strategyIcon: template?.icon ?? null,
+      strategyTagline: template?.tagline ?? null,
+      regimeGuidance:
+        template?.regimeGuidance[regimeData.regime as MarketRegime] ?? null,
       ...thresholds,
     });
   } catch {
@@ -23,6 +39,11 @@ export async function GET() {
       regime: "MODERATE",
       spyChange: null,
       vixLevel: null,
+      strategy: null,
+      strategyName: null,
+      strategyIcon: null,
+      strategyTagline: null,
+      regimeGuidance: null,
       ...fallback,
     });
   }

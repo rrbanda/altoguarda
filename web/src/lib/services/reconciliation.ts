@@ -265,12 +265,12 @@ async function reconcileOrders(): Promise<Discrepancy[]> {
   try {
     const broker = getBroker();
 
-    // 1. Sync local SUBMITTED/PARTIALLY_FILLED orders with broker state
+    // 1. Sync local ACCEPTED/PARTIALLY_FILLED orders with broker state
     const localPending = await db
       .select()
       .from(orders)
       .where(
-        inArray(orders.status, ["SUBMITTED", "PARTIALLY_FILLED"])
+        inArray(orders.status, ["ACCEPTED", "PARTIALLY_FILLED"])
       );
 
     for (const localOrder of localPending) {
@@ -316,13 +316,13 @@ async function reconcileOrders(): Promise<Discrepancy[]> {
             symbol: localOrder.symbol,
             detail: `Synced ${localOrder.clientOrderId} to FILLED (avg price: ${brokerOrder.avgFillPrice})`,
           });
-        } else if (brokerStatus === "CANCELLED" && localOrder.status !== "CANCELLED") {
-          await transitionOrder(localOrder.clientOrderId, "CANCELLED");
+        } else if ((brokerStatus === "CANCELED" || brokerStatus === "CANCELLED") && localOrder.status !== "CANCELED") {
+          await transitionOrder(localOrder.clientOrderId, "CANCELED");
           discrepancies.push({
             type: "ORDER_MISMATCH",
             severity: "INFO",
             symbol: localOrder.symbol,
-            detail: `Synced ${localOrder.clientOrderId} to CANCELLED`,
+            detail: `Synced ${localOrder.clientOrderId} to CANCELED`,
           });
         } else if (brokerStatus === "REJECTED" && localOrder.status !== "REJECTED") {
           await transitionOrder(localOrder.clientOrderId, "REJECTED");
@@ -332,7 +332,7 @@ async function reconcileOrders(): Promise<Discrepancy[]> {
             symbol: localOrder.symbol,
             detail: `Synced ${localOrder.clientOrderId} to REJECTED`,
           });
-        } else if (brokerStatus === "PARTIALLY_FILLED" && localOrder.status === "SUBMITTED") {
+        } else if (brokerStatus === "PARTIALLY_FILLED" && localOrder.status === "ACCEPTED") {
           await transitionOrder(localOrder.clientOrderId, "PARTIALLY_FILLED", {
             filledQty: brokerOrder.filledQty,
             avgFillPrice: brokerOrder.avgFillPrice?.toFixed(4),

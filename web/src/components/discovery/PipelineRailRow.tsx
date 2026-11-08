@@ -8,6 +8,7 @@ interface Props {
   candidate: DiscoverCandidate;
   isSelected: boolean;
   onClick: () => void;
+  preferredSetups?: string[];
 }
 
 function scoreColor(score: number): string {
@@ -17,7 +18,7 @@ function scoreColor(score: number): string {
   return "text-muted-foreground";
 }
 
-export function PipelineRailRow({ candidate: c, isSelected, onClick }: Props) {
+export function PipelineRailRow({ candidate: c, isSelected, onClick, preferredSetups }: Props) {
   const distance = c.distanceToPivotPct ? parseFloat(c.distanceToPivotPct) : null;
 
   let sparkData: number[] = [];
@@ -59,6 +60,10 @@ export function PipelineRailRow({ candidate: c, isSelected, onClick }: Props) {
           )}>
             {c.setupType}
           </span>
+        )}
+        {preferredSetups && c.setupType && c.setupType !== "NONE" && c.setupType !== "SEPA" &&
+          !preferredSetups.includes(c.setupType) && (
+          <span className="h-1.5 w-1.5 rounded-full bg-amber-500 shrink-0" title="Off-strategy" />
         )}
         <span className="ml-auto flex items-center gap-1.5">
           {sparkData.length >= 2 && (

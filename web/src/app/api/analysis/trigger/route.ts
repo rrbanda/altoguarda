@@ -22,7 +22,12 @@ import {
   formatRegimeContext,
   isAnalysisSkillLoad,
   type AnalysisPositionFact,
+  type AnalysisStrategyContext,
 } from "@/lib/analysis/analysis-prompt";
+import { getTradingPlan } from "@/lib/services/trading-plan-service";
+import { isProfileComplete } from "@/lib/trader-profile";
+import { getTemplateById } from "@/lib/strategy-templates";
+import type { MarketRegime } from "@/types/trading";
 import { getCurrentRegime } from "@/lib/services/regime-classifier";
 import {
   getPastContext,
@@ -115,6 +120,17 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     );
   }
+
+  // Gate to plan symbols — only allow analysis on symbols in the trading plan
+  try {
+    const plan = await getTradingPlan();
+    if (plan.symbols.length > 0 && !plan.symbols.map((s) => s.toUpperCase()).includes(symbol)) {
+      return NextResponse.json(
+        { error: `${symbol} is not in your trading plan. Add it to your plan before running analysis.` },
+        { status: 400 }
+      );
+    }
+  } catch { /* allow if plan fetch fails */ }
 
   // Validate ticker against broker — reject invalid symbols before expensive analysis
   try {
@@ -284,7 +300,7 @@ export async function DELETE(req: NextRequest) {
   }
   try {
     await updateAnalysisRun(run.runId, {
-      status: "CANCELLED",
+      status: "CANCELED",
       errorMessage: "Analysis cancelled by user",
       completedAt: new Date(),
     });
@@ -299,7 +315,7 @@ export async function DELETE(req: NextRequest) {
   return NextResponse.json({
     runId: run.runId,
     symbol,
-    status: "CANCELLED",
+    status: "CANCELED",
     message: `Analysis for ${symbol} has been cancelled.`,
   });
 }
@@ -377,8 +393,34 @@ async function triggerAgentAnalysis(
     console.warn(`[analysis/trigger] Failed to fetch past context for ${symbol}:`, err);
   }
 
-  const portfolio = await loadPortfolioContext(symbol);
-  const regimeContext = await loadRegimeContext();
+  const [portfolio, regimeContext, plan] = await Promise.all([
+    loadPortfolioContext(symbol),
+    loadRegimeContext(),
+    getTradingPlan().catch(() => null),
+  ]);
+
+  let strategyContext: AnalysisStrategyContext | undefined;
+  if (plan?.strategy) {
+    const tmpl = getTemplateById(plan.strategy);
+    const regime = await getCurrentRegime().catch(() => null);
+    const regimeKey = (regime?.regime ?? "MODERATE") as MarketRegime;
+    strategyContext = {
+      name: tmpl.name,
+      preferredSetups: tmpl.preferredSetups,
+      riskPreset: tmpl.riskPreset as Record<string, number>,
+      regimeGuidance: tmpl.regimeGuidance[regimeKey],
+    };
+  }
+
+  const traderProfile = plan && isProfileComplete(plan.traderProfile)
+    ? {
+        experienceLevel: plan.traderProfile.experienceLevel,
+        capitalAmount: plan.traderProfile.capitalAmount,
+        riskAppetite: plan.traderProfile.riskAppetite,
+        tradingGoal: plan.traderProfile.tradingGoal,
+      }
+    : undefined;
+
   const prompt = buildAnalysisUserPrompt({
     symbol,
     hasExistingPosition: portfolio.hasExistingPosition,
@@ -389,6 +431,8 @@ async function triggerAgentAnalysis(
     pastLessons,
     portfolioContext: portfolio.text,
     regimeContext,
+    strategyContext,
+    traderProfile,
   });
 
   // Abort controller for cancel support
@@ -442,6 +486,9 @@ async function triggerAgentAnalysis(
     }
     const phases = Array.from(completedPhases);
     const extracted = extractAnalysisResultJson(fullText);
+    if (extracted && plan?.strategy) {
+      (extracted as Record<string, unknown>).strategyAtTrigger = plan.strategy;
+    }
     const conviction = normalizeConviction(extracted?.convictionRating);
 
     const { valid: reportsValid, emptyPhases } = validateAnalystReports(extracted);

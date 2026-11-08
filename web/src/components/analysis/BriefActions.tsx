@@ -74,7 +74,7 @@ export function BriefActions({
             </span>
             <span className="text-[12px] leading-relaxed">
               Conviction is {blockedLabel}. Only BUY or STRONG_BUY may draft a plan; HOLD,
-              UNDERWEIGHT, SELL, and REVIEW cannot create proposals.
+              SELL, STRONG_SELL, and REVIEW cannot create proposals.
             </span>
           </span>
         )}

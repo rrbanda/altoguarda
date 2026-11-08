@@ -13,6 +13,7 @@ interface Props {
   selectedId: number | null;
   onSelect: (id: number) => void;
   defaultExpanded?: boolean;
+  preferredSetups?: string[];
 }
 
 const STAGE_CLASS: Record<string, string> = {
@@ -28,6 +29,7 @@ export function PipelineRailSection({
   selectedId,
   onSelect,
   defaultExpanded = true,
+  preferredSetups,
 }: Props) {
   const [expanded, setExpanded] = useState(defaultExpanded);
 
@@ -62,6 +64,7 @@ export function PipelineRailSection({
               candidate={c}
               isSelected={selectedId === c.id}
               onClick={() => onSelect(c.id)}
+              preferredSetups={preferredSetups}
             />
           ))}
         </div>

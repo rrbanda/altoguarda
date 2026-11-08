@@ -88,8 +88,8 @@ function ConvictionBadge({ rating }: { rating: string }) {
     STRONG_BUY: { bg: "bg-emerald-600/20", text: "text-emerald-500", label: "Strong Buy" },
     BUY: { bg: "bg-emerald-500/15", text: "text-emerald-400", label: "Buy" },
     HOLD: { bg: "bg-amber-500/15", text: "text-amber-400", label: "Hold" },
-    UNDERWEIGHT: { bg: "bg-orange-500/15", text: "text-orange-400", label: "Underweight" },
-    SELL: { bg: "bg-red-500/20", text: "text-red-500", label: "Sell" },
+    SELL: { bg: "bg-orange-500/15", text: "text-orange-400", label: "Sell" },
+    STRONG_SELL: { bg: "bg-red-500/20", text: "text-red-500", label: "Strong Sell" },
   };
 
   const c = config[rating.toUpperCase()] ?? { bg: "bg-muted", text: "text-muted-foreground", label: rating };

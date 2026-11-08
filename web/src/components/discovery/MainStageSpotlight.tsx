@@ -4,9 +4,13 @@ import useSWR from "swr";
 import Link from "next/link";
 import {
   ArrowRight, AlertTriangle, Sunrise, ShieldAlert, Eye, Bell,
+  Zap, TrendingUp, Shield,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fetcher } from "@/lib/api/fetcher";
+import { useRegimeStrategy } from "@/lib/hooks/use-regime-strategy";
+
+const STRATEGY_ICONS: Record<string, typeof Zap> = { Zap, TrendingUp, Shield };
 
 type BriefingAction = "PROMOTE" | "ADVANCE" | "SET_ALERT" | "REVIEW" | "DEMOTE" | "REJECT" | "WATCH_EARNINGS";
 type BriefingUrgency = "NOW" | "TODAY" | "WATCH";
@@ -84,6 +88,7 @@ interface Props {
 }
 
 export function MainStageSpotlight({ onPromote, onSelect }: Props) {
+  const { data: rsData } = useRegimeStrategy();
   const { data: briefing, isLoading: briefingLoading } = useSWR<DiscoverBriefingResponse>(
     "/api/discover/briefing", fetcher,
     { refreshInterval: 0, revalidateOnFocus: false, dedupingInterval: 60_000 }
@@ -107,11 +112,18 @@ export function MainStageSpotlight({ onPromote, onSelect }: Props) {
     <div className="space-y-6 p-5">
       {/* Header */}
       <div className="flex items-center gap-3">
-        <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-accent/15 text-accent">
-          <Sunrise className="h-5 w-5" />
-        </span>
+        {(() => {
+          const StratIcon = STRATEGY_ICONS[rsData?.strategyIcon ?? ""] ?? Sunrise;
+          return (
+            <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-accent/15 text-accent">
+              <StratIcon className="h-5 w-5" />
+            </span>
+          );
+        })()}
         <div>
-          <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-accent">Start here</p>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-accent">
+            {rsData?.strategyName ? `${rsData.strategyName}` : "Start here"}
+          </p>
           {briefing ? (
             <>
               <p className="text-sm font-semibold tracking-tight">{briefing.headline}</p>
@@ -120,7 +132,9 @@ export function MainStageSpotlight({ onPromote, onSelect }: Props) {
           ) : briefingLoading ? (
             <div className="mt-1 h-4 w-48 animate-shimmer rounded bg-muted/30" />
           ) : (
-            <p className="text-sm text-muted-foreground">Select a candidate from the pipeline rail to view details.</p>
+            <p className="text-sm text-muted-foreground">
+              {rsData?.strategyTagline ?? "Select a candidate from the pipeline rail to view details."}
+            </p>
           )}
         </div>
       </div>

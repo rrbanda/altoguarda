@@ -17,6 +17,9 @@ import { RejectReasonModal } from "./RejectReasonModal";
 import { DiscoverCommandBar } from "./DiscoverCommandBar";
 import { PipelineRail } from "./PipelineRail";
 import { MainStage } from "./MainStage";
+import { RegimeBanner } from "./RegimeBanner";
+import { StrategyHeader } from "./StrategyHeader";
+import { StrategySwitchPanel } from "./StrategySwitchPanel";
 
 export function DiscoverDesk() {
   const { regime, isLoading: regimeLoading } = useMarketRegime();
@@ -27,6 +30,7 @@ export function DiscoverDesk() {
   const { trigger: triggerReject } = useRejectCandidate();
 
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [switchOpen, setSwitchOpen] = useState(false);
   const [rejectTarget, setRejectTarget] = useState<{ id: number; symbol: string } | null>(null);
   const [scanId, setScanId] = useState<string | null>(null);
   const [preparing, setPreparing] = useState(false);
@@ -76,6 +80,19 @@ export function DiscoverDesk() {
     }, scan.error ? 5000 : 3500);
     return () => clearTimeout(t);
   }, [scanId, scan.isComplete, scan.error, scan.lastCompleteSummary, mutate]);
+
+  async function handleStrategySwitch(strategyId: string) {
+    const resp = await fetch("/api/settings/trading-plan", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ strategy: strategyId }),
+    });
+    if (!resp.ok) throw new Error("Failed to switch strategy");
+    void mutate();
+    void globalMutate("/api/discover/regime-strategy");
+    void globalMutate("/api/proposals");
+    void globalMutate("/api/settings/trading-plan");
+  }
 
   async function handleRefresh() {
     if (refreshing) return;
@@ -229,12 +246,31 @@ export function DiscoverDesk() {
     <div className="discover-desk">
       <div className="discover-atmosphere" />
 
+      <div className="px-4 pt-2">
+        <StrategyHeader
+          switchOpen={switchOpen}
+          onToggleSwitch={() => setSwitchOpen(!switchOpen)}
+        />
+
+        {switchOpen && (
+          <StrategySwitchPanel
+            candidates={[...watchlist, ...onDeck, ...actionable]}
+            onSwitch={handleStrategySwitch}
+            onClose={() => setSwitchOpen(false)}
+          />
+        )}
+      </div>
+
       <DiscoverCommandBar
         regime={regime}
         counts={counts}
         refreshing={refreshing}
         onRefresh={handleRefresh}
       />
+
+      <div className="px-4 pt-1">
+        <RegimeBanner />
+      </div>
 
       <div className="discover-desk__body">
         <PipelineRail

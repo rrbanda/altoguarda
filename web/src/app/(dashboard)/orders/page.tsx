@@ -28,14 +28,13 @@ function statusBadgeColor(status: OrderStatus): string {
   switch (status) {
     case "FILLED":
       return "bg-profit/10 text-profit";
-    case "ACKNOWLEDGED":
-    case "SUBMITTED":
+    case "ACCEPTED":
       return "bg-blue-500/10 text-blue-500";
     case "PENDING_NEW":
     case "PARTIALLY_FILLED":
       return "bg-amber-500/10 text-amber-500";
     case "REJECTED":
-    case "CANCELLED":
+    case "CANCELED":
     case "FAILED":
       return "bg-loss/10 text-loss";
     case "EXPIRED":
@@ -95,8 +94,7 @@ function groupOrdersByBracket(orders: Order[]): Order[][] {
 
 const ACTIVE_STATUSES: OrderStatus[] = [
   "PENDING_NEW",
-  "SUBMITTED",
-  "ACKNOWLEDGED",
+  "ACCEPTED",
   "PARTIALLY_FILLED",
 ];
 
@@ -108,7 +106,7 @@ function filterOrders(orders: Order[], tab: string): Order[] {
       return orders.filter((o) => o.status === "FILLED");
     case "Cancelled":
       return orders.filter((o) =>
-        o.status === "CANCELLED" || o.status === "REJECTED" || o.status === "EXPIRED" || o.status === "FAILED"
+        o.status === "CANCELED" || o.status === "REJECTED" || o.status === "EXPIRED" || o.status === "FAILED"
       );
     default:
       return orders;

@@ -15,6 +15,20 @@
       "when": 1793578677366,
       "tag": "0001_chilly_onslaught",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1794102488976,
+      "tag": "0002_small_scrambler",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1794200000000,
+      "tag": "0012_strategy_on_proposals",
+      "breakpoints": true
     }
   ]
 }

@@ -16,6 +16,20 @@ export interface AnalysisPositionFact {
   targetPrice: number | string | null;
 }
 
+export interface AnalysisStrategyContext {
+  name: string;
+  preferredSetups: string[];
+  riskPreset: Record<string, number>;
+  regimeGuidance?: string;
+}
+
+export interface AnalysisTraderContext {
+  experienceLevel: string;
+  capitalAmount: number;
+  riskAppetite: string;
+  tradingGoal: string;
+}
+
 export interface AnalysisPromptInput {
   symbol: string;
   hasExistingPosition: boolean;
@@ -26,6 +40,8 @@ export interface AnalysisPromptInput {
   pastLessons?: string;
   portfolioContext: string;
   regimeContext: string;
+  strategyContext?: AnalysisStrategyContext;
+  traderProfile?: AnalysisTraderContext;
 }
 
 export function isAnalysisSkillLoad(toolName: string, preview: string): boolean {
@@ -72,6 +88,34 @@ export function buildAnalysisUserPrompt(input: AnalysisPromptInput): string {
 
   lines.push("", "## Portfolio context", input.portfolioContext.trim());
   lines.push("", "## Server regime snapshot", input.regimeContext.trim());
+
+  if (input.strategyContext) {
+    const sc = input.strategyContext;
+    const riskLines = [
+      sc.riskPreset.maxPositions != null ? `max ${sc.riskPreset.maxPositions} positions` : null,
+      sc.riskPreset.riskPctRiskOn != null ? `${sc.riskPreset.riskPctRiskOn}% risk per trade (risk-on)` : null,
+      sc.riskPreset.minRewardToRisk != null ? `min ${sc.riskPreset.minRewardToRisk}:1 R:R` : null,
+    ].filter(Boolean).join(", ");
+    lines.push(
+      "",
+      "## Active strategy",
+      `Strategy: ${sc.name}`,
+      `Preferred setups: ${sc.preferredSetups.join(", ")}`,
+    );
+    if (riskLines) lines.push(`Risk parameters: ${riskLines}`);
+    if (sc.regimeGuidance) lines.push(`Regime guidance: ${sc.regimeGuidance}`);
+    lines.push("Weight your analysis toward these setup types and risk parameters.");
+  }
+
+  if (input.traderProfile) {
+    const tp = input.traderProfile;
+    lines.push(
+      "",
+      "## Trader profile",
+      `Experience: ${tp.experienceLevel}. Capital: $${tp.capitalAmount.toLocaleString()}. Risk appetite: ${tp.riskAppetite}. Goal: ${tp.tradingGoal}.`,
+      "Calibrate position sizing, risk commentary, and complexity of the analysis to this profile.",
+    );
+  }
 
   const lessons = input.pastLessons?.trim();
   lines.push(

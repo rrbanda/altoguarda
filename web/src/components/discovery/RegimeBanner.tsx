@@ -31,11 +31,13 @@ export function RegimeBanner() {
       </div>
       <div className="flex items-center gap-4 text-xs text-muted-foreground">
         <span>Min score: {data.minBaseScore}</span>
-        <span>
-          Setups: {data.preferredSetupTypes.join(", ")}
-        </span>
         <span>Max new: {data.maxNewCandidates}</span>
       </div>
+      {data.regimeGuidance && (
+        <p className="mt-1.5 text-[11px] text-muted-foreground/80 leading-relaxed line-clamp-1">
+          {data.regimeGuidance}
+        </p>
+      )}
     </div>
   );
 }

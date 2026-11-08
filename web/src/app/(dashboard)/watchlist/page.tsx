@@ -41,6 +41,7 @@ import type {
   WatchlistSource,
   SetupType,
 } from "@/types/trading";
+import { useRegimeStrategy } from "@/lib/hooks/use-regime-strategy";
 
 /* ── DB → UI mapper ─────────────────────────────────────────────── */
 
@@ -312,6 +313,8 @@ function WatchlistFormDialog({
 /* ── Page ─────────────────────────────────────────────────────────── */
 
 export default function WatchlistPage() {
+  const { data: rsData } = useRegimeStrategy();
+  const preferredSetups = rsData?.preferredSetupTypes;
   const { data, error, isLoading, mutate } = useWatchlist();
   const addMutation = useAddToWatchlist();
   const updateMutation = useUpdateWatchlistItem();
@@ -518,18 +521,25 @@ export default function WatchlistPage() {
 
                   {/* Setup */}
                   <td className="px-4 py-3">
-                    {item.setupType ? (
-                      <span
-                        className={cn(
-                          "rounded-md px-2 py-0.5 text-xs font-semibold",
-                          setupBadgeColor(item.setupType)
-                        )}
-                      >
-                        {item.setupType}
-                      </span>
-                    ) : (
-                      <span className="text-muted-foreground">&ndash;</span>
-                    )}
+                    <div className="flex items-center gap-1.5">
+                      {item.setupType ? (
+                        <span
+                          className={cn(
+                            "rounded-md px-2 py-0.5 text-xs font-semibold",
+                            setupBadgeColor(item.setupType)
+                          )}
+                        >
+                          {item.setupType}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">&ndash;</span>
+                      )}
+                      {preferredSetups && item.setupType && !preferredSetups.includes(item.setupType) && (
+                        <span className="rounded px-1 py-0 text-[8px] font-medium bg-amber-500/10 text-amber-500">
+                          Off-strategy
+                        </span>
+                      )}
+                    </div>
                   </td>
 
                   {/* Price */}

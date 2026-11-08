@@ -282,7 +282,7 @@ export interface SubmitOrderResult {
   success: boolean;
   brokerOrderId?: string;
   clientOrderId: string;
-  status: "SUBMITTED" | "FAILED" | "UNKNOWN" | "CONFIRMATION_REQUIRED";
+  status: "ACCEPTED" | "FAILED" | "UNKNOWN" | "CONFIRMATION_REQUIRED";
   confirmationMessage?: string;
   confirmationReplyId?: string;
   error?: string;

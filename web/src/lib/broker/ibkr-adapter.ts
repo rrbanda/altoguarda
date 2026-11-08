@@ -499,12 +499,12 @@ export class IBKRAdapter implements BrokerAdapter {
       {
         success: true,
         clientOrderId: payload.stopLoss.clientOrderId,
-        status: "SUBMITTED",
+        status: "ACCEPTED",
       },
       {
         success: true,
         clientOrderId: payload.takeProfit.clientOrderId,
-        status: "SUBMITTED",
+        status: "ACCEPTED",
       },
     ];
   }
@@ -627,7 +627,7 @@ export class IBKRAdapter implements BrokerAdapter {
         success: true,
         brokerOrderId: first.order_id,
         clientOrderId,
-        status: "SUBMITTED",
+        status: "ACCEPTED",
       };
     }
 

@@ -53,6 +53,10 @@ import {
 import { getBroker } from "@/lib/broker";
 import type { Bar } from "@/lib/broker/types";
 import type { RegimeAssessment } from "@/app/api/market/regime/route";
+import { getResolvedConfig } from "@/lib/services/trading-plan-service";
+import { isProfileComplete } from "@/lib/trader-profile";
+import { getTemplateById } from "@/lib/strategy-templates";
+import type { ThresholdProfile } from "@/lib/threshold-profile";
 import {
   createScanStream,
   pushScanEvent,
@@ -67,6 +71,8 @@ import {
   parseEnrichmentResult,
   resolveCandidateExplanation,
   type AgentEnrichmentResult,
+  type EnrichmentStrategyContext,
+  type EnrichmentTraderContext,
 } from "@/lib/services/candidate-enrichment";
 
 function hermesApiUrl() {
@@ -297,6 +303,29 @@ async function runScanPipeline(
   const pipelineStart = Date.now();
   const broker = getBroker();
 
+  let strategyCtx: EnrichmentStrategyContext | undefined;
+  let traderCtx: EnrichmentTraderContext | undefined;
+  let thresholds: ThresholdProfile | undefined;
+  let planSymbols: string[] = [];
+  let planStrategy = "MOMENTUM_BREAKOUT";
+  try {
+    const resolved = await getResolvedConfig();
+    thresholds = resolved.thresholds;
+    planSymbols = resolved.plan?.symbols ?? [];
+    planStrategy = resolved.plan?.strategy ?? "MOMENTUM_BREAKOUT";
+    if (resolved.plan?.strategy) {
+      const tmpl = getTemplateById(resolved.plan.strategy);
+      strategyCtx = { name: tmpl.name, preferredSetups: tmpl.preferredSetups };
+    }
+    if (isProfileComplete(resolved.plan?.traderProfile)) {
+      traderCtx = {
+        experienceLevel: resolved.plan.traderProfile.experienceLevel,
+        capitalAmount: resolved.plan.traderProfile.capitalAmount,
+        riskAppetite: resolved.plan.traderProfile.riskAppetite,
+      };
+    }
+  } catch { /* proceed without strategy context */ }
+
   // ── STEP 2: Build universe + deterministic pre-filter ──
 
   // 2a. Build universe — emit immediately so UI shows stock chips
@@ -312,33 +341,56 @@ async function runScanPipeline(
 
   pushScanEvent(scanId, {
     event: "scan.phase",
-    data: { phase: "universe", message: marketOpen ? "Fetching market movers and most active stocks..." : "Building fallback universe (market closed)..." },
+    data: {
+      phase: "universe",
+      message: planSymbols.length > 0
+        ? `Scanning ${planSymbols.length} symbols from your trading plan...`
+        : marketOpen
+          ? "Fetching market movers and most active stocks..."
+          : "Building universe from strategy template (market closed)...",
+    },
   });
 
-  const universe = await buildCandidateUniverse();
-  // Re-score every active pipeline name (not only today's movers) so quality
-  // floors and SEPA breaks can invalidate stuck junk like pennies / absurd pivots.
+  const universe = await buildCandidateUniverse(broker, {
+    symbols: planSymbols,
+    strategy: planStrategy,
+  });
+  // Reconcile active candidates with plan scope
   try {
     const activePipeline = await getActiveCandidates();
-    const seen = new Set(universe.stocks.map((s) => s.symbol.toUpperCase()));
-    const existingSymbols = activePipeline
-      .map((c) => c.symbol.toUpperCase())
-      .filter((sym) => !seen.has(sym));
-    const excluded = await filterExcludedAssets(existingSymbols, broker);
-    for (const sym of existingSymbols) {
-      if (excluded.has(sym)) continue;
-      seen.add(sym);
-      universe.stocks.push({
-        symbol: sym,
-        source: "existing",
-        sources: ["existing"],
-      });
-    }
-    if (excluded.size > 0) {
-      console.log(`[scan/${scanId}] Excluded ${excluded.size} non-stock existing candidates: ${[...excluded].join(", ")}`);
+    const planSet = new Set(planSymbols.map((s) => s.toUpperCase()));
+
+    if (planSymbols.length > 0) {
+      // Plan-scoped: invalidate candidates for symbols removed from plan
+      const outOfPlan = activePipeline
+        .map((c) => c.symbol.toUpperCase())
+        .filter((sym) => !planSet.has(sym));
+      if (outOfPlan.length > 0) {
+        await invalidateBrokenCandidates(outOfPlan, "removed_from_plan");
+        console.log(`[scan/${scanId}] Invalidated ${outOfPlan.length} out-of-plan candidates: ${outOfPlan.join(", ")}`);
+      }
+    } else {
+      // No plan: re-add existing active candidates for re-scoring
+      const seen = new Set(universe.stocks.map((s) => s.symbol.toUpperCase()));
+      const existingSymbols = activePipeline
+        .map((c) => c.symbol.toUpperCase())
+        .filter((sym) => !seen.has(sym));
+      const excluded = await filterExcludedAssets(existingSymbols, broker);
+      for (const sym of existingSymbols) {
+        if (excluded.has(sym)) continue;
+        seen.add(sym);
+        universe.stocks.push({
+          symbol: sym,
+          source: "existing",
+          sources: ["existing"],
+        });
+      }
+      if (excluded.size > 0) {
+        console.log(`[scan/${scanId}] Excluded ${excluded.size} non-stock existing candidates: ${[...excluded].join(", ")}`);
+      }
     }
   } catch (err) {
-    console.warn(`[scan/${scanId}] Could not merge active pipeline into universe:`, err);
+    console.warn(`[scan/${scanId}] Could not reconcile active pipeline:`, err);
   }
   console.log(
     `[scan/${scanId}] Universe: ${universe.stocks.length} candidates ` +
@@ -453,7 +505,15 @@ async function runScanPipeline(
       continue;
     }
 
-    const result = runPreFilter(stock.symbol, bars, spyBars, null);
+    const result = runPreFilter(stock.symbol, bars, spyBars, null, {
+      ...(thresholds ? {
+        minSwingPrice: thresholds.minSwingPrice,
+        minAvgVolume50: thresholds.minAvgVolume50,
+        earningsBlackoutDays: thresholds.earningsBlackoutDays,
+        sepaPassThreshold: thresholds.sepaPassThreshold,
+      } : {}),
+      strategyId: planStrategy,
+    });
     preFilterResults.push(result);
 
     if (!result.passes) {
@@ -496,6 +556,12 @@ async function runScanPipeline(
     for (const sym of existingSymbols) {
       const pf = bySymbol.get(sym);
       const bars = barsMap.get(sym) ?? [];
+      const invalidationOverrides = thresholds ? {
+        rsCliff: thresholds.rsCliff,
+        minSwingPrice: thresholds.minSwingPrice,
+        minAvgVolume50: thresholds.minAvgVolume50,
+        sepaPassThreshold: thresholds.sepaPassThreshold,
+      } : undefined;
       if (!pf || bars.length < 50) {
         const decision = evaluateInvalidation({
           symbol: sym,
@@ -506,6 +572,8 @@ async function runScanPipeline(
           isExistingCandidate: true,
           preFilterPassed: false,
           insufficientHistory: !pf || bars.length < 50,
+          overrides: invalidationOverrides,
+          strategyId: planStrategy,
         });
         decisions.push(decision);
         if (decision.invalidate) toInvalidate.push(sym);
@@ -519,6 +587,8 @@ async function runScanPipeline(
         relativeStrength: pf.relativeStrength,
         isExistingCandidate: true,
         preFilterPassed: pf.passes,
+        overrides: invalidationOverrides,
+        strategyId: planStrategy,
       });
       decisions.push(decision);
       if (decision.invalidate) toInvalidate.push(sym);
@@ -708,7 +778,7 @@ async function runScanPipeline(
           pivotPrice: pivot?.pivotPrice,
           distanceToPivotPct: pivot?.distanceToPivotPct,
           volumeSignal,
-        });
+        }, strategyCtx, traderCtx);
         consecutiveAgentTimeouts = 0;
       } catch (err) {
         if (isAgentTimeoutError(err)) {
@@ -752,11 +822,14 @@ async function runScanPipeline(
     );
 
     const multiScan = (universeStock?.sources.length ?? 0) > 1;
+    const candidateSetupType = agentResult?.setupType ?? "SEPA";
     const compositeScore = computeCompositeScore(
       pf.baseScore.totalBaseScore,
       tvPoints,
       fundPoints,
-      multiScan
+      multiScan,
+      candidateSetupType,
+      planStrategy,
     );
 
     // Prefer agent pivot only when within the actionable distance floor;
@@ -782,6 +855,14 @@ async function runScanPipeline(
       earningsDays: agentResult?.earningsDays ?? null,
       priceBelowSma50: pf.price < pf.sma50,
       failedBreakout: false,
+      overrides: thresholds ? {
+        actionableScoreGate: thresholds.actionableScoreGate,
+        settingUpScoreGate: thresholds.settingUpScoreGate,
+        earlyStageScoreGate: thresholds.earlyStageScoreGate,
+      } : undefined,
+      strategyId: planStrategy,
+      setupType: candidateSetupType,
+      priceBelowSma200: pf.sma200 > 0 && pf.price < pf.sma200,
     });
 
     // Always keep SEPA-qualified names in the pipeline; enrichment upgrades the card.
@@ -973,10 +1054,12 @@ async function enrichWithAgent(
     pivotPrice?: number;
     distanceToPivotPct?: number | null;
     volumeSignal?: string;
-  }
+  },
+  strategy?: EnrichmentStrategyContext,
+  trader?: EnrichmentTraderContext,
 ): Promise<AgentEnrichmentResult | null> {
   const sym = pf.symbol;
-  const prompt = buildEnrichmentPrompt(pf, regime, pivotCtx);
+  const prompt = buildEnrichmentPrompt(pf, regime, pivotCtx, strategy, trader);
 
   const ac = new AbortController();
   const timeout = AbortSignal.timeout(PER_STOCK_TIMEOUT_MS);

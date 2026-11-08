@@ -23,7 +23,7 @@ export type AnalysisRunStatus =
   | "RUNNING"
   | "COMPLETED"
   | "FAILED"
-  | "CANCELLED"
+  | "CANCELED"
   | "REVIEW";
 
 export async function createAnalysisRun(input: {

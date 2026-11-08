@@ -218,3 +218,11 @@ mcp_servers:
     env:
       MCP_TRANSPORT: stdio
       SEC_USER_AGENT: "altoguarda-paper admin@example.com"
+  dashboard-mcp:
+    command: /sandbox/dashboard-mcp/.venv/bin/python
+    args:
+      - -m
+      - mcp_server.server
+    cwd: /sandbox/dashboard-mcp
+    env:
+      MCP_TRANSPORT: stdio

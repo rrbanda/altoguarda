@@ -4,6 +4,8 @@ import { listProposals } from "@/lib/services/proposal-service";
 import { getUnreadAlertCount } from "@/lib/services/alert-service";
 import { getControls } from "@/lib/services/trading-controls";
 import { computeDiscoverFunnel } from "@/lib/services/discover-funnel";
+import { getTradingPlan } from "@/lib/services/trading-plan-service";
+import { isProfileComplete } from "@/lib/trader-profile";
 import { db } from "@/lib/db";
 import { sql } from "drizzle-orm";
 
@@ -26,7 +28,7 @@ export async function GET() {
     timeOfDay = "after_hours";
   }
 
-  const [proposalList, alertCount, controls, funnel, positionCount] =
+  const [proposalList, alertCount, controls, funnel, positionCount, tradingPlan] =
     await Promise.all([
       listProposals({ status: "PENDING" }).catch(() => []),
       getUnreadAlertCount().catch(() => 0),
@@ -41,9 +43,17 @@ export async function GET() {
           return Number((rows as Record<string, unknown>[])[0]?.c ?? 0);
         })
         .catch(() => 0),
+      getTradingPlan().catch(() => null),
     ]);
 
   const regime = controls?.regime ?? "UNKNOWN";
+
+  const hasTradingPlan =
+    tradingPlan !== null &&
+    tradingPlan.id !== "" &&
+    tradingPlan.symbols.length > 0;
+
+  const hasTraderProfile = tradingPlan !== null && isProfileComplete(tradingPlan.traderProfile);
 
   return NextResponse.json({
     timeOfDay,
@@ -54,6 +64,8 @@ export async function GET() {
     lastScanAgeMinutes: null,
     regime,
     criticalAlerts: alertCount,
+    hasTradingPlan,
+    hasTraderProfile,
   });
 }
 

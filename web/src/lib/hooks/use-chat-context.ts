@@ -12,10 +12,14 @@ export interface ChatContext {
   lastScanAgeMinutes: number | null;
   regime: string;
   criticalAlerts: number;
+  hasTradingPlan: boolean;
+  hasTraderProfile: boolean;
 }
 
 export function useChatContext() {
   return useSWR<ChatContext>("/api/chat/context", fetcher, {
     refreshInterval: 30_000,
+    keepPreviousData: true,
+    revalidateOnFocus: false,
   });
 }

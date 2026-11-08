@@ -25,7 +25,14 @@ import {
   Clock,
   FileText,
   Bell,
+  User,
 } from "lucide-react";
+import useSWR from "swr";
+import { fetcher } from "@/lib/api/fetcher";
+import { ProfileSummary } from "@/components/overview/ProfileSummary";
+import { StrategyCard } from "@/components/overview/StrategyCard";
+import { StrategySetupWizard } from "@/components/setup/StrategySetupWizard";
+import { useSetupStatus } from "@/lib/hooks/use-setup-status";
 
 function num(v: unknown): number {
   if (typeof v === "number") return v;
@@ -37,6 +44,7 @@ function num(v: unknown): number {
 }
 
 export default function OverviewPage() {
+  const { isComplete: setupComplete, isLoading: setupLoading } = useSetupStatus();
   const { data: account, isLoading: accountLoading } = useAccount();
   const { data: posData, isLoading: posLoading } = usePositions();
   const { data: trackedData } = useTrackedPositions("OPEN");
@@ -51,6 +59,11 @@ export default function OverviewPage() {
     limit: 1,
   });
   const { data: quotesData } = useQuotes(["SPY", "QQQ"]);
+  const { data: profileData } = useSWR<{ warnings: string[] }>(
+    "/api/profile",
+    fetcher,
+    { refreshInterval: 60_000, revalidateOnFocus: false }
+  );
 
   const isLoading =
     accountLoading && !account ||
@@ -299,15 +312,34 @@ export default function OverviewPage() {
       });
     }
 
+    const profileWarnings = profileData?.warnings ?? [];
+    for (const w of profileWarnings) {
+      items.push({
+        id: `profile-${w.slice(0, 20)}`,
+        severity: "info",
+        type: "profile_warning",
+        icon: User,
+        title: w,
+        subtitle: "From your trader profile thresholds",
+        actionHref: "/settings",
+      });
+    }
+
     const order = { critical: 0, warning: 1, info: 2 } as const;
     items.sort((a, b) => order[a.severity] - order[b.severity]);
 
     return items.slice(0, 8);
-  }, [rawBreakers, mergedPositions, pendingProposals, unacknowledgedAlerts]);
+  }, [rawBreakers, mergedPositions, pendingProposals, unacknowledgedAlerts, profileData]);
 
   /* ── Latest reflection ───────────────────────────────── */
 
   const latestRef = reflectionsData?.reflections?.[0];
+
+  /* ── Setup gate — show wizard for unconfigured users ── */
+
+  if (!setupLoading && !setupComplete) {
+    return <StrategySetupWizard />;
+  }
 
   /* ── Loading ─────────────────────────────────────────── */
 
@@ -354,6 +386,11 @@ export default function OverviewPage() {
           positionCount={mergedPositions.length}
           pendingCount={pendingCount}
         />
+      </div>
+
+      <div className="px-4 pt-4 lg:px-6 lg:pt-6 space-y-3">
+        <ProfileSummary />
+        <StrategyCard />
       </div>
 
       <CommandCenter

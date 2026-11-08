@@ -14,6 +14,17 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { positions as positionsTable } from "@/db/schema";
 import { eq } from "drizzle-orm";
+import {
+  getTradingPlan,
+  upsertTradingPlan,
+} from "@/lib/services/trading-plan-service";
+import { createProposal } from "@/lib/services/proposal-service";
+import {
+  computePositionSize,
+  type RiskConfig,
+} from "@/lib/services/risk-engine";
+import { getLatestConfig } from "@/lib/services/config-reader";
+import { getCurrentRegime } from "@/lib/services/regime-classifier";
 
 export const agentTools = {
   get_portfolio: tool({
@@ -321,10 +332,12 @@ export const agentTools = {
       const mapped = (items as Array<Record<string, unknown>>).map((w) => ({
         id: w.id,
         symbol: w.symbol,
-        pivotPrice: w.pivotPrice,
+        setupType: w.setupType ?? null,
+        buyPoint: w.buyPoint ?? null,
+        alertPrice: w.alertPrice ?? null,
         currentPrice: w.currentPrice ?? null,
-        distanceToPivotPct: w.distanceToPivotPct ?? null,
-        alertActive: w.alertActive ?? false,
+        distancePct: w.distancePct ?? null,
+        status: w.status ?? "MONITORING",
         notes: w.notes ?? null,
       }));
       return {
@@ -334,6 +347,66 @@ export const agentTools = {
           mapped.length === 0
             ? "Watchlist is empty."
             : `${mapped.length} symbol${mapped.length > 1 ? "s" : ""} on watchlist.`,
+      };
+    },
+  }),
+
+  add_to_watchlist: tool({
+    description:
+      "Add a stock symbol to the user's watchlist with optional buy point, alert price, and notes. Use when the user asks to watch a stock, add it to their watchlist, or track a setup.",
+    inputSchema: z.object({
+      symbol: z.string().describe("Stock ticker symbol (e.g. AAPL, NVDA)"),
+      buyPoint: z.number().optional().describe("Buy point / pivot price level"),
+      alertPrice: z.number().optional().describe("Price level to trigger an alert"),
+      setupType: z.string().optional().describe("Setup type: VCP, PULLBACK, BREAKOUT, RS_LEADER, SEPA"),
+      notes: z.string().optional().describe("Notes about why this is on the watchlist"),
+    }),
+    execute: async ({ symbol, buyPoint, alertPrice, setupType, notes }) => {
+      const { addToWatchlist } = await import("@/lib/services/watchlist-service");
+      const item = await addToWatchlist({
+        symbol: symbol.toUpperCase(),
+        buyPoint,
+        alertPrice: alertPrice ?? buyPoint,
+        setupType,
+        notes,
+        source: "MANUAL",
+      });
+      return {
+        added: true,
+        symbol: symbol.toUpperCase(),
+        id: item.id,
+        buyPoint: buyPoint ?? null,
+        alertPrice: alertPrice ?? buyPoint ?? null,
+        setupType: setupType ?? null,
+        summary: `${symbol.toUpperCase()} added to watchlist${buyPoint ? ` with buy point at $${buyPoint}` : ""}.`,
+      };
+    },
+  }),
+
+  remove_from_watchlist: tool({
+    description:
+      "Remove a stock symbol from the user's watchlist. Use when the user asks to remove a stock from their watchlist or stop watching it.",
+    inputSchema: z.object({
+      symbol: z.string().describe("Stock ticker symbol to remove (e.g. AAPL, NVDA)"),
+    }),
+    execute: async ({ symbol }) => {
+      const { listWatchlist, removeFromWatchlist } = await import("@/lib/services/watchlist-service");
+      const items = await listWatchlist();
+      const match = (items as Array<{ id: number; symbol: string }>).find(
+        (w) => w.symbol === symbol.toUpperCase()
+      );
+      if (!match) {
+        return {
+          removed: false,
+          symbol: symbol.toUpperCase(),
+          summary: `${symbol.toUpperCase()} is not on the watchlist.`,
+        };
+      }
+      await removeFromWatchlist(match.id);
+      return {
+        removed: true,
+        symbol: symbol.toUpperCase(),
+        summary: `${symbol.toUpperCase()} removed from watchlist.`,
       };
     },
   }),
@@ -425,6 +498,146 @@ export const agentTools = {
     },
   }),
 
+  get_trading_plan: tool({
+    description:
+      "Get the user's current trading plan including their symbol watchlist, strategy type, and risk parameter overrides.",
+    inputSchema: z.object({}),
+    execute: async () => {
+      const plan = await getTradingPlan();
+      return {
+        name: plan.name,
+        strategy: plan.strategy,
+        symbols: plan.symbols,
+        symbolCount: plan.symbols.length,
+        riskOverrides: plan.riskOverrides,
+        notes: plan.notes,
+        updatedAt: plan.updatedAt.toISOString(),
+      };
+    },
+  }),
+
+  update_trading_plan: tool({
+    description:
+      "Update the user's trading plan. Can set strategy, symbols, risk overrides, or trader profile. Symbols must be 1-5 uppercase letters, max 50.",
+    inputSchema: z.object({
+      strategy: z
+        .string()
+        .optional()
+        .describe("Strategy template ID: MOMENTUM_BREAKOUT, TREND_PULLBACK, CONSERVATIVE_RS, or CUSTOM."),
+      symbols: z
+        .array(z.string())
+        .optional()
+        .describe("Full list of symbols to set (replaces existing). Use uppercase tickers like AAPL, NVDA, QQQ."),
+      riskOverrides: z
+        .record(z.string(), z.unknown())
+        .optional()
+        .describe("Risk parameter overrides. Keys: maxPositions, maxTradeRiskPct, minRewardToRisk, etc."),
+      traderProfile: z
+        .object({
+          experienceLevel: z.enum(["BEGINNER", "INTERMEDIATE", "ADVANCED"]).optional(),
+          capitalAmount: z.number().optional(),
+          riskAppetite: z.enum(["CONSERVATIVE", "MODERATE", "AGGRESSIVE"]).optional(),
+          tradingGoal: z.enum(["LEARN", "GROW", "INCOME", "COMPOUND"]).optional(),
+          annualReturnTarget: z.number().optional(),
+          maxAcceptableLossPct: z.number().optional(),
+          completedAt: z.string().optional(),
+        })
+        .optional()
+        .describe("Trader profile: experience, capital, risk appetite, and goal."),
+      notes: z.string().optional().describe("Optional notes about the trading plan."),
+    }),
+    execute: async ({ strategy, symbols, riskOverrides, traderProfile, notes }) => {
+      const plan = await upsertTradingPlan({
+        strategy,
+        symbols,
+        riskOverrides: riskOverrides as Record<string, unknown> | undefined,
+        traderProfile: traderProfile as Record<string, unknown> | undefined,
+        notes,
+      });
+      return {
+        updated: true,
+        strategy: plan.strategy,
+        name: plan.name,
+        symbols: plan.symbols,
+        symbolCount: plan.symbols.length,
+        riskOverrides: plan.riskOverrides,
+      };
+    },
+  }),
+
+  draft_proposal: tool({
+    description:
+      "Create a trade proposal for a stock. Runs through the risk gate (15 checks) returning ALLOW, BLOCK, or REQUIRES_REVIEW. Position size is computed automatically. The user must explicitly approve before any order is placed.",
+    inputSchema: z.object({
+      symbol: z.string().describe("Stock ticker symbol (e.g., AAPL, NVDA)."),
+      side: z.enum(["BUY", "SELL"]).describe("Trade direction."),
+      setupType: z.string().describe("Setup type: VCP, PULLBACK, BREAKOUT, RS_LEADER, SEPA, PEAD."),
+      entryPrice: z.number().describe("Entry price level."),
+      stopPrice: z.number().describe("Stop-loss price level."),
+      targetPrice: z.number().describe("Profit target price level."),
+      rationale: z.string().optional().describe("Why this trade? Brief thesis."),
+      catalyst: z.string().optional().describe("What catalyst triggers entry?"),
+    }),
+    execute: async ({ symbol, side, setupType, entryPrice, stopPrice, targetPrice, rationale, catalyst }) => {
+      const { getBroker } = await import("@/lib/broker");
+      const broker = getBroker();
+      const [balances, regimeData, configData] = await Promise.all([
+        broker.getBalances(),
+        getCurrentRegime(),
+        getLatestConfig(),
+      ]);
+
+      const planData = await getTradingPlan();
+      const config: RiskConfig = {
+        ...configData.config,
+        ...(planData.riskOverrides as Partial<RiskConfig>),
+      };
+
+      const sizing = computePositionSize({
+        equity: balances.equity,
+        entryPrice,
+        stopPrice,
+        regime: regimeData.regime,
+        config,
+      });
+
+      const result = await createProposal({
+        symbol: symbol.toUpperCase(),
+        side,
+        setupType,
+        entryPrice,
+        stopPrice,
+        targetPrice,
+        quantity: sizing.quantity,
+        rationale,
+        catalyst,
+      });
+
+      const rewardToRisk =
+        entryPrice !== stopPrice
+          ? Math.abs(targetPrice - entryPrice) / Math.abs(entryPrice - stopPrice)
+          : 0;
+
+      return {
+        proposalId: result.proposalId,
+        symbol: symbol.toUpperCase(),
+        side,
+        setupType,
+        entryPrice,
+        stopPrice,
+        targetPrice,
+        quantity: sizing.quantity,
+        riskAmount: round2(sizing.riskAmount),
+        riskPct: round2(sizing.riskPct * 100),
+        rewardToRisk: round2(rewardToRisk),
+        riskGateDecision: result.riskGateDecision,
+        reasons: result.reasons,
+        regime: regimeData.regime,
+        equity: round2(balances.equity),
+      };
+    },
+  }),
+
   morning_briefing: tool({
     description:
       "Get the latest morning briefing content. Use when the user asks for a morning briefing, daily summary, or what happened overnight.",
@@ -450,6 +663,54 @@ export const agentTools = {
       }
     },
   }),
+
+  suggest_universe: tool({
+    description:
+      "Suggest a curated list of stocks for a trading strategy based on current market conditions, regime, and broker movers. Use during onboarding or when the user wants to refresh their trading universe.",
+    inputSchema: z.object({
+      strategy: z
+        .string()
+        .describe(
+          "Strategy template ID: MOMENTUM_BREAKOUT, TREND_PULLBACK, CONSERVATIVE_RS, or CUSTOM.",
+        ),
+    }),
+    execute: async ({ strategy }) => {
+      const baseUrl =
+        process.env.NEXTAUTH_URL ||
+        process.env.NEXT_PUBLIC_APP_URL ||
+        "http://localhost:3456";
+      try {
+        const res = await fetch(`${baseUrl}/api/universe/suggest`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Cookie: "auth-session=agent-internal",
+            "x-api-key": process.env.AGENT_API_KEY ?? "",
+          },
+          body: JSON.stringify({ strategy }),
+        });
+        if (!res.ok) {
+          return {
+            status: "error",
+            summary: `Universe suggestion failed (${res.status}).`,
+          };
+        }
+        const data = await res.json();
+        return {
+          symbols: data.symbols,
+          source: data.source,
+          regime: data.regime,
+          strategy: data.strategy,
+          summary: `Suggested ${data.symbols.length} stocks for ${data.strategy} (source: ${data.source}).`,
+        };
+      } catch (err) {
+        return {
+          status: "error",
+          summary: `Could not suggest universe: ${err instanceof Error ? err.message : "unknown error"}`,
+        };
+      }
+    },
+  }),
 };
 
 function round2(n: number): number {
@@ -458,3 +719,4 @@ function round2(n: number): number {
 function round1(n: number): number {
   return Math.round(n * 10) / 10;
 }
+

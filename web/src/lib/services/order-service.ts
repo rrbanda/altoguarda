@@ -120,11 +120,11 @@ export async function submitOrderWithWal(
 
     // 4. Transition order state
     if (result.success) {
-      await transitionOrder(payload.clientOrderId, "SUBMITTED", {
+      await transitionOrder(payload.clientOrderId, "ACCEPTED", {
         brokerOrderId: result.brokerOrderId,
       });
       await reconcileWalEntry(walId);
-      await emitEvent("order.submitted", {
+      await emitEvent("order.accepted", {
         clientOrderId: payload.clientOrderId,
         brokerOrderId: result.brokerOrderId,
         symbol: payload.symbol,
@@ -287,7 +287,7 @@ export async function submitBracketWithWal(params: {
     // Transition states
     for (const result of results) {
       if (result.success) {
-        await transitionOrder(result.clientOrderId, "SUBMITTED", {
+        await transitionOrder(result.clientOrderId, "ACCEPTED", {
           brokerOrderId: result.brokerOrderId,
         });
       }
@@ -343,9 +343,9 @@ export async function cancelOrder(clientOrderId: string): Promise<{ success: boo
     await writeWalResponse(walId, result as unknown as Record<string, unknown>);
 
     if (result.success) {
-      await transitionOrder(clientOrderId, "CANCELLED");
+      await transitionOrder(clientOrderId, "CANCELED");
       await reconcileWalEntry(walId);
-      await emitEvent("order.cancelled", {
+      await emitEvent("order.canceled", {
         clientOrderId,
         symbol: order.symbol,
       });
@@ -419,7 +419,7 @@ export async function replaceStopOrder(
   if (!stopOrder) return { success: false, error: "Stop order not found" };
   if (!stopOrder.brokerOrderId) return { success: false, error: "Stop order has no broker ID" };
 
-  if (stopOrder.status !== "SUBMITTED" && stopOrder.status !== "PARTIALLY_FILLED") {
+  if (stopOrder.status !== "ACCEPTED" && stopOrder.status !== "PARTIALLY_FILLED") {
     return { success: false, error: `Stop order is ${stopOrder.status}, cannot replace` };
   }
 
@@ -462,7 +462,7 @@ export async function replaceTargetOrder(
   if (!targetOrder) return { success: false, error: "Target order not found" };
   if (!targetOrder.brokerOrderId) return { success: false, error: "Target order has no broker ID" };
 
-  if (targetOrder.status !== "SUBMITTED" && targetOrder.status !== "PARTIALLY_FILLED") {
+  if (targetOrder.status !== "ACCEPTED" && targetOrder.status !== "PARTIALLY_FILLED") {
     return { success: false, error: `Target order is ${targetOrder.status}, cannot replace` };
   }
 

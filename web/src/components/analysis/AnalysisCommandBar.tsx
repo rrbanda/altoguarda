@@ -466,9 +466,9 @@ export function AnalysisCommandBar({
                             ? "#34d399"
                             : rating === "HOLD"
                               ? "#f59e0b"
-                              : rating === "SELL"
+                              : rating === "STRONG_SELL"
                                 ? "#ef4444"
-                                : rating === "UNDERWEIGHT"
+                                : rating === "SELL"
                                   ? "#f97316"
                                   : "#94a3b8",
                     }}

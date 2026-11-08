@@ -4,6 +4,7 @@ import useSWR from "swr";
 import { fetcher } from "@/lib/api/fetcher";
 import { PipelineRailSection } from "./PipelineRailSection";
 import type { DiscoverCandidate } from "@/lib/hooks/use-discover-pipeline";
+import { useRegimeStrategy } from "@/lib/hooks/use-regime-strategy";
 
 interface Props {
   actionable: DiscoverCandidate[];
@@ -29,6 +30,9 @@ export function PipelineRail({
   onSelect,
   scanElement,
 }: Props) {
+  const { data: rs } = useRegimeStrategy();
+  const preferredSetups = rs?.preferredSetupTypes;
+
   const { data: funnel } = useSWR<FunnelResponse>("/api/discover/funnel", fetcher, {
     refreshInterval: 0,
     revalidateOnFocus: false,
@@ -50,6 +54,7 @@ export function PipelineRail({
         selectedId={selectedId}
         onSelect={onSelect}
         defaultExpanded
+        preferredSetups={preferredSetups}
       />
       <PipelineRailSection
         stage="ON_DECK"
@@ -58,6 +63,7 @@ export function PipelineRail({
         selectedId={selectedId}
         onSelect={onSelect}
         defaultExpanded
+        preferredSetups={preferredSetups}
       />
       <PipelineRailSection
         stage="WATCHLIST"
@@ -66,6 +72,7 @@ export function PipelineRail({
         selectedId={selectedId}
         onSelect={onSelect}
         defaultExpanded={watchlist.length <= 8}
+        preferredSetups={preferredSetups}
       />
 
       {funnel && (

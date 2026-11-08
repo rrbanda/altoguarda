@@ -201,7 +201,7 @@ async function runAutoTradePipeline(
           conviction = run.convictionRating ?? "";
           break;
         }
-        if (run.status === "FAILED" || run.status === "CANCELLED") {
+        if (run.status === "FAILED" || run.status === "CANCELED") {
           finalStatus = run.status;
           break;
         }

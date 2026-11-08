@@ -3,6 +3,7 @@
 import { cn } from "@/lib/utils";
 import { CandidateCard } from "./CandidateCard";
 import type { DiscoverCandidate } from "@/lib/hooks/use-discover-pipeline";
+import { useRegimeStrategy } from "@/lib/hooks/use-regime-strategy";
 
 interface PipelineColumnProps {
   title: string;
@@ -39,6 +40,9 @@ export function PipelineColumn({
   emptyActionDisabled,
   accentClass,
 }: PipelineColumnProps) {
+  const { data: rs } = useRegimeStrategy();
+  const preferredSetups = rs?.preferredSetupTypes;
+
   return (
     <div className="flex flex-col min-h-0">
       {/* Column header — sticky */}
@@ -97,6 +101,7 @@ export function PipelineColumn({
             onDemote={stage !== "WATCHLIST" ? () => onDemote(c.id) : undefined}
             onReject={() => onReject(c.id)}
             onTrade={stage === "ACTIONABLE" ? () => onTrade?.(c.id) : undefined}
+            preferredSetups={preferredSetups}
           />
         ))}
       </div>

@@ -30,7 +30,7 @@ Left: tile **RB**, wordmark **Altoguarda**, `HealthDot` from `useHealth()` mappe
 
 Right: command-palette hint that dispatches ⌘K, theme button, alerts link with unread count, user menu (settings, logout).
 
-`/chat` repeats `AgentStatusButton` and `ModeBadge` in a second bar. The shell header is still above it.
+`/chat` adds a second bar for history and the Agent title. It does not repeat `AgentStatusButton` or `ModeBadge`. Those stay on the shell header.
 
 ## Navigation
 

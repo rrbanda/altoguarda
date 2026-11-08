@@ -113,7 +113,7 @@ const components: Components = {
 
 export function ChatMarkdown({ text }: { text: string }) {
   return (
-    <div className="text-[15px] leading-relaxed text-muted-foreground">
+    <div className="text-[15px] leading-relaxed text-foreground">
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
         {text}
       </ReactMarkdown>
@@ -141,7 +141,7 @@ function CodeBlock({ children }: { children: ReactNode }) {
       >
         {copied ? "Copied" : "Copy"}
       </button>
-      <pre className="overflow-x-auto rounded-2xl border border-border/70 bg-muted px-4 py-3 font-mono text-[13px] leading-relaxed text-foreground">
+      <pre className="overflow-x-auto rounded-xl border border-border/70 bg-muted px-4 py-3 font-mono text-[13px] leading-relaxed text-foreground">
         {children}
       </pre>
     </div>

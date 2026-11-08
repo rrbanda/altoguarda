@@ -16,6 +16,7 @@ interface CandidateCardProps {
   onReject?: () => void;
   onDemote?: () => void;
   onTrade?: () => void;
+  preferredSetups?: string[];
 }
 
 function scoreColor(score: number): string {
@@ -37,6 +38,7 @@ export function CandidateCard({
   onReject,
   onDemote,
   onTrade,
+  preferredSetups,
 }: CandidateCardProps) {
   const hasPlan = c.planEntry && c.planStop && c.planTarget;
   const distance = c.distanceToPivotPct ? parseFloat(c.distanceToPivotPct) : null;
@@ -97,6 +99,12 @@ export function CandidateCard({
               "bg-muted text-muted-foreground"
             )}>
               {c.setupType}
+            </span>
+          )}
+          {preferredSetups && c.setupType && c.setupType !== "NONE" && c.setupType !== "SEPA" &&
+            !preferredSetups.includes(c.setupType) && (
+            <span className="rounded px-1 py-0 text-[8px] font-medium bg-amber-500/10 text-amber-500">
+              Off-strategy
             </span>
           )}
         </div>

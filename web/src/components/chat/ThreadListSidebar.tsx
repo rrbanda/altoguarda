@@ -32,16 +32,26 @@ export function ThreadListSidebar() {
 
       {open && (
         <div
-          className="fixed inset-0 z-40 bg-black/20 backdrop-blur-[2px]"
+          className="fixed top-[var(--header-height)] right-0 bottom-0 left-[var(--shell-offset)] z-40 bg-black/20 backdrop-blur-[2px]"
           onClick={() => setOpen(false)}
           aria-hidden="true"
         />
       )}
 
       <div
-        className={`fixed inset-y-0 left-0 z-50 flex w-72 flex-col border-r border-border bg-background shadow-xl transition-transform duration-200 ${
-          open ? "translate-x-0" : "-translate-x-full"
+        inert={open ? undefined : true}
+        aria-hidden={!open}
+        className={`fixed top-[var(--header-height)] bottom-0 left-[var(--shell-offset)] z-50 flex w-72 flex-col border-r border-border bg-background shadow-xl transition-transform duration-200 ${
+          open ? "translate-x-0" : "pointer-events-none"
         }`}
+        style={
+          open
+            ? undefined
+            : {
+                transform:
+                  "translateX(calc(-100% - var(--shell-offset) - 1.5rem))",
+              }
+        }
       >
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <h2 className="text-sm font-semibold text-foreground">

@@ -28,8 +28,7 @@ const PAGES = [
   { name: "Overview", href: "/", icon: LayoutDashboard, keywords: "home dashboard" },
   { name: "Discover", href: "/discover", icon: Search, keywords: "scan find stocks" },
   { name: "Watchlist", href: "/watchlist", icon: Eye, keywords: "watch monitor" },
-  { name: "Proposals", href: "/proposals", icon: FileText, keywords: "trade plan" },
-  { name: "Proposals", href: "/proposals?tab=pending", icon: FileText, keywords: "approve reject pending" },
+  { name: "Proposals", href: "/proposals", icon: FileText, keywords: "trade plan approve reject pending" },
   { name: "Orders", href: "/orders", icon: ClipboardList, keywords: "order buy sell" },
   { name: "Positions", href: "/positions", icon: Wallet, keywords: "portfolio holdings" },
   { name: "Performance", href: "/performance", icon: BarChart3, keywords: "pnl returns stats" },
@@ -39,7 +38,6 @@ const PAGES = [
   { name: "Alerts", href: "/alerts", icon: Bell, keywords: "notifications" },
   { name: "Briefings", href: "/briefings", icon: Newspaper, keywords: "morning news" },
   { name: "Settings", href: "/settings", icon: Settings, keywords: "config preferences" },
-  { name: "Agent", href: "/chat", icon: Bot, keywords: "ai assistant agent help chat morning scan" },
 ];
 
 export function CommandPalette() {

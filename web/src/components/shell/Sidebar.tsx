@@ -22,9 +22,21 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Workflow,
+  Zap,
+  TrendingUp,
+  Shield,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { useRegimeStrategy } from "@/lib/hooks/use-regime-strategy";
+
+const STRATEGY_ICONS: Record<string, typeof Zap> = { Zap, TrendingUp, Shield };
+const REGIME_DOTS: Record<string, string> = {
+  RISK_ON: "bg-emerald-400",
+  MODERATE: "bg-blue-400",
+  CAUTIOUS: "bg-amber-400",
+  OFF: "bg-red-400",
+};
 
 interface NavItem {
   label: string;
@@ -90,7 +102,7 @@ export function Sidebar({
           : "w-[var(--sidebar-width)]"
       )}
     >
-      <nav className="flex-1 overflow-y-auto scrollbar-auto py-3" aria-label="Main navigation">
+      <nav className="flex-1 overflow-y-auto scrollbar-auto py-2" aria-label="Main navigation">
         <ul className="space-y-0.5 px-2">
           {navItems.map((item) => {
             const isActive =
@@ -104,7 +116,7 @@ export function Sidebar({
               <Link
                 href={item.href}
                 className={cn(
-                  "group relative flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-all duration-200",
+                  "group relative flex items-center gap-3 rounded-xl px-3 py-[7px] text-sm font-medium transition-all duration-200",
                   isActive
                     ? "bg-accent/10 text-accent"
                     : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
@@ -137,7 +149,7 @@ export function Sidebar({
             return (
               <li key={item.href}>
                 {item.separator && (
-                  <div className="my-3 mx-3 border-t border-border" />
+                  <div className="my-1.5 mx-3 border-t border-border" />
                 )}
                 {collapsed ? (
                   <Tooltip content={item.label} side="right">
@@ -152,11 +164,13 @@ export function Sidebar({
         </ul>
       </nav>
 
+      <StrategyIndicator collapsed={collapsed} />
+
       {/* Collapse toggle */}
       <div className="border-t border-border p-2">
         <button
           onClick={onToggle}
-          className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm text-muted-foreground transition-all duration-200 hover:bg-muted/60 hover:text-foreground active:scale-[0.98]"
+          className="flex w-full items-center gap-3 rounded-xl px-3 py-[7px] text-sm text-muted-foreground transition-all duration-200 hover:bg-muted/60 hover:text-foreground active:scale-[0.98]"
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
         >
           {collapsed ? (
@@ -170,5 +184,61 @@ export function Sidebar({
         </button>
       </div>
     </aside>
+  );
+}
+
+function StrategyIndicator({ collapsed }: { collapsed: boolean }) {
+  const { data, isLoading } = useRegimeStrategy();
+  if (isLoading) return null;
+
+  const hasStrategy = !!data?.strategyName;
+  const Icon = STRATEGY_ICONS[data?.strategyIcon ?? ""] ?? TrendingUp;
+  const dot = hasStrategy
+    ? (REGIME_DOTS[data!.regime] ?? REGIME_DOTS.MODERATE)
+    : "bg-amber-400";
+
+  if (collapsed) {
+    return (
+      <div className="border-t border-border p-2">
+        <Tooltip
+          content={
+            hasStrategy
+              ? `${data!.strategyName} · ${data!.regime.replace("_", " ")}`
+              : "Setup required"
+          }
+          side="right"
+        >
+          <Link
+            href={hasStrategy ? "/discover" : "/"}
+            className="relative flex items-center justify-center rounded-xl px-3 py-[7px]"
+          >
+            <Icon className={cn("h-4 w-4", hasStrategy ? "text-muted-foreground" : "text-amber-400")} />
+            <span className={cn("absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full", dot)} />
+          </Link>
+        </Tooltip>
+      </div>
+    );
+  }
+
+  if (!hasStrategy) {
+    return (
+      <div className="border-t border-border px-3 py-2">
+        <Link href="/" className="flex items-center gap-2 text-xs text-amber-400 hover:text-amber-300 transition-colors">
+          <TrendingUp className="h-3.5 w-3.5" />
+          <span className="truncate font-medium">Set up strategy</span>
+          <span className={cn("ml-auto h-2 w-2 rounded-full shrink-0 animate-soft-pulse", dot)} />
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <div className="border-t border-border px-3 py-2">
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <Icon className="h-3.5 w-3.5" />
+        <span className="truncate font-medium">{data!.strategyName}</span>
+        <span className={cn("ml-auto h-2 w-2 rounded-full shrink-0", dot)} />
+      </div>
+    </div>
   );
 }

@@ -10,6 +10,7 @@ interface ExtendedEntry extends AnalysisEntry {
   nextEarningsDate?: string | null;
   positionSizing?: string | null;
   conditions_to_monitor?: string | null;
+  strategyAtTrigger?: string | null;
 }
 
 function EarningsBadge({ dateStr }: { dateStr: string }) {
@@ -125,7 +126,7 @@ export function BriefVerdict({
   const wordmark = formatRatingWordmark(entry.convictionRating);
   const sector = entry.instrumentIdentity?.sector ?? entry.instrumentIdentity?.industry;
   const failed = (entry.runStatus ?? "").toUpperCase() === "FAILED";
-  const cancelled = (entry.runStatus ?? "").toUpperCase() === "CANCELLED";
+  const cancelled = (entry.runStatus ?? "").toUpperCase() === "CANCELED";
   const ageMs = Date.now() - new Date(entry.createdAt).getTime();
   const ageHrs = Math.floor(ageMs / 3_600_000);
   const ageLabel =
@@ -143,7 +144,7 @@ export function BriefVerdict({
         <div className="analysis-decision__identity">
           <p className="analysis-decision__symbol">{entry.symbol}</p>
           <p className="analysis-decision__wordmark text-loss">
-            {cancelled ? "CANCELLED" : "FAILED"}
+            {cancelled ? "CANCELED" : "FAILED"}
           </p>
         </div>
         <p className="analysis-decision__thesis">
@@ -205,6 +206,11 @@ export function BriefVerdict({
             </span>
             {entry.setupType && (
               <span className="analysis-decision__source">{entry.setupType}</span>
+            )}
+            {entry.strategyAtTrigger && (
+              <span className="analysis-decision__source">
+                {entry.strategyAtTrigger.replace(/_/g, " ")}
+              </span>
             )}
           </div>
           <p className={cn("analysis-decision__wordmark", conviction.text)}>{wordmark}</p>

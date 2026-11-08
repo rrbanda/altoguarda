@@ -77,7 +77,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Validate conviction rating if provided
-    const validRatings = ["STRONG_BUY", "BUY", "HOLD", "UNDERWEIGHT", "SELL"];
+    const validRatings = ["STRONG_BUY", "BUY", "HOLD", "SELL", "STRONG_SELL"];
     if (body.convictionRating && !validRatings.includes(body.convictionRating)) {
       return NextResponse.json(
         { error: `convictionRating must be one of: ${validRatings.join(", ")}` },

@@ -84,12 +84,13 @@ export const proposals = pgTable("proposals", {
   analystReports: jsonb("analyst_reports"), // {technical, fundamental, sentiment, news}
   confidence: text("confidence"),    // HIGH | MEDIUM | LOW
   timeHorizon: text("time_horizon"), // e.g. "5-10 days"
-  // 5-tier conviction rating (TradingAgents Buy/Overweight/Hold/Underweight/Sell)
-  convictionRating: text("conviction_rating"), // STRONG_BUY | BUY | HOLD | UNDERWEIGHT | SELL
+  // 5-tier analyst conviction rating (S&P/Morningstar standard)
+  convictionRating: text("conviction_rating"), // STRONG_BUY | BUY | HOLD | SELL | STRONG_SELL
   instrumentIdentity: jsonb("instrument_identity"), // {companyName, sector, industry, exchange, marketCap}
   portfolioContextAtPlan: jsonb("portfolio_context_at_plan"), // holdings snapshot at analysis time
   pastLessonsUsed: jsonb("past_lessons_used"), // reflections injected into analysis
   analysisMetadata: jsonb("analysis_metadata"), // run settings: model, skill version, data sources
+  strategyAtPlan: text("strategy_at_plan"),
   /** Discover pipeline link (AR-F02 Phase E). Nullable — not all proposals originate in Discover. */
   discoverCandidateId: integer("discover_candidate_id"),
   createdAt: timestamp("created_at", { withTimezone: true })
@@ -97,7 +98,7 @@ export const proposals = pgTable("proposals", {
     .defaultNow(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   status: text("status").notNull().default("PENDING"),
-  // PENDING | APPROVED | REJECTED | EXPIRED | EXECUTED | INVALIDATED | BLOCKED
+  // PENDING | APPROVED | REJECTED | EXPIRED | EXECUTED | CANCELED | BLOCKED
 });
 
 // ── Approvals ──
@@ -412,13 +413,13 @@ export const analysisRuns = pgTable(
     runId: text("run_id").primaryKey(),
     symbol: text("symbol").notNull(),
     status: text("status").notNull().default("RUNNING"),
-    // RUNNING | COMPLETED | FAILED | CANCELLED | REVIEW
+    // RUNNING | COMPLETED | FAILED | CANCELED | REVIEW
     setupType: text("setup_type"),
     entryPriceHint: numeric("entry_price_hint", { precision: 12, scale: 4 }),
     stopPriceHint: numeric("stop_price_hint", { precision: 12, scale: 4 }),
     targetPriceHint: numeric("target_price_hint", { precision: 12, scale: 4 }),
     convictionRating: text("conviction_rating"),
-    // STRONG_BUY | BUY | HOLD | UNDERWEIGHT | SELL | REVIEW
+    // STRONG_BUY | BUY | HOLD | SELL | STRONG_SELL | REVIEW
     resultPayload: jsonb("result_payload"),
     transcriptExcerpt: text("transcript_excerpt"),
     completedPhases: text("completed_phases").array(),
@@ -560,6 +561,24 @@ export const configSnapshots = pgTable("config_snapshots", {
   configContent: text("config_content").notNull(),
   changedBy: text("changed_by").notNull(),
   changeReason: text("change_reason"),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+// ── Trading Plans (user-defined universe + risk overrides) ──
+
+export const tradingPlans = pgTable("trading_plans", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull().default("My Strategy"),
+  symbols: jsonb("symbols").notNull().default([]),
+  strategy: text("strategy").notNull().default("MOMENTUM_BREAKOUT"),
+  riskOverrides: jsonb("risk_overrides").notNull().default({}),
+  traderProfile: jsonb("trader_profile").notNull().default({}),
+  notes: text("notes"),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

@@ -11,6 +11,7 @@ import { DetailOverviewTab } from "./DetailOverviewTab";
 import { DetailPlanTab } from "./DetailPlanTab";
 import { DetailInfoTab } from "./DetailInfoTab";
 import { DetailActionBar } from "./DetailActionBar";
+import { useRegimeStrategy } from "@/lib/hooks/use-regime-strategy";
 
 type Tab = "overview" | "plan" | "detail";
 
@@ -50,6 +51,7 @@ export function MainStageDetail({
   onMutate,
 }: Props) {
   const [tab, setTab] = useState<Tab>("overview");
+  const { data: rs } = useRegimeStrategy();
   const { candles } = useChartData(c.symbol, 252);
   const { data: quote } = useQuote(c.symbol);
 
@@ -83,6 +85,17 @@ export function MainStageDetail({
                 <span className="rounded-md border border-accent/30 bg-accent/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-accent">
                   {c.setupType}
                 </span>
+              )}
+              {rs?.preferredSetupTypes && c.setupType && c.setupType !== "NONE" && c.setupType !== "SEPA" && (
+                rs.preferredSetupTypes.includes(c.setupType) ? (
+                  <span className="rounded-md bg-profit/10 px-1.5 py-0.5 text-[9px] font-semibold text-profit">
+                    On-strategy
+                  </span>
+                ) : (
+                  <span className="rounded-md bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-amber-500">
+                    Off-strategy
+                  </span>
+                )
               )}
               <span className={cn(
                 "rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide",

@@ -7,6 +7,11 @@ export interface RegimeStrategy {
   regime: string;
   spyChange: number | null;
   vixLevel: number | null;
+  strategy: string | null;
+  strategyName: string | null;
+  strategyIcon: string | null;
+  strategyTagline: string | null;
+  regimeGuidance: string | null;
   minBaseScore: number;
   preferredSetupTypes: string[];
   maxNewCandidates: number;

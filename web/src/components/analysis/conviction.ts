@@ -35,15 +35,15 @@ const CONVICTION_THEMES: Record<string, ConvictionTheme> = {
     ring: "ring-amber-500/30",
     glow: "shadow-[0_0_16px_-4px_rgba(217,119,6,0.2)]",
   },
-  UNDERWEIGHT: {
-    label: "Underweight",
+  SELL: {
+    label: "Sell",
     bg: "bg-orange-500/14",
     text: "text-orange-400",
     ring: "ring-orange-400/40",
     glow: "shadow-[0_0_20px_-4px_rgba(249,115,22,0.3)]",
   },
-  SELL: {
-    label: "Sell",
+  STRONG_SELL: {
+    label: "Strong Sell",
     bg: "bg-red-500/14",
     text: "text-red-400",
     ring: "ring-red-500/40",

@@ -22,6 +22,7 @@ import {
 import type { StopMethod } from "@/types/trading";
 import { toast } from "sonner";
 import { LifecycleBreadcrumb } from "@/components/ui/LifecycleBreadcrumb";
+import { useRegimeStrategy } from "@/lib/hooks/use-regime-strategy";
 
 function num(v: unknown): number {
   if (typeof v === "number") return v;
@@ -118,10 +119,12 @@ function PositionCard({
   position,
   onClose,
   onTightenStop,
+  preferredSetups,
 }: {
   position: TrackedPosition;
   onClose: (id: number, symbol: string) => void;
   onTightenStop: (id: number, symbol: string, currentStop: number) => void;
+  preferredSetups?: string[];
 }) {
   const entry = num(position.avgEntryPrice);
   const current = num(position.currentPrice);
@@ -161,6 +164,11 @@ function PositionCard({
             >
               {position.regimeAtEntry.replace("_", " ")}
             </span>
+            {preferredSetups && position.setupType && !preferredSetups.includes(position.setupType) && (
+              <span className="rounded px-1.5 py-0.5 text-[9px] font-medium bg-amber-500/10 text-amber-500">
+                Off-strategy
+              </span>
+            )}
           </div>
           <p className="text-sm text-muted-foreground">
             {position.companyName || position.symbol}
@@ -310,6 +318,8 @@ function PositionCard({
 }
 
 export default function PositionsPage() {
+  const { data: rsData } = useRegimeStrategy();
+  const preferredSetups = rsData?.preferredSetupTypes;
   const { data, isLoading, error, mutate } = useTrackedPositions();
   const [closing, setClosing] = useState<number | null>(null);
 
@@ -454,6 +464,7 @@ export default function PositionsPage() {
             position={p}
             onClose={handleClose}
             onTightenStop={handleTightenStop}
+            preferredSetups={preferredSetups}
           />
         ))}
       </div>

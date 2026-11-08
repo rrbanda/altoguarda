@@ -6,6 +6,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/api/auth-guard";
 import { listWatchlist, addToWatchlist } from "@/lib/services/watchlist-service";
+import { getTradingPlan } from "@/lib/services/trading-plan-service";
 
 export async function GET(req: NextRequest) {
   const { error } = await requireAuth();
@@ -35,6 +36,18 @@ export async function POST(req: NextRequest) {
         { error: "Missing required field: symbol" },
         { status: 400 }
       );
+    }
+
+    const plan = await getTradingPlan().catch(() => null);
+    const planSymbols = plan?.symbols ?? [];
+    if (planSymbols.length > 0) {
+      const sym = (body.symbol as string).toUpperCase();
+      if (!planSymbols.map((s: string) => s.toUpperCase()).includes(sym)) {
+        return NextResponse.json(
+          { error: `${sym} is not in your trading plan. Add it to your plan first, or update your plan symbols.` },
+          { status: 400 }
+        );
+      }
     }
 
     const item = await addToWatchlist({

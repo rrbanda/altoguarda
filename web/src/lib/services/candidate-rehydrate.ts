@@ -26,6 +26,7 @@ import {
   addCandidate,
   invalidateBrokenCandidates,
 } from "./candidate-service";
+import { getTradingPlan } from "@/lib/services/trading-plan-service";
 
 export interface RehydrateResult {
   updated: number;
@@ -43,7 +44,11 @@ export interface ClassifiedCandidate {
 
 export async function rehydrateActiveCandidates(): Promise<RehydrateResult> {
   const broker = getBroker();
-  const active = await getActiveCandidates();
+  const [active, plan] = await Promise.all([
+    getActiveCandidates(),
+    getTradingPlan().catch(() => null),
+  ]);
+  const strategyId = plan?.strategy;
   const failed: string[] = [];
   const skipped: string[] = [];
   const toInvalidate: string[] = [];
@@ -90,7 +95,7 @@ export async function rehydrateActiveCandidates(): Promise<RehydrateResult> {
             return;
           }
 
-          const pf = runPreFilter(c.symbol, bars, spyBars, c.earningsDays);
+          const pf = runPreFilter(c.symbol, bars, spyBars, c.earningsDays, { strategyId });
           if (!pf.passes) {
             toInvalidate.push(c.symbol);
             return;
@@ -185,7 +190,11 @@ export async function rehydrateActiveCandidates(): Promise<RehydrateResult> {
  */
 export async function rehydrateAndClassify(): Promise<ClassifiedCandidate[]> {
   const broker = getBroker();
-  const active = await getActiveCandidates();
+  const [active, plan] = await Promise.all([
+    getActiveCandidates(),
+    getTradingPlan().catch(() => null),
+  ]);
+  const strategyId = plan?.strategy;
   if (active.length === 0) return [];
 
   const barsStart = new Date();
@@ -222,13 +231,17 @@ export async function rehydrateAndClassify(): Promise<ClassifiedCandidate[]> {
           });
           if (bars.length < 50) return;
 
-          const pf = runPreFilter(c.symbol, bars, spyBars, c.earningsDays);
+          const pf = runPreFilter(c.symbol, bars, spyBars, c.earningsDays, { strategyId });
           if (!pf.passes) {
             toInvalidate.push(c.symbol);
             return;
           }
 
           const pivot = detectActionablePivot(bars);
+          const closes = bars.map((b) => b.c);
+          const sma200 = closes.length >= 200
+            ? closes.slice(-200).reduce((s, v) => s + v, 0) / 200
+            : 0;
 
           const actionQueue = classifyActionQueue({
             score: Math.max(pf.baseScore.totalBaseScore, c.score),
@@ -238,6 +251,9 @@ export async function rehydrateAndClassify(): Promise<ClassifiedCandidate[]> {
             earningsDays: c.earningsDays,
             priceBelowSma50: pf.price < pf.sma50,
             failedBreakout: false,
+            strategyId,
+            setupType: c.setupType ?? undefined,
+            priceBelowSma200: sma200 > 0 && pf.price < sma200,
           });
 
           results.push({ candidate: c, preFilter: pf, actionQueue, pivot });

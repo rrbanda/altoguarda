@@ -69,6 +69,7 @@ export interface AnalysisViewEntry {
   nextEarningsDate?: string | null;
   positionSizing?: string | null;
   conditions_to_monitor?: string | null;
+  strategyAtTrigger?: string | null;
 }
 
 function num(v: unknown): number | null {
@@ -119,6 +120,7 @@ export function runToAnalysisEntry(run: PersistedAnalysisRun): AnalysisViewEntry
     nextEarningsDate: (payload.nextEarningsDate as string | undefined) ?? null,
     positionSizing: (payload.positionSizing as string | undefined) ?? null,
     conditions_to_monitor: (payload.conditions_to_monitor as string | undefined) ?? null,
+    strategyAtTrigger: (payload.strategyAtTrigger as string | undefined) ?? null,
   };
 }
 

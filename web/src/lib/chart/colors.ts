@@ -50,7 +50,7 @@ export const RATING_COLORS: Record<string, string> = {
   STRONG_BUY: "var(--color-profit-raw)",
   BUY: "var(--color-profit-raw)",
   HOLD: "var(--color-moderate)",
-  UNDERWEIGHT: "var(--color-cautious)",
-  SELL: "var(--color-loss-raw)",
+  SELL: "var(--color-cautious)",
+  STRONG_SELL: "var(--color-loss-raw)",
   REVIEW: "var(--color-neutral-raw)",
 };

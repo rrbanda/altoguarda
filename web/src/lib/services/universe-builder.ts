@@ -1,13 +1,9 @@
 /**
- * Universe Builder — multi-source candidate universe for swing-trade scanning.
+ * Universe Builder — plan-scoped candidate universe for swing-trade scanning.
  *
- * Builds the candidate list from multiple broker data sources, deduplicates,
- * and returns a universe of 30-50 raw candidates for pre-filtering.
- *
- * Sources (fetched in parallel):
- *   1. Broker market movers (top gainers with momentum)
- *   2. Broker most active by volume (institutional interest)
- *   3. Fallback watchlist of liquid stocks (weekends/holidays)
+ * When the user's trading plan has symbols, those symbols ARE the universe.
+ * When the plan is empty (new user / no symbols selected), falls back to the
+ * active strategy template's suggestedSymbols, or broker movers for CUSTOM.
  *
  * The universe builder does NOT score or filter — that's the scoring engine's
  * job. It purely assembles the raw candidate pool.
@@ -17,6 +13,8 @@
 
 import { getBroker } from "@/lib/broker";
 import type { BrokerAdapter, MarketMover, MostActiveStock } from "@/lib/broker/types";
+import { getTradingPlan } from "@/lib/services/trading-plan-service";
+import { getTemplateById } from "@/lib/strategy-templates";
 
 /* ── Types ──────────────────────────────────────────────── */
 
@@ -48,26 +46,7 @@ const UNIVERSE_PRICE_MIN = 5; // Minimum $5 (filter penny stocks from movers)
 const UNIVERSE_PRICE_MAX = 10000; // No BRK.A-class outliers
 const MAX_UNIVERSE_SIZE = 50; // Cap before pre-filtering
 
-/* ── Fallback universe for sparse broker data ──────────── */
-
-const FALLBACK_UNIVERSE = [
-  // Mega-cap tech
-  "AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "META", "TSLA", "AMD",
-  "AVGO", "CRM", "NFLX", "ADBE", "ORCL", "ASML",
-  // Healthcare / Biotech
-  "LLY", "UNH", "ABBV", "MRK", "ISRG", "REGN",
-  // Financials
-  "JPM", "V", "MA", "GS", "AXP",
-  // Consumer / Retail
-  "HD", "COST", "PG", "SBUX", "NKE",
-  // Industrials / Energy
-  "GE", "CAT", "DE", "XOM", "SLB",
-  // Growth mid-cap (frequently form SEPA setups)
-  "CELH", "DUOL", "AXON", "CRWD", "PANW", "MELI", "DKNG",
-  "DASH", "TTD", "COIN",
-] as const;
-
-// Cache last successful broker-sourced universe (survives off-hours)
+// Cache last successful broker-sourced universe (for empty-plan bootstrap)
 const cachedUniverse: { symbols: string[]; timestamp: number } = {
   symbols: [],
   timestamp: 0,
@@ -115,9 +94,12 @@ export async function filterExcludedAssets(
 
 /* ── Builder ───────────────────────────────────────────── */
 
-export async function buildCandidateUniverse(): Promise<UniverseBuildResult> {
+export async function buildCandidateUniverse(
+  brokerOverride?: BrokerAdapter,
+  planOverride?: { symbols: string[]; strategy: string },
+): Promise<UniverseBuildResult> {
   const start = Date.now();
-  const broker = getBroker();
+  const broker = brokerOverride ?? getBroker();
   const seen = new Map<string, UniverseStock>();
   const errors: string[] = [];
   let moversCount = 0;
@@ -130,7 +112,6 @@ export async function buildCandidateUniverse(): Promise<UniverseBuildResult> {
       if (!existing.sources.includes(source)) {
         existing.sources.push(source);
       }
-      // Update price if we didn't have it
       if (!existing.price && data?.price) existing.price = data.price;
       if (existing.changePct === undefined && data?.changePct !== undefined) {
         existing.changePct = data.changePct;
@@ -147,7 +128,50 @@ export async function buildCandidateUniverse(): Promise<UniverseBuildResult> {
     });
   }
 
-  // Fetch all sources in parallel
+  const plan = planOverride ?? await getTradingPlan()
+    .then((p) => ({ symbols: p.symbols, strategy: p.strategy }))
+    .catch(() => ({ symbols: [] as string[], strategy: "MOMENTUM_BREAKOUT" }));
+
+  const planSymbols = plan.symbols;
+
+  // Plan-scoped mode: when the user has selected symbols, those ARE the universe
+  if (planSymbols.length > 0) {
+    for (const sym of planSymbols) {
+      addStock(sym, "trading_plan");
+    }
+    console.log(
+      `[universe-builder] Plan-scoped: ${planSymbols.length} symbols from trading plan`
+    );
+
+    const stocks = Array.from(seen.values()).slice(0, MAX_UNIVERSE_SIZE);
+    return {
+      stocks,
+      meta: {
+        moversCount: 0,
+        activeCount: 0,
+        fallbackCount: 0,
+        totalRaw: planSymbols.length,
+        totalDeduped: stocks.length,
+        buildTimeMs: Date.now() - start,
+        errors,
+      },
+    };
+  }
+
+  // Empty plan — bootstrap from strategy template's suggestedSymbols
+  const template = getTemplateById(plan.strategy);
+  if (template.suggestedSymbols.length > 0) {
+    for (const sym of template.suggestedSymbols) {
+      addStock(sym, "template");
+      fallbackCount++;
+    }
+    console.log(
+      `[universe-builder] No plan symbols, using ${template.suggestedSymbols.length} from ${template.id} template`
+    );
+  }
+
+  // For CUSTOM strategy (empty suggestedSymbols) or to supplement templates,
+  // pull broker movers so the user has something to browse
   const [moversResult, activeResult] = await Promise.allSettled([
     broker.getMarketMovers?.("stocks") as Promise<{
       gainers: MarketMover[];
@@ -156,15 +180,13 @@ export async function buildCandidateUniverse(): Promise<UniverseBuildResult> {
     broker.getMostActiveStocks?.("volume", 25) as Promise<MostActiveStock[]>,
   ]);
 
-  // Source 1: Market movers — gainers with meaningful momentum
   if (moversResult.status === "fulfilled" && moversResult.value) {
     const { gainers = [], losers = [] } = moversResult.value;
-
     for (const g of gainers) {
       if (
         g.price >= UNIVERSE_PRICE_MIN &&
         g.price <= UNIVERSE_PRICE_MAX &&
-        g.percent_change > 0.5 // At least 0.5% gain — shows momentum
+        g.percent_change > 0.5
       ) {
         addStock(g.symbol, "gainer", {
           price: g.price,
@@ -174,8 +196,6 @@ export async function buildCandidateUniverse(): Promise<UniverseBuildResult> {
         moversCount++;
       }
     }
-
-    // Include top 5 oversold losers (> 3% drop) — potential bounce candidates
     for (const l of losers.slice(0, 5)) {
       if (
         l.price >= UNIVERSE_PRICE_MIN &&
@@ -194,7 +214,6 @@ export async function buildCandidateUniverse(): Promise<UniverseBuildResult> {
     errors.push(`Market movers: ${moversResult.reason}`);
   }
 
-  // Source 2: Most active by volume — institutional interest signals
   if (activeResult.status === "fulfilled" && activeResult.value) {
     for (const a of activeResult.value) {
       addStock(a.symbol, "most_active", { volume: a.volume });
@@ -205,21 +224,16 @@ export async function buildCandidateUniverse(): Promise<UniverseBuildResult> {
   }
 
   // Cache broker-sourced symbols for off-hours reuse
-  const brokerSourcedCount = seen.size;
-  if (brokerSourcedCount >= 10) {
+  if (seen.size >= 10) {
     cachedUniverse.symbols = Array.from(seen.keys());
     cachedUniverse.timestamp = Date.now();
     console.log(`[universe-builder] Cached ${cachedUniverse.symbols.length} broker-sourced symbols`);
   }
 
-  // Source 3: Fallback — supplement if broker returned sparse data
+  // Supplement from cache if broker returned sparse data
   if (seen.size < 15) {
-    // Try cached universe from last successful broker fetch first
     const cacheAge = Date.now() - cachedUniverse.timestamp;
     if (cachedUniverse.symbols.length > 0 && cacheAge < CACHE_TTL_MS) {
-      console.log(
-        `[universe-builder] Only ${seen.size} from broker, adding ${cachedUniverse.symbols.length} cached symbols (${Math.round(cacheAge / 60000)}min old)`
-      );
       for (const sym of cachedUniverse.symbols) {
         if (seen.size >= MAX_UNIVERSE_SIZE) break;
         if (!seen.has(sym)) {
@@ -228,25 +242,12 @@ export async function buildCandidateUniverse(): Promise<UniverseBuildResult> {
         }
       }
     }
-
-    // Still sparse? Add static fallback
-    if (seen.size < 15) {
-      console.log(
-        `[universe-builder] Only ${seen.size} candidates after cache, adding fallback stocks`
-      );
-      for (const sym of FALLBACK_UNIVERSE) {
-        if (seen.size >= MAX_UNIVERSE_SIZE) break;
-        if (!seen.has(sym)) {
-          addStock(sym, "fallback");
-          fallbackCount++;
-        }
-      }
-    }
   }
 
-  // Filter out ETFs, leveraged products, and non-common-stock instruments
-  const allSymbols = Array.from(seen.keys());
-  const excluded = await filterExcludedAssets(allSymbols, broker);
+  // Filter out ETFs, leveraged products — template symbols skip this filter
+  const templateSet = new Set(template.suggestedSymbols);
+  const filterableSymbols = Array.from(seen.keys()).filter((s) => !templateSet.has(s));
+  const excluded = await filterExcludedAssets(filterableSymbols, broker);
   if (excluded.size > 0) {
     for (const sym of excluded) {
       seen.delete(sym);

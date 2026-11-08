@@ -34,6 +34,7 @@ import { useProposals } from "@/lib/hooks/use-proposals";
 import { useQuotes } from "@/lib/hooks/use-quotes";
 import type { BrokerQuote } from "@/lib/broker/types";
 import type { Proposal, MarketRegime } from "@/types/trading";
+import { useRegimeStrategy } from "@/lib/hooks/use-regime-strategy";
 
 /* ================================================================
    DB -> UI mapper
@@ -149,7 +150,7 @@ function statusBadge(status: string) {
     case "REJECTED":
       return { bg: "bg-red-500/10", text: "text-red-500", border: "border-l-red-500/50" };
     case "EXPIRED":
-    case "INVALIDATED":
+    case "CANCELED":
       return { bg: "bg-muted", text: "text-muted-foreground", border: "border-l-border" };
     case "BLOCKED":
       return { bg: "bg-red-500/10", text: "text-red-500", border: "border-l-red-500" };
@@ -329,6 +330,7 @@ function ProposalCard({
   highlighted?: boolean;
   quote?: BrokerQuote;
 }) {
+  const { data: rs } = useRegimeStrategy();
   const riskDisplay = formatCurrency(proposal.riskAmount);
   const isPending = proposal.status === "PENDING";
   const badge = statusBadge(proposal.status);
@@ -338,6 +340,9 @@ function ProposalCard({
   const showRs = Number.isFinite(proposal.rsRating) && proposal.rsRating > 0;
   const rationale = proposal.rationale?.trim() ?? "";
   const showHeat = Number.isFinite(proposal.maxHeat) && proposal.maxHeat > 0;
+  const offStrategy = rs?.preferredSetupTypes &&
+    proposal.setupType &&
+    !rs.preferredSetupTypes.includes(proposal.setupType);
 
   const subtitle = [proposal.companyName, rationale, proposal.sectorExposure]
     .map((part) => part?.trim())
@@ -364,6 +369,11 @@ function ProposalCard({
             <span className={cn("rounded px-1.5 py-0.5 text-[10px] font-medium", regimeBgColor(proposal.regime))}>
               {proposal.regime.replace("_", " ")}
             </span>
+            {offStrategy && (
+              <span className="rounded px-1.5 py-0.5 text-[10px] font-medium bg-amber-500/10 text-amber-500">
+                Off-strategy
+              </span>
+            )}
           </div>
           {subtitle ? (
             <p className="truncate text-xs text-muted-foreground">{subtitle}</p>
@@ -676,7 +686,7 @@ function ProposalsPageInner() {
         ? "pending"
         : ["APPROVED", "EXECUTED"].includes(status)
           ? "approved"
-          : ["REJECTED", "EXPIRED", "INVALIDATED", "BLOCKED"].includes(status)
+          : ["REJECTED", "EXPIRED", "CANCELED", "BLOCKED"].includes(status)
             ? "rejected"
             : "all";
     // eslint-disable-next-line react-hooks/set-state-in-effect -- URL deep-link tab sync
@@ -692,7 +702,7 @@ function ProposalsPageInner() {
   // Counts
   const pendingCount = proposals.filter((p) => p.status === "PENDING").length;
   const approvedCount = proposals.filter((p) => ["APPROVED", "EXECUTED"].includes(p.status)).length;
-  const rejectedCount = proposals.filter((p) => ["REJECTED", "EXPIRED", "INVALIDATED", "BLOCKED"].includes(p.status)).length;
+  const rejectedCount = proposals.filter((p) => ["REJECTED", "EXPIRED", "CANCELED", "BLOCKED"].includes(p.status)).length;
 
   // Filter by tab
   const filtered = activeTab === "all"
@@ -701,7 +711,7 @@ function ProposalsPageInner() {
       ? proposals.filter((p) => p.status === "PENDING")
       : activeTab === "approved"
         ? proposals.filter((p) => ["APPROVED", "EXECUTED"].includes(p.status))
-        : proposals.filter((p) => ["REJECTED", "EXPIRED", "INVALIDATED", "BLOCKED"].includes(p.status));
+        : proposals.filter((p) => ["REJECTED", "EXPIRED", "CANCELED", "BLOCKED"].includes(p.status));
 
   const tabs: { key: TabKey; label: string; count: number }[] = [
     { key: "pending", label: "Pending", count: pendingCount },

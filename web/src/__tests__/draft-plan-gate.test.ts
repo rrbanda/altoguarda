@@ -11,8 +11,8 @@ describe("convictionAllowsDraftPlan", () => {
     expect(convictionAllowsDraftPlan("Overweight")).toBe(true);
   });
 
-  it("blocks HOLD, UNDERWEIGHT, SELL, REVIEW, and missing", () => {
-    for (const rating of ["HOLD", "UNDERWEIGHT", "SELL", "REVIEW", "", undefined]) {
+  it("blocks HOLD, SELL, STRONG_SELL, REVIEW, and missing", () => {
+    for (const rating of ["HOLD", "SELL", "STRONG_SELL", "REVIEW", "", undefined]) {
       expect(convictionAllowsDraftPlan(rating)).toBe(false);
     }
   });

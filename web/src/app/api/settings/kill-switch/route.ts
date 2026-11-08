@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
       .where(
         and(
           eq(orders.bracketRole, "ENTRY"),
-          inArray(orders.status, ["PENDING_NEW", "SUBMITTED"])
+          inArray(orders.status, ["PENDING_NEW", "ACCEPTED"])
         )
       );
 

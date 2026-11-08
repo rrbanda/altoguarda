@@ -1,11 +1,11 @@
 /**
- * Order State Machine
+ * Order State Machine (FIX Protocol aligned)
  *
- * Valid transitions per implementation-architecture.md §3:
- *   PENDING_NEW → SUBMITTED → FILLED | PARTIALLY_FILLED | CANCELLED | REJECTED
- *   PARTIALLY_FILLED → FILLED | CANCELLED
+ * Valid transitions:
+ *   PENDING_NEW → ACCEPTED → FILLED | PARTIALLY_FILLED | CANCELED | REJECTED | EXPIRED
+ *   PARTIALLY_FILLED → FILLED | CANCELED
  *   PENDING_NEW → FAILED
- *   SUBMITTED → UNKNOWN (timeout) → SUBMITTED | FILLED | CANCELLED (after reconcile)
+ *   ACCEPTED → UNKNOWN (timeout) → ACCEPTED | FILLED | CANCELED (after reconcile)
  *
  * Enforces optimistic locking via version column.
  */
@@ -16,19 +16,20 @@ import { eq, and } from "drizzle-orm";
 
 export type OrderStatus =
   | "PENDING_NEW"
-  | "SUBMITTED"
+  | "ACCEPTED"
   | "FILLED"
   | "PARTIALLY_FILLED"
-  | "CANCELLED"
+  | "CANCELED"
+  | "EXPIRED"
   | "REJECTED"
   | "FAILED"
   | "UNKNOWN";
 
 const VALID_TRANSITIONS: Record<string, OrderStatus[]> = {
-  PENDING_NEW: ["SUBMITTED", "FAILED", "CANCELLED"],
-  SUBMITTED: ["FILLED", "PARTIALLY_FILLED", "CANCELLED", "REJECTED", "UNKNOWN"],
-  PARTIALLY_FILLED: ["FILLED", "CANCELLED"],
-  UNKNOWN: ["SUBMITTED", "FILLED", "CANCELLED", "REJECTED"],
+  PENDING_NEW: ["ACCEPTED", "FAILED", "CANCELED"],
+  ACCEPTED: ["FILLED", "PARTIALLY_FILLED", "CANCELED", "REJECTED", "EXPIRED", "UNKNOWN"],
+  PARTIALLY_FILLED: ["FILLED", "CANCELED"],
+  UNKNOWN: ["ACCEPTED", "FILLED", "CANCELED", "REJECTED"],
 };
 
 export function canTransition(

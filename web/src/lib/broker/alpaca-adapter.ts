@@ -365,7 +365,7 @@ export class AlpacaAdapter implements BrokerAdapter {
         success: true,
         brokerOrderId: order.id,
         clientOrderId: payload.clientOrderId,
-        status: "SUBMITTED",
+        status: "ACCEPTED",
       };
     } catch (err) {
       return {
@@ -410,19 +410,19 @@ export class AlpacaAdapter implements BrokerAdapter {
           success: true,
           brokerOrderId: order.id,
           clientOrderId: payload.entry.clientOrderId,
-          status: "SUBMITTED",
+          status: "ACCEPTED",
         },
         {
           success: true,
           brokerOrderId: order.id + "-stop",
           clientOrderId: payload.stopLoss.clientOrderId,
-          status: "SUBMITTED",
+          status: "ACCEPTED",
         },
         {
           success: true,
           brokerOrderId: order.id + "-target",
           clientOrderId: payload.takeProfit.clientOrderId,
-          status: "SUBMITTED",
+          status: "ACCEPTED",
         },
       ];
     } catch (err) {
@@ -491,7 +491,7 @@ export class AlpacaAdapter implements BrokerAdapter {
         success: true,
         brokerOrderId: order.id,
         clientOrderId: updates.clientOrderId ?? orderId,
-        status: "SUBMITTED",
+        status: "ACCEPTED",
       };
     } catch (err) {
       return {
@@ -732,7 +732,7 @@ export class AlpacaAdapter implements BrokerAdapter {
         success: true,
         brokerOrderId: order.id,
         clientOrderId: order.client_order_id ?? symbol,
-        status: "SUBMITTED",
+        status: "ACCEPTED",
       };
     } catch (err) {
       return {
@@ -922,11 +922,11 @@ function reverseMapOrderType(
 function mapAlpacaStatus(status: string): string {
   switch (status) {
     case "new":
-    case "accepted": return "SUBMITTED";
+    case "accepted": return "ACCEPTED";
     case "partially_filled": return "PARTIALLY_FILLED";
     case "filled": return "FILLED";
-    case "canceled":
-    case "expired": return "CANCELLED";
+    case "canceled": return "CANCELED";
+    case "expired": return "EXPIRED";
     case "rejected": return "REJECTED";
     case "pending_new":
     case "accepted_for_bidding": return "PENDING_NEW";

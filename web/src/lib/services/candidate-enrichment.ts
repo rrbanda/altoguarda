@@ -74,10 +74,23 @@ export function resolveCandidateExplanation(
 
 import { HERMES_PROMPTS } from "@/lib/hermes-prompts.config";
 
+export interface EnrichmentStrategyContext {
+  name: string;
+  preferredSetups: string[];
+}
+
+export interface EnrichmentTraderContext {
+  experienceLevel: string;
+  capitalAmount: number;
+  riskAppetite: string;
+}
+
 export function buildEnrichmentPrompt(
   pf: PreFilterResult,
   regime: EnrichmentRegimeContext,
-  pivot?: EnrichmentPivotContext
+  pivot?: EnrichmentPivotContext,
+  strategy?: EnrichmentStrategyContext,
+  trader?: EnrichmentTraderContext,
 ): string {
   const sepaDetail = pf.sepa.criteria
     .map((c) => `  ${c.passes ? "✅" : "❌"} ${c.label}: ${c.actual} (${c.threshold})`)
@@ -111,7 +124,7 @@ PRE-COMPUTED DATA:
 ${sepaDetail}
 ${pivotLine}
 ${volumeLine}
-  Market Regime: ${regime.regime} — ${regime.scanGuidance}
+  Market Regime: ${regime.regime} — ${regime.scanGuidance}${strategy ? `\n  User Strategy: ${strategy.name} (prefers ${strategy.preferredSetups.join(", ")} setups)` : ""}${trader ? `\n  Trader: ${trader.experienceLevel}, $${trader.capitalAmount.toLocaleString()} capital, ${trader.riskAppetite} risk` : ""}
 
 Return ONLY a JSON object in this exact format:
 ${HERMES_PROMPTS.enrichment.jsonFormat(pf.symbol)}`;

@@ -8,8 +8,8 @@ const RATING_LABELS: Record<string, string> = {
   STRONG_BUY: "STRONG BUY",
   BUY: "BUY",
   HOLD: "HOLD",
-  UNDERWEIGHT: "UNDERWEIGHT",
   SELL: "SELL",
+  STRONG_SELL: "STRONG SELL",
   REVIEW: "REVIEW",
 };
 

@@ -37,7 +37,7 @@ export function BriefArchive({
         {entries.map((entry) => {
           const conviction = getConviction(entry.convictionRating);
           const runStatus = entry.runStatus?.toUpperCase() ?? "";
-          const failed = runStatus === "FAILED" || runStatus === "CANCELLED";
+          const failed = runStatus === "FAILED" || runStatus === "CANCELED";
           const needsReview =
             entry.convictionRating?.toUpperCase() === "REVIEW" || runStatus === "REVIEW";
           const isActive = selectedId === entry.runId && !runningSymbol;

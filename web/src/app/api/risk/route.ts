@@ -17,11 +17,9 @@ import {
   computeConcentration,
   evaluateCircuitBreakers,
   getHeatLimit,
-  computePositionSize,
-  DEFAULT_RISK_CONFIG,
 } from "@/lib/services/risk-engine";
 import { getCurrentRegime } from "@/lib/services/regime-classifier";
-import { getLatestConfig } from "@/lib/services/config-reader";
+import { getResolvedConfig } from "@/lib/services/trading-plan-service";
 
 export async function GET(req: NextRequest) {
   const { error } = await requireAuth();
@@ -29,15 +27,15 @@ export async function GET(req: NextRequest) {
 
   try {
     const broker = getBroker();
-    const [balances, brokerPositions, regimeData, configData] =
+    const [balances, brokerPositions, regimeData, resolved] =
       await Promise.all([
         cachedCall("broker:balances", () => broker.getBalances()),
         cachedCall("broker:positions", () => broker.getPositions()),
         getCurrentRegime(),
-        getLatestConfig(),
+        getResolvedConfig(),
       ]);
 
-    const config = configData.config ?? DEFAULT_RISK_CONFIG;
+    const config = resolved.riskConfig;
 
     const localPositions = await db
       .select()
@@ -153,7 +151,9 @@ export async function GET(req: NextRequest) {
       sectorExposure,
       circuitBreakers,
       regime: regimeData,
-      configVersion: configData.version,
+      configVersion: "resolved",
+      profileLabel: resolved.thresholds.profileLabel,
+      warnings: resolved.thresholds.warnings,
     });
   } catch (err) {
     console.error("[risk] Computation error:", err);

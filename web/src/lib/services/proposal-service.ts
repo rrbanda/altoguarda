@@ -12,6 +12,8 @@ import { getBroker } from "@/lib/broker";
 import { computeHeat, computeConcentration, computeDailyPnl, evaluateRiskGate, getHeatLimit, type RiskConfig, DEFAULT_RISK_CONFIG } from "./risk-engine";
 import { getCurrentRegime } from "./regime-classifier";
 import { getLatestConfig } from "./config-reader";
+import { getResolvedConfig } from "./trading-plan-service";
+import { setupMatchesStrategy } from "@/lib/strategy-templates";
 import { positions as positionsTable } from "@/db/schema";
 import { submitBracketWithWal } from "./order-service";
 import { emitEvent } from "./event-emitter";
@@ -94,12 +96,16 @@ export async function createProposal(params: {
   }
 
   const broker = getBroker();
-  const [balances, brokerPositions, regimeData, configData] = await Promise.all([
+  const [balances, brokerPositions, regimeData, configData, resolved] = await Promise.all([
     broker.getBalances(),
     broker.getPositions(),
     getCurrentRegime(),
     getLatestConfig(),
+    getResolvedConfig().catch(() => null),
   ]);
+
+  const riskConfigResolved = resolved?.riskConfig ?? configData.config;
+  const planStrategy = resolved?.plan?.strategy;
 
   // Compute current risk
   const localPositions = await db
@@ -148,7 +154,7 @@ export async function createProposal(params: {
     positionCount: brokerPositions.length,
     concentration,
     proposedSymbol: params.symbol,
-    config: configData.config,
+    config: riskConfigResolved,
     rewardToRisk,
     tradeRiskPct: riskPct,
     dailyPnl,
@@ -157,6 +163,17 @@ export async function createProposal(params: {
     buyingPower: balances.buyingPower,
     positionCost: params.entryPrice * params.quantity,
   });
+
+  if (
+    planStrategy &&
+    planStrategy !== "CUSTOM" &&
+    params.setupType &&
+    !setupMatchesStrategy(params.setupType, planStrategy)
+  ) {
+    riskGate.reasons.push(
+      `Off-strategy: ${params.setupType} is not preferred for ${planStrategy}`
+    );
+  }
 
   const expiresAt = new Date(Date.now() + PROPOSAL_TTL_MINUTES * 60 * 1000);
 
@@ -201,6 +218,7 @@ export async function createProposal(params: {
       portfolioContextAtPlan: params.portfolioContextAtPlan,
       pastLessonsUsed: params.pastLessonsUsed,
       analysisMetadata: params.analysisMetadata,
+      strategyAtPlan: planStrategy ?? null,
       discoverCandidateId: params.discoverCandidateId ?? null,
       expiresAt,
       status: riskGate.decision === "BLOCK" ? "BLOCKED" : "PENDING",
@@ -294,10 +312,10 @@ export async function approveProposal(
     const driftPct = Math.abs((quote.last - entryPrice) / entryPrice) * 100;
 
     if (driftPct > DRIFT_THRESHOLD_PCT) {
-      await db.update(proposals).set({ status: "INVALIDATED" }).where(eq(proposals.proposalId, proposalId));
+      await db.update(proposals).set({ status: "CANCELED" }).where(eq(proposals.proposalId, proposalId));
       return {
         success: false,
-        error: `Price drifted ${driftPct.toFixed(1)}% (threshold: ${DRIFT_THRESHOLD_PCT}%). Proposal invalidated.`,
+        error: `Price drifted ${driftPct.toFixed(1)}% (threshold: ${DRIFT_THRESHOLD_PCT}%). Proposal canceled due to price drift.`,
       };
     }
   } catch {

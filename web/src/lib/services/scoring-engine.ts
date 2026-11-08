@@ -19,6 +19,12 @@
  */
 
 import type { Bar } from "@/lib/broker/types";
+import {
+  getTemplateById,
+  isCustomStrategy,
+  setupMatchesStrategy,
+  getStrategySepaRelaxations,
+} from "@/lib/strategy-templates";
 
 /* ── Types ──────────────────────────────────────────────── */
 
@@ -153,7 +159,11 @@ function computeRelativeStrength(
 
 /* ── SEPA 8-Point Trend Template ───────────────────────── */
 
-export function checkSepaTemplate(bars: Bar[]): SepaCheckResult {
+export function checkSepaTemplate(
+  bars: Bar[],
+  sepaPassOverride?: number,
+  strategyId?: string,
+): SepaCheckResult {
   if (bars.length < 200) {
     return {
       criteria: [],
@@ -174,6 +184,11 @@ export function checkSepaTemplate(bars: Bar[]): SepaCheckResult {
   const sma200_1mo = mean(closes.slice(-220, -200));
   const high52w = Math.max(...highs.slice(-252));
   const low52w = Math.min(...lows.slice(-252));
+
+  const relaxations = strategyId
+    ? getStrategySepaRelaxations(strategyId)
+    : null;
+  const relaxedIds = new Set(relaxations?.relaxCriteria ?? []);
 
   const criteria: SepaCheck[] = [
     {
@@ -234,13 +249,21 @@ export function checkSepaTemplate(bars: Bar[]): SepaCheckResult {
     },
   ];
 
+  for (const c of criteria) {
+    if (relaxedIds.has(c.id) && !c.passes) {
+      c.passes = true;
+      c.label += " (relaxed for strategy)";
+    }
+  }
+
   const passCount = criteria.filter((c) => c.passes).length;
+  const required = sepaPassOverride ?? relaxations?.sepaPassOverride ?? 5;
 
   return {
     criteria,
     passCount,
     totalCount: 8,
-    passes: passCount >= 5, // Require at least 5/8 to qualify
+    passes: passCount >= required,
   };
 }
 
@@ -252,12 +275,23 @@ export const MIN_AVG_VOLUME_50 = 200_000;
 /** Pivot further than this from price is not actionable structure. */
 export const MAX_ABS_PIVOT_DISTANCE_PCT = 35;
 
+export interface DisqualificationOverrides {
+  minSwingPrice?: number;
+  minAvgVolume50?: number;
+  earningsBlackoutDays?: number;
+}
+
 export function checkDisqualifications(
   bars: Bar[],
   rsi: number,
-  earningsDays: number | null
+  earningsDays: number | null,
+  overrides?: DisqualificationOverrides,
+  strategyId?: string,
 ): DisqualificationResult {
   const reasons: string[] = [];
+  const minPrice = overrides?.minSwingPrice ?? MIN_SWING_PRICE;
+  const minVol = overrides?.minAvgVolume50 ?? MIN_AVG_VOLUME_50;
+  const blackout = overrides?.earningsBlackoutDays ?? 3;
 
   if (bars.length < 200) {
     reasons.push("Insufficient price history (need 200+ days)");
@@ -266,37 +300,36 @@ export function checkDisqualifications(
 
   const closes = bars.map((b) => b.c);
   const volumes = bars.map((b) => b.v);
+  const sma50 = mean(closes.slice(-50));
   const sma200 = mean(closes.slice(-200));
   const sma200_1mo = mean(closes.slice(-220, -200));
   const price = closes[closes.length - 1];
   const avgVol50 = mean(volumes.slice(-50));
 
-  // Penny / micro-price names are not swing pipeline material
-  if (!(price >= MIN_SWING_PRICE)) {
+  if (!(price >= minPrice)) {
     reasons.push(
-      `Price $${price.toFixed(2)} below $${MIN_SWING_PRICE} swing minimum`
+      `Price $${price.toFixed(2)} below $${minPrice} swing minimum`
     );
   }
 
-  // Illiquid — cannot trust volume signals or fills (incl. missing volume)
-  if (!(avgVol50 >= MIN_AVG_VOLUME_50)) {
+  if (!(avgVol50 >= minVol)) {
     reasons.push(
-      `Avg volume ${Math.round(avgVol50).toLocaleString()} < ${MIN_AVG_VOLUME_50.toLocaleString()} (thin)`
+      `Avg volume ${Math.round(avgVol50).toLocaleString()} < ${minVol.toLocaleString()} (thin)`
     );
   }
 
-  // Below falling 200 SMA — downtrend
   if (price < sma200 && sma200 < sma200_1mo) {
-    reasons.push(`Below falling 200 SMA ($${price.toFixed(2)} < $${sma200.toFixed(2)})`);
+    const isPullbackAbove50 = strategyId === "TREND_PULLBACK" && price >= sma50;
+    if (!isPullbackAbove50) {
+      reasons.push(`Below falling 200 SMA ($${price.toFixed(2)} < $${sma200.toFixed(2)})`);
+    }
   }
 
-  // RSI > 80 — severely overbought
   if (rsi > 80) {
     reasons.push(`RSI ${rsi.toFixed(1)} > 80 (overbought)`);
   }
 
-  // Earnings within 3 trading days
-  if (earningsDays !== null && earningsDays <= 3) {
+  if (earningsDays !== null && earningsDays <= blackout) {
     reasons.push(`Earnings in ${earningsDays} days (blackout)`);
   }
 
@@ -459,16 +492,27 @@ export function computeCompositeScore(
   baseScore: number,
   tvPoints: number,
   fundPoints: number,
-  multiScanBonus: boolean
+  multiScanBonus: boolean,
+  setupType?: string,
+  strategyId?: string,
 ): number {
   let score = baseScore + tvPoints + fundPoints;
   if (multiScanBonus) {
-    score = Math.round(score * 1.1); // +10% for appearing in multiple sources
+    score = Math.round(score * 1.1);
+  }
+  if (setupType && strategyId && setupMatchesStrategy(setupType, strategyId)) {
+    score += 5;
   }
   return Math.min(100, Math.max(0, score));
 }
 
 /* ── Action Queue Classification ───────────────────────── */
+
+export interface ActionQueueOverrides {
+  actionableScoreGate?: number;
+  settingUpScoreGate?: number;
+  earlyStageScoreGate?: number;
+}
 
 export function classifyActionQueue(params: {
   score: number;
@@ -478,6 +522,10 @@ export function classifyActionQueue(params: {
   earningsDays: number | null;
   priceBelowSma50: boolean;
   failedBreakout: boolean;
+  overrides?: ActionQueueOverrides;
+  strategyId?: string;
+  setupType?: string;
+  priceBelowSma200?: boolean;
 }): ActionQueue {
   const {
     score,
@@ -487,32 +535,47 @@ export function classifyActionQueue(params: {
     earningsDays,
     priceBelowSma50,
     failedBreakout,
+    overrides,
+    strategyId,
+    setupType,
+    priceBelowSma200,
   } = params;
 
-  // DAMAGED: structural failure
-  if (failedBreakout || priceBelowSma50) {
+  const actionableGate = overrides?.actionableScoreGate ?? 75;
+  const settingUpGate = overrides?.settingUpScoreGate ?? 60;
+  const earlyStageGate = overrides?.earlyStageScoreGate ?? 50;
+
+  if (failedBreakout) {
     return "DAMAGED";
   }
 
-  // EXTENDED: already moved, too late
+  if (priceBelowSma50) {
+    if (strategyId === "TREND_PULLBACK") {
+      if (priceBelowSma200) return "DAMAGED";
+    } else {
+      return "DAMAGED";
+    }
+  }
+
   if (rsi > 70 || (distanceToPivotPct !== null && distanceToPivotPct < -10)) {
     return "EXTENDED";
   }
 
-  // ACTIONABLE: at or near pivot, good score, volume present
+  const offStrategy =
+    setupType && strategyId && !setupMatchesStrategy(setupType, strategyId);
+
   if (
-    score >= 75 &&
+    score >= actionableGate &&
     distanceToPivotPct !== null &&
     Math.abs(distanceToPivotPct) <= 5 &&
     volumeRatio >= 0.8 &&
     (earningsDays === null || earningsDays > 5)
   ) {
-    return "ACTIONABLE";
+    return offStrategy ? "SETTING_UP" : "ACTIONABLE";
   }
 
-  // SETTING_UP: forming base, watch daily
   if (
-    score >= 60 &&
+    score >= settingUpGate &&
     distanceToPivotPct !== null &&
     distanceToPivotPct > -15 &&
     distanceToPivotPct <= -3
@@ -520,12 +583,10 @@ export function classifyActionQueue(params: {
     return "SETTING_UP";
   }
 
-  // EARLY_STAGE: uptrend intact, base just started
-  if (score >= 50) {
+  if (score >= earlyStageGate) {
     return "EARLY_STAGE";
   }
 
-  // Below threshold
   return "DAMAGED";
 }
 
@@ -735,20 +796,62 @@ export function regimeThresholds(regime: string): RegimeThresholds {
   }
 }
 
+export function strategyAwareThresholds(
+  regime: string,
+  strategyId?: string,
+  thresholdProfile?: import("@/lib/threshold-profile").ThresholdProfile,
+): RegimeThresholds {
+  const base = regimeThresholds(regime);
+
+  if (thresholdProfile) {
+    const profileMinBase = thresholdProfile.regimeMinBaseScores[regime] ?? base.minBaseScore;
+    const profileMaxCandidates = thresholdProfile.maxNewCandidates[regime] ?? base.maxNewCandidates;
+    base.minBaseScore = profileMinBase;
+    base.maxNewCandidates = profileMaxCandidates;
+  }
+
+  if (!strategyId) return base;
+
+  if (isCustomStrategy(strategyId) && strategyId !== "CUSTOM") return base;
+
+  const template = getTemplateById(strategyId);
+  const strategySetups = template.preferredSetups as string[];
+
+  const intersection = base.preferredSetupTypes.filter((s: string) =>
+    strategySetups.includes(s),
+  );
+  const merged = intersection.length > 0 ? intersection : strategySetups;
+
+  return {
+    ...base,
+    preferredSetupTypes: merged,
+    scanLabel: `${template.name}: scanning for ${merged.join(", ").toLowerCase()} setups`,
+  };
+}
+
 /* ── Full Pre-Filter Pipeline ──────────────────────────── */
+
+export interface PreFilterOverrides {
+  minSwingPrice?: number;
+  minAvgVolume50?: number;
+  earningsBlackoutDays?: number;
+  sepaPassThreshold?: number;
+  strategyId?: string;
+}
 
 export function runPreFilter(
   symbol: string,
   bars: Bar[],
   spyBars: Bar[],
-  earningsDays: number | null
+  earningsDays: number | null,
+  overrides?: PreFilterOverrides,
 ): PreFilterResult {
   const closes = bars.map((b) => b.c);
   const price = closes.length > 0 ? closes[closes.length - 1] : 0;
   const rsi = computeRSI(closes);
 
-  const sepa = checkSepaTemplate(bars);
-  const disqualification = checkDisqualifications(bars, rsi, earningsDays);
+  const sepa = checkSepaTemplate(bars, overrides?.sepaPassThreshold, overrides?.strategyId);
+  const disqualification = checkDisqualifications(bars, rsi, earningsDays, overrides, overrides?.strategyId);
   const baseScore = computeBaseScore(bars, spyBars);
 
   const sma50 = bars.length >= 50 ? mean(closes.slice(-50)) : 0;
