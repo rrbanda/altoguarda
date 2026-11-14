@@ -1,10 +1,17 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { StatusStrip } from "@/components/overview/StatusStrip";
-import { CommandCenter } from "@/components/overview/CommandCenter";
-import type { AttentionItem } from "@/components/overview/AttentionQueue";
-import type { GlancePosition } from "@/components/overview/PositionsGlance";
+import { EquityChart } from "@/components/overview/EquityChart";
+import { RegimeCard } from "@/components/overview/RegimeCard";
+import { AgentPulse } from "@/components/overview/AgentPulse";
+import { AttentionQueue, type AttentionItem } from "@/components/overview/AttentionQueue";
+import { PositionsGlance, type GlancePosition } from "@/components/overview/PositionsGlance";
+import { PositionInsights, type InsightPosition } from "@/components/overview/PositionInsights";
+import { DiscoverFunnel } from "@/components/overview/DiscoverFunnel";
+import { LatestInsight } from "@/components/overview/LatestInsight";
+import { LiveFeed } from "@/components/overview/LiveFeed";
+import { CircuitBreakers } from "@/components/overview/CircuitBreakers";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useAccount } from "@/lib/hooks/use-account";
 import { usePositions } from "@/lib/hooks/use-positions";
@@ -16,9 +23,9 @@ import { usePerformanceStats } from "@/lib/hooks/use-performance";
 import { useDiscoverPipeline } from "@/lib/hooks/use-discover-pipeline";
 import { useReflections } from "@/lib/hooks/use-reflections";
 import { useQuotes } from "@/lib/hooks/use-quotes";
-import { useAgentStatus } from "@/lib/hooks/use-agent-status";
 import { useLatestBriefing } from "@/lib/hooks/use-briefings";
 import type { MarketRegime, CircuitBreaker } from "@/types/trading";
+import { cn } from "@/lib/utils";
 import {
   ShieldAlert,
   AlertTriangle,
@@ -26,11 +33,16 @@ import {
   FileText,
   Bell,
   User,
+  Wallet,
+  Shield,
+  Search,
+  Radio,
+  LayoutDashboard,
+  BarChart3,
+  Newspaper,
 } from "lucide-react";
 import useSWR from "swr";
 import { fetcher } from "@/lib/api/fetcher";
-import { ProfileSummary } from "@/components/overview/ProfileSummary";
-import { StrategyCard } from "@/components/overview/StrategyCard";
 import { StrategySetupWizard } from "@/components/setup/StrategySetupWizard";
 import { useSetupStatus } from "@/lib/hooks/use-setup-status";
 
@@ -43,7 +55,21 @@ function num(v: unknown): number {
   return 0;
 }
 
+type OverviewTab = "all" | "portfolio" | "risk" | "market" | "briefing" | "discover" | "activity";
+
+const TABS: { id: OverviewTab; label: string; icon: React.ElementType }[] = [
+  { id: "all", label: "All", icon: LayoutDashboard },
+  { id: "portfolio", label: "Portfolio", icon: Wallet },
+  { id: "risk", label: "Risk", icon: Shield },
+  { id: "market", label: "Market", icon: BarChart3 },
+  { id: "briefing", label: "Briefing", icon: Newspaper },
+  { id: "discover", label: "Discover", icon: Search },
+  { id: "activity", label: "Activity", icon: Radio },
+];
+
 export default function OverviewPage() {
+  const [activeTab, setActiveTab] = useState<OverviewTab>("all");
+
   const { isComplete: setupComplete, isLoading: setupLoading } = useSetupStatus();
   const { data: account, isLoading: accountLoading } = useAccount();
   const { data: posData, isLoading: posLoading } = usePositions();
@@ -59,6 +85,7 @@ export default function OverviewPage() {
     limit: 1,
   });
   const { data: quotesData } = useQuotes(["SPY", "QQQ"]);
+  const { data: latestBriefing } = useLatestBriefing("morning");
   const { data: profileData } = useSWR<{ warnings: string[] }>(
     "/api/profile",
     fetcher,
@@ -80,6 +107,7 @@ export default function OverviewPage() {
   const rawRegime = riskData?.regime;
   const regime = (rawRegime?.regime as MarketRegime) ?? "MODERATE";
   const vix = num(rawRegime?.vixLevel);
+  const spyChange = num(rawRegime?.spyChange);
 
   const rawBreakers = riskData?.circuitBreakers ?? [];
 
@@ -139,10 +167,9 @@ export default function OverviewPage() {
   const avgR = perfStats?.totalTrades ? perfStats.avgRMultiple : null;
   const totalTrades = perfStats?.totalTrades ?? null;
 
-  const spyQuote =
-    quotesData?.quotes?.find((q) => q.symbol === "SPY") ?? null;
   const qqqQuote =
     quotesData?.quotes?.find((q) => q.symbol === "QQQ") ?? null;
+  const qqqChange = qqqQuote ? num(qqqQuote.changePct) : undefined;
 
   /* ── Position merge ──────────────────────────────────── */
 
@@ -153,7 +180,9 @@ export default function OverviewPage() {
     return brokerPos.map((bp) => {
       const tp = tracked.find((t) => t.symbol === bp.symbol);
       const currentPrice = num(bp.currentPrice);
+      const avgEntryPrice = num(bp.avgEntryPrice);
       const currentStop = tp ? num(tp.currentStop) : 0;
+      const targetPrice = tp?.targetPrice ? num(tp.targetPrice) : 0;
       const stopDistancePct =
         currentStop > 0 && currentPrice > 0
           ? ((currentPrice - currentStop) / currentPrice) * 100
@@ -167,10 +196,15 @@ export default function OverviewPage() {
         rMultiple: tp
           ? num(tp.rMultiple)
           : num(bp.unrealizedPnl) /
-            Math.max(num(bp.avgEntryPrice) * 0.07, 1),
+            Math.max(avgEntryPrice * 0.07, 1),
         stopDistancePct,
         daysHeld: tp ? daysBetween(tp.entryDate) : 0,
         timeStopDays: tp?.timeStopDays ?? 20,
+        currentPrice,
+        avgEntryPrice,
+        currentStop,
+        targetPrice,
+        stopMethod: tp?.stopMethod ?? "INITIAL",
       };
     });
   }, [posData, trackedData]);
@@ -186,6 +220,24 @@ export default function OverviewPage() {
         unrealizedPnlPct: p.unrealizedPnlPct,
         rMultiple: p.rMultiple,
         stopDistancePct: p.stopDistancePct,
+        daysHeld: p.daysHeld,
+        timeStopDays: p.timeStopDays,
+      })),
+    [mergedPositions]
+  );
+
+  /* ── Insight positions for AI insights ───────────────── */
+
+  const insightPositions: InsightPosition[] = useMemo(
+    () =>
+      mergedPositions.map((p) => ({
+        symbol: p.symbol,
+        currentPrice: p.currentPrice,
+        currentStop: p.currentStop,
+        avgEntryPrice: p.avgEntryPrice,
+        targetPrice: p.targetPrice,
+        rMultiple: p.rMultiple,
+        stopMethod: p.stopMethod,
         daysHeld: p.daysHeld,
         timeStopDays: p.timeStopDays,
       })),
@@ -335,6 +387,28 @@ export default function OverviewPage() {
 
   const latestRef = reflectionsData?.reflections?.[0];
 
+  /* ── Agent briefing ──────────────────────────────────── */
+
+  const lastBriefingSummary = latestBriefing?.briefing?.summary ?? null;
+  const lastBriefingTime = latestBriefing?.briefing?.createdAt ?? null;
+
+  /* ── Tab badges ──────────────────────────────────────── */
+
+  const tabBadge = (id: OverviewTab): number | undefined => {
+    if (id === "portfolio") return mergedPositions.length || undefined;
+    if (id === "risk") {
+      const count = attentionItems.filter(
+        (i) => i.severity === "critical" || i.severity === "warning"
+      ).length;
+      return count || undefined;
+    }
+    if (id === "discover") {
+      const total = num(pipelineCounts.WATCHLIST) + num(pipelineCounts.ON_DECK) + num(pipelineCounts.ACTIONABLE);
+      return total || undefined;
+    }
+    return undefined;
+  };
+
   /* ── Setup gate — show wizard for unconfigured users ── */
 
   if (!setupLoading && !setupComplete) {
@@ -352,22 +426,17 @@ export default function OverviewPage() {
           <Skeleton className="h-4 w-32" />
           <Skeleton className="h-4 w-24" />
         </div>
-        <div className="flex-1 p-4 space-y-4">
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-            {[1, 2, 3, 4, 5].map((i) => (
-              <Skeleton key={i} className="h-28 rounded-xl" />
-            ))}
-          </div>
-          <div className="grid grid-cols-1 lg:grid-cols-[3fr_2fr] gap-6">
-            <Skeleton className="h-48 rounded-xl" />
-            <Skeleton className="h-48 rounded-xl" />
+        <div className="flex-1 p-4 lg:p-6 space-y-6">
+          <Skeleton className="h-64 rounded-xl" />
+          <Skeleton className="h-10 w-[480px] rounded-lg" />
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <Skeleton className="h-32 rounded-xl" />
+            <Skeleton className="h-32 rounded-xl" />
           </div>
         </div>
       </div>
     );
   }
-
-  /* ── Error — no longer blocks render; page degrades gracefully ── */
 
   /* ── Render ──────────────────────────────────────────── */
 
@@ -388,37 +457,162 @@ export default function OverviewPage() {
         />
       </div>
 
-      <div className="px-4 pt-4 lg:px-6 lg:pt-6 space-y-3">
-        <ProfileSummary />
-        <StrategyCard />
-      </div>
+      <div className="flex flex-col gap-6 p-4 lg:p-6">
+        {/* Hero: Equity Curve — full width */}
+        <div className="min-h-[260px] animate-fade-up">
+          <EquityChart
+            winRate={winRate}
+            avgR={avgR}
+            totalTrades={totalTrades}
+          />
+        </div>
 
-      <CommandCenter
-        equity={equity}
-        todayPnl={todayPnl}
-        todayPnlPct={todayPnlPct}
-        heatCurrent={heatCurrent}
-        heatMax={heatMax}
-        winRate={winRate}
-        avgR={avgR}
-        totalTrades={totalTrades}
-        attentionItems={attentionItems}
-        positions={glancePositions}
-        regime={regime}
-        spyQuote={spyQuote}
-        qqqQuote={qqqQuote}
-        vixLevel={vix}
-        circuitBreakers={circuitBreakers}
-        pipelineWatchlist={num(pipelineCounts.WATCHLIST)}
-        pipelineOnDeck={num(pipelineCounts.ON_DECK)}
-        pipelineActionable={num(pipelineCounts.ACTIONABLE)}
-        latestLesson={latestRef?.lesson ?? null}
-        latestLessonSymbol={latestRef?.symbol ?? null}
-        latestLessonSetupType={latestRef?.setupType ?? null}
-        latestLessonR={latestRef?.rMultiple ?? null}
-        latestLessonOutcome={latestRef?.thesisOutcome ?? null}
-        pendingProposals={pendingCount}
-      />
+        {/* Tab bar */}
+        <div className="flex items-center gap-1 rounded-xl bg-muted/40 p-1 w-fit">
+          {TABS.map((tab) => {
+            const Icon = tab.icon;
+            const badge = tabBadge(tab.id);
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={cn(
+                  "flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-all",
+                  activeTab === tab.id
+                    ? "bg-card text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <Icon className="h-4 w-4" />
+                <span className="hidden sm:inline">{tab.label}</span>
+                {badge != null && (
+                  <span
+                    className={cn(
+                      "inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-bold tabular-nums",
+                      activeTab === tab.id
+                        ? "bg-accent/10 text-accent"
+                        : "bg-muted text-muted-foreground"
+                    )}
+                  >
+                    {badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Tab content */}
+        <div key={activeTab} className="animate-fade-up space-y-6">
+          {/* ── All tab ── */}
+          {activeTab === "all" && (
+            <>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <RegimeCard
+                  regime={regime}
+                  vix={vix}
+                  spyChange={spyChange}
+                  qqqChange={qqqChange}
+                  heatCurrent={heatCurrent}
+                  heatMax={heatMax}
+                />
+                <AgentPulse
+                  lastBriefingSummary={lastBriefingSummary}
+                  lastBriefingTime={lastBriefingTime}
+                />
+              </div>
+              <div className="grid grid-cols-1 lg:grid-cols-[3fr_2fr] gap-6">
+                <PositionsGlance positions={glancePositions} />
+                <AttentionQueue items={attentionItems} />
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <DiscoverFunnel
+                  watchlist={num(pipelineCounts.WATCHLIST)}
+                  onDeck={num(pipelineCounts.ON_DECK)}
+                  actionable={num(pipelineCounts.ACTIONABLE)}
+                />
+                <LatestInsight
+                  lesson={latestRef?.lesson ?? null}
+                  symbol={latestRef?.symbol ?? null}
+                  setupType={latestRef?.setupType ?? null}
+                  rMultiple={latestRef?.rMultiple ?? null}
+                  thesisOutcome={latestRef?.thesisOutcome ?? null}
+                />
+                <LiveFeed />
+              </div>
+            </>
+          )}
+
+          {/* ── Portfolio tab ── */}
+          {activeTab === "portfolio" && (
+            <div className="grid grid-cols-1 lg:grid-cols-[3fr_2fr] gap-6">
+              <PositionsGlance positions={glancePositions} />
+              <PositionInsights
+                positions={insightPositions}
+                heatCurrent={heatCurrent}
+                heatMax={heatMax}
+              />
+            </div>
+          )}
+
+          {/* ── Risk tab ── */}
+          {activeTab === "risk" && (
+            <div className="grid grid-cols-1 lg:grid-cols-[3fr_2fr] gap-6">
+              <AttentionQueue items={attentionItems} />
+              <CircuitBreakers breakers={circuitBreakers} />
+            </div>
+          )}
+
+          {/* ── Market tab ── */}
+          {activeTab === "market" && (
+            <div className="max-w-xl">
+              <RegimeCard
+                regime={regime}
+                vix={vix}
+                spyChange={spyChange}
+                qqqChange={qqqChange}
+                heatCurrent={heatCurrent}
+                heatMax={heatMax}
+              />
+            </div>
+          )}
+
+          {/* ── Briefing tab ── */}
+          {activeTab === "briefing" && (
+            <div className="max-w-xl">
+              <AgentPulse
+                lastBriefingSummary={lastBriefingSummary}
+                lastBriefingTime={lastBriefingTime}
+              />
+            </div>
+          )}
+
+          {/* ── Discover tab ── */}
+          {activeTab === "discover" && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <DiscoverFunnel
+                watchlist={num(pipelineCounts.WATCHLIST)}
+                onDeck={num(pipelineCounts.ON_DECK)}
+                actionable={num(pipelineCounts.ACTIONABLE)}
+              />
+              <LatestInsight
+                lesson={latestRef?.lesson ?? null}
+                symbol={latestRef?.symbol ?? null}
+                setupType={latestRef?.setupType ?? null}
+                rMultiple={latestRef?.rMultiple ?? null}
+                thesisOutcome={latestRef?.thesisOutcome ?? null}
+              />
+            </div>
+          )}
+
+          {/* ── Activity tab ── */}
+          {activeTab === "activity" && (
+            <div className="max-w-2xl">
+              <LiveFeed />
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

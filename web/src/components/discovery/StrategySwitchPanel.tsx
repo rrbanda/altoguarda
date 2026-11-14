@@ -1,14 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Zap, TrendingUp, Shield, AlertTriangle } from "lucide-react";
+import { Check, Zap, TrendingUp, Shield, Wrench, Percent, AlertTriangle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { STRATEGY_TEMPLATES } from "@/lib/strategy-templates";
 import type { StrategyTemplate } from "@/lib/strategy-templates";
 import { useRegimeStrategy } from "@/lib/hooks/use-regime-strategy";
 import type { DiscoverCandidate } from "@/lib/hooks/use-discover-pipeline";
 
-const STRATEGY_ICONS: Record<string, typeof Zap> = { Zap, TrendingUp, Shield };
+const STRATEGY_ICONS: Record<string, typeof Zap> = { Zap, TrendingUp, Shield, Wrench, Percent };
 
 const SETUP_COLORS: Record<string, string> = {
   VCP: "bg-accent/10 text-accent",

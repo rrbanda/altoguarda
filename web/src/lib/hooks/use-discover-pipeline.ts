@@ -3,6 +3,7 @@
 import useSWR from "swr";
 import useSWRMutation from "swr/mutation";
 import { fetcher } from "@/lib/api/fetcher";
+import type { AutomationLevel } from "@/types/trading";
 
 /* ── Types ──────────────────────────────────────────────── */
 
@@ -47,15 +48,19 @@ export interface DiscoverCandidate {
   addedAt: string;
   promotedAt: string | null;
   updatedAt: string;
+  isOnStrategy: boolean;
 }
 
 interface PipelineResponse {
+  automationLevel?: AutomationLevel;
   candidates: {
-    watchlist: DiscoverCandidate[];
-    onDeck: DiscoverCandidate[];
-    actionable: DiscoverCandidate[];
+    watchlist?: DiscoverCandidate[];
+    onDeck?: DiscoverCandidate[];
+    actionable?: DiscoverCandidate[];
+    results?: DiscoverCandidate[];
   };
   counts: Record<string, number>;
+  strategyId?: string;
 }
 
 /* ── Hooks ──────────────────────────────────────────────── */
@@ -78,15 +83,19 @@ export function useDiscoverPipeline() {
   });
 
   // Stable empty refs — avoid new [] each render (prevents effect thrash / UI flash)
+  const automationLevel: AutomationLevel = swr.data?.automationLevel ?? "assisted";
   const watchlist = swr.data?.candidates.watchlist ?? EMPTY_LIST;
   const onDeck = swr.data?.candidates.onDeck ?? EMPTY_LIST;
   const actionable = swr.data?.candidates.actionable ?? EMPTY_LIST;
+  const results = swr.data?.candidates.results ?? EMPTY_LIST;
   const counts = swr.data?.counts ?? EMPTY_COUNTS;
 
   return {
+    automationLevel,
     watchlist,
     onDeck,
     actionable,
+    results,
     counts,
     // Only true on first load — never flip back during background revalidation
     isLoading: swr.isLoading && !swr.data,

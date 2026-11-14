@@ -132,6 +132,39 @@ ${HERMES_PROMPTS.enrichment.jsonFormat(pf.symbol)}`;
 
 export const EVALUATE_CANDIDATE_SYSTEM_PROMPT = HERMES_PROMPTS.enrichment.system;
 
+export function buildByosEnrichmentPrompt(
+  pf: PreFilterResult,
+  regime: EnrichmentRegimeContext,
+  byosRules: import("@/types/trading").ByosRule[],
+  pivot?: EnrichmentPivotContext,
+): string {
+  const rulesSummary = byosRules
+    .map((r) => `• ${r.description} (entry: ${r.entryCondition}, exit: ${r.exitCondition})`)
+    .join("\n");
+
+  return `Evaluate ${pf.symbol} as a candidate for a custom (BYOS) strategy.
+
+BYOS RULES:
+${rulesSummary}
+
+PRE-COMPUTED DATA:
+  Symbol: ${pf.symbol}
+  Price: $${pf.price.toFixed(2)}
+  Base Score: ${pf.baseScore.totalBaseScore}/55
+  RSI(14): ${pf.rsi14.toFixed(1)}
+  Relative Strength vs SPY: ${pf.relativeStrength}
+  Volume Ratio (5d/50d): ${pf.volumeRatio.toFixed(2)}x
+  SMA50: $${pf.sma50.toFixed(2)}  SMA200: $${pf.sma200.toFixed(2)}
+  Market Regime: ${regime.regime} — ${regime.scanGuidance}${
+    pivot?.pivotPrice != null
+      ? `\n  Pivot: $${pivot.pivotPrice.toFixed(2)} (${pivot.distanceToPivotPct != null ? `${pivot.distanceToPivotPct.toFixed(1)}% away` : "n/a"})`
+      : ""
+  }
+
+Return ONLY a JSON object in this exact format:
+${HERMES_PROMPTS.enrichment.jsonFormat(pf.symbol)}`;
+}
+
 export function parseEnrichmentResult(
   text: string,
   symbol: string

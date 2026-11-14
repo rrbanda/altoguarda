@@ -10,7 +10,7 @@ interface CircuitBreakersProps {
 
 export function CircuitBreakers({ breakers }: CircuitBreakersProps) {
   return (
-    <Card>
+    <Card variant="glass" className="h-full" noHover>
       <CardTitle>Circuit Breakers</CardTitle>
       <div className="mt-3 space-y-4">
         {breakers.map((breaker) => {

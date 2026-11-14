@@ -1,16 +1,25 @@
 "use client";
 
 import { Shield } from "lucide-react";
-import { cn } from "@/lib/utils";
 import { SepaChecklist } from "./SepaChecklist";
 import { CandidateCatalysts } from "./CandidateCatalysts";
 import type { DiscoverCandidate } from "@/lib/hooks/use-discover-pipeline";
+import { useRegimeStrategy } from "@/lib/hooks/use-regime-strategy";
+
+const STAGE_DISPLAY: Record<string, string> = {
+  ACTIONABLE: "Triggered",
+  ON_DECK: "Setup",
+  WATCHLIST: "Watchlist",
+  EXECUTED: "Active",
+  REJECTED: "Passed",
+};
 
 interface Props {
   candidate: DiscoverCandidate;
 }
 
-export function DetailInfoTab({ candidate: c }: Props) {
+export function AnalysisTab({ candidate: c }: Props) {
+  const { data: rs } = useRegimeStrategy();
   const sepaData =
     c.sepaPassCount != null
       ? {
@@ -40,6 +49,7 @@ export function DetailInfoTab({ candidate: c }: Props) {
           criteria={sepaData.criteria}
           passCount={sepaData.passCount}
           totalCount={sepaData.totalCount}
+          templateLabel={rs?.templateLabel}
         />
       )}
 
@@ -57,7 +67,7 @@ export function DetailInfoTab({ candidate: c }: Props) {
                   {new Date(h.date).toLocaleString()}
                 </span>
                 {" — "}
-                {h.from ?? "new"} → {h.to}
+                {STAGE_DISPLAY[h.from ?? ""] ?? h.from ?? "new"} → {STAGE_DISPLAY[h.to] ?? h.to}
                 {h.note ? ` (${h.note})` : ""}
               </li>
             ))}

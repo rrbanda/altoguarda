@@ -53,6 +53,8 @@ export interface CandidateInput {
   lastScanId?: string;
   /** Last ~20 daily closes for sparklines */
   priceHistory?: Array<{ date: string; close: number }>;
+  /** Override initial pipeline stage (defaults to WATCHLIST) */
+  stage?: "WATCHLIST" | "ON_DECK" | "ACTIONABLE";
 }
 
 export interface TradePlan {
@@ -150,7 +152,7 @@ export async function addCandidate(input: CandidateInput) {
     .values({
       symbol: input.symbol.toUpperCase(),
       companyName: input.companyName,
-      stage: "WATCHLIST",
+      stage: input.stage ?? "WATCHLIST",
       score: input.score,
       baseScore: input.baseScore,
       sepaPassCount: input.sepaPassCount,
@@ -173,7 +175,7 @@ export async function addCandidate(input: CandidateInput) {
       priceHistory: input.priceHistory
         ? JSON.stringify(input.priceHistory.slice(-20))
         : null,
-      stageHistory: JSON.stringify([{ date: new Date().toISOString(), from: null, to: "WATCHLIST" }]),
+      stageHistory: JSON.stringify([{ date: new Date().toISOString(), from: null, to: input.stage ?? "WATCHLIST" }]),
     })
     .returning();
   return inserted;

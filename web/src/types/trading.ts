@@ -111,6 +111,25 @@ export type SetupType = "VCP" | "PULLBACK" | "BREAKOUT" | "PEAD";
 
 export type MarketRegime = "RISK_ON" | "MODERATE" | "CAUTIOUS" | "OFF";
 
+export type AutomationLevel = "manual" | "assisted" | "mechanical" | "autonomous";
+
+export interface ByosRule {
+  description: string;
+  entryCondition: string;
+  exitCondition: string;
+  universe?: string;
+  lookbackPeriod?: string;
+  profitTarget?: number;
+  stopLoss?: number;
+}
+
+export interface ByosConfig {
+  rules: ByosRule[];
+  agentPromptOverride?: string;
+  lastScreenedAt?: string;
+  screenedSymbols?: string[];
+}
+
 export type StopMethod = "INITIAL" | "TRAILING" | "BREAKEVEN";
 
 export type AlertSeverity = "CRITICAL" | "WARNING" | "INFO";

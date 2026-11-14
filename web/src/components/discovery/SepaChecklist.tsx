@@ -15,14 +15,15 @@ interface SepaChecklistProps {
   criteria: SepaCheckItem[];
   passCount: number;
   totalCount: number;
+  templateLabel?: string;
 }
 
-export function SepaChecklist({ criteria, passCount, totalCount }: SepaChecklistProps) {
+export function SepaChecklist({ criteria, passCount, totalCount, templateLabel }: SepaChecklistProps) {
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
         <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          SEPA Trend Template
+          {templateLabel ?? "Entry Template"}
         </h3>
         <span className={cn(
           "rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums",

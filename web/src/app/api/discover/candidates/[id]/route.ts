@@ -19,9 +19,11 @@ import {
   markExecuted,
 } from "@/lib/services/candidate-service";
 import { ensureTradePlanOnPromote, parseMoney } from "@/lib/services/candidate-trade-plan";
-import { createProposal } from "@/lib/services/proposal-service";
+import { createProposal, approveProposal } from "@/lib/services/proposal-service";
 import { getBroker } from "@/lib/broker";
 import { computePositionSize } from "@/lib/services/risk-engine";
+import { getResolvedConfig } from "@/lib/services/trading-plan-service";
+import { isMechanical } from "@/lib/strategy-templates";
 import { bridgeDiscoverToWatchlist, expireWatchlistForCandidate } from "@/lib/services/watchlist-service";
 
 type Params = { params: Promise<{ id: string }> };
@@ -92,8 +94,20 @@ export async function POST(req: NextRequest, { params }: Params) {
         const entry =
           parseMoney(candidate.planEntry) ??
           (candidate.currentPrice ? parseFloat(candidate.currentPrice) : null);
-        const stop = parseMoney(candidate.planStop);
-        const target = parseMoney(candidate.planTarget);
+        let stop = parseMoney(candidate.planStop);
+        let target = parseMoney(candidate.planTarget);
+
+        if ((!stop || !target) && entry) {
+          const resolved = await getResolvedConfig();
+          if (isMechanical(resolved.plan?.automationLevel ?? "assisted")) {
+            const rule = resolved.plan?.byosConfig?.rules?.[0];
+            const profitPct = rule?.profitTarget ?? 1.0;
+            const stopPct = rule?.stopLoss ?? 1.0;
+            target = target ?? +(entry * (1 + profitPct / 100)).toFixed(2);
+            stop = stop ?? +(entry * (1 - stopPct / 100)).toFixed(2);
+          }
+        }
+
         if (!entry || !stop || !target) {
           return NextResponse.json(
             { error: "Trade plan entry/stop/target required before execute handoff" },
@@ -136,6 +150,21 @@ export async function POST(req: NextRequest, { params }: Params) {
           },
         });
 
+        let autoApproved = false;
+        if (proposal.riskGateDecision !== "BLOCK") {
+          const tradingMode = (process.env.TRADING_MODE ?? "PAPER").toUpperCase();
+          const paperAutoApprove = process.env.PAPER_AUTO_APPROVE === "true";
+          const resolved = await getResolvedConfig();
+          if (isMechanical(resolved.plan?.automationLevel ?? "assisted") && tradingMode === "PAPER" && paperAutoApprove) {
+            try {
+              const result = await approveProposal(proposal.proposalId, "bot-mode-auto");
+              autoApproved = result.success === true;
+            } catch (err) {
+              console.error(`[execute] auto-approve failed for ${proposal.proposalId}:`, err);
+            }
+          }
+        }
+
         const updated = await markExecuted(candidateId);
         try { await expireWatchlistForCandidate(candidateId); } catch {}
         return NextResponse.json({
@@ -143,6 +172,7 @@ export async function POST(req: NextRequest, { params }: Params) {
           proposalId: proposal.proposalId,
           riskGateDecision: proposal.riskGateDecision,
           reasons: proposal.reasons,
+          autoApproved,
         });
       }
       case "alert": {

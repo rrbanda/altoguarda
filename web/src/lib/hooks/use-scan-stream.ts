@@ -25,6 +25,13 @@ export interface StockResult {
   sepaPassCount?: number;
 }
 
+export interface ScanToolEntry {
+  tool: string;
+  label: string;
+  symbol: string | null;
+  timestamp: number;
+}
+
 export interface ScanCandidate {
   symbol: string;
   source: string;
@@ -52,6 +59,7 @@ export interface ScanStreamState {
   phaseMessage: string | null;
   pipelineAdded: number;
   lastCompleteSummary: string | null;
+  toolLog: ScanToolEntry[];
 }
 
 /* ── Reducer ────────────────────────────────────────────── */
@@ -94,6 +102,7 @@ const initialState: ScanStreamState = {
   phaseMessage: null,
   pipelineAdded: 0,
   lastCompleteSummary: null,
+  toolLog: [],
 };
 
 function reducer(state: ScanStreamState, action: Action): ScanStreamState {
@@ -147,6 +156,10 @@ function reducer(state: ScanStreamState, action: Action): ScanStreamState {
         lastTool: action.tool,
         lastToolLabel: action.label,
         progress: action.progress,
+        toolLog: [
+          ...state.toolLog,
+          { tool: action.tool, label: action.label, symbol: action.symbol, timestamp: Date.now() },
+        ],
         candidates: state.candidates.map((c) =>
           c.symbol === action.symbol
             ? { ...c, lastTool: action.tool, lastToolLabel: action.label }

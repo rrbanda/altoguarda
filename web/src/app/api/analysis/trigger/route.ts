@@ -102,6 +102,7 @@ export async function POST(req: NextRequest) {
     entryPrice?: number;
     stopPrice?: number;
     targetPrice?: number;
+    source?: "bot" | "manual";
   };
 
   try {
@@ -188,6 +189,7 @@ export async function POST(req: NextRequest) {
       entryPriceHint: body.entryPrice,
       stopPriceHint: body.stopPrice,
       targetPriceHint: body.targetPrice,
+      source: body.source ?? "manual",
     });
   } catch (err) {
     console.error(`[analysis/trigger] Failed to persist run ${run.runId}:`, err);

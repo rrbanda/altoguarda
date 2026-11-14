@@ -358,8 +358,11 @@ async function reconcileOrders(): Promise<Discrepancy[]> {
     const brokerOpenOrders = await broker.getOpenOrders();
     await recordFreshness("orders");
     const localClientIds = new Set(localPending.map((o) => o.clientOrderId));
+    const localBrokerIds = new Set(localPending.map((o) => o.brokerOrderId).filter(Boolean));
     for (const bo of brokerOpenOrders) {
-      if (bo.clientOrderId && !localClientIds.has(bo.clientOrderId)) {
+      const trackedByClient = bo.clientOrderId && localClientIds.has(bo.clientOrderId);
+      const trackedByBroker = bo.brokerOrderId && localBrokerIds.has(bo.brokerOrderId);
+      if (!trackedByClient && !trackedByBroker) {
         discrepancies.push({
           type: "ORDER_MISMATCH",
           severity: "WARNING",
@@ -533,20 +536,98 @@ async function verifyProtectiveStops(): Promise<Discrepancy[]> {
 
     const broker = getBroker();
     const brokerOrders = await broker.getOpenOrders();
-    const activeStopSymbols = new Set(
-      brokerOrders
-        .filter((o) => o.orderType === "STOP" && o.side === "SELL")
-        .map((o) => o.symbol)
+    const activeStops = brokerOrders.filter(
+      (o) => o.orderType === "STOP" && o.side === "SELL"
+    );
+    const activeStopsBySymbol = new Map(
+      activeStops.map((o) => [o.symbol, o])
+    );
+
+    // Also check local ACCEPTED stop-loss orders — Alpaca bracket legs may
+    // not appear in getOpenOrders() as top-level orders
+    const localStopOrders = await db
+      .select()
+      .from(orders)
+      .where(
+        and(
+          eq(orders.bracketRole, "STOP_LOSS"),
+          inArray(orders.status, ["ACCEPTED", "PARTIALLY_FILLED"])
+        )
+      );
+    const localStopsBySymbol = new Map(
+      localStopOrders.map((o) => [o.symbol, o])
     );
 
     for (const pos of localPositions) {
-      if (!activeStopSymbols.has(pos.symbol)) {
+      let brokerStop = activeStopsBySymbol.get(pos.symbol);
+
+      // Fallback: if getOpenOrders didn't return a stop, check via the
+      // local stop-loss order's brokerOrderId (handles Alpaca bracket legs)
+      if (!brokerStop) {
+        const localStop = localStopsBySymbol.get(pos.symbol);
+        if (localStop?.brokerOrderId) {
+          try {
+            const fetched = await broker.getOrder(localStop.brokerOrderId);
+            if (fetched && !["FILLED", "CANCELED", "EXPIRED", "REJECTED"].includes(fetched.status)) {
+              brokerStop = fetched;
+            }
+          } catch { /* order not found at broker */ }
+        }
+      }
+
+      if (!brokerStop) {
         discrepancies.push({
           type: "MISSING_STOP",
           severity: "CRITICAL",
           symbol: pos.symbol,
           detail: `CRITICAL: No active stop-loss order for open position ${pos.symbol} (qty: ${pos.quantity})`,
         });
+        continue;
+      }
+
+      // Repair positions with invalid stop price (0 or missing) from broker data
+      const localStopPrice = parseFloat(pos.currentStop ?? "0");
+      if (localStopPrice === 0 && brokerStop.stopPrice && brokerStop.stopPrice > 0) {
+        const repairedStop = brokerStop.stopPrice.toFixed(4);
+        const entryPrice = parseFloat(pos.avgEntryPrice);
+        const repairedRisk = (
+          (entryPrice - brokerStop.stopPrice) * pos.quantity
+        ).toFixed(4);
+
+        await db
+          .update(positions)
+          .set({
+            currentStop: repairedStop,
+            initialRisk: repairedRisk,
+            updatedAt: new Date(),
+          })
+          .where(eq(positions.id, pos.id));
+
+        // Also repair the local stop-loss order's parentOrderId if it's unlinked
+        if (pos.entryOrderId) {
+          await db
+            .update(orders)
+            .set({ parentOrderId: pos.entryOrderId, updatedAt: new Date() })
+            .where(
+              and(
+                eq(orders.symbol, pos.symbol),
+                eq(orders.bracketRole, "STOP_LOSS"),
+                inArray(orders.status, ["ACCEPTED", "PARTIALLY_FILLED"])
+              )
+            );
+        }
+
+        discrepancies.push({
+          type: "POSITION_MISMATCH",
+          severity: "INFO",
+          symbol: pos.symbol,
+          detail: `Repaired ${pos.symbol} stop from 0 to ${repairedStop} (broker stop order), recalculated risk to ${repairedRisk}`,
+          localValue: "0",
+          brokerValue: repairedStop,
+        });
+        console.log(
+          `[reconciliation] Repaired ${pos.symbol} stop: 0 → ${repairedStop}, risk: ${repairedRisk}`
+        );
       }
     }
   } catch (err) {

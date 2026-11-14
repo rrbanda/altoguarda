@@ -86,7 +86,7 @@ export function AttentionQueue({ items }: { items: AttentionItem[] }) {
   ).length;
 
   return (
-    <Card variant="glass" className="p-0 overflow-hidden" noHover>
+    <Card variant="glass" className="p-0 overflow-hidden h-full" noHover>
       <div className="flex items-center gap-2 px-4 py-3 border-b border-border">
         <Bell className="h-4 w-4 text-accent" />
         <CardTitle>Attention Required</CardTitle>

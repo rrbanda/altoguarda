@@ -9,11 +9,8 @@ import {
   addToWatchlist,
   removeFromWatchlist,
 } from "@/lib/services/watchlist-service";
-import {
-  getActiveCandidates,
-  invalidateBrokenCandidates,
-} from "@/lib/services/candidate-service";
 import { getTemplateById } from "@/lib/strategy-templates";
+import { rehydrateAndClassify } from "@/lib/services/candidate-rehydrate";
 import { db } from "@/lib/db";
 import { proposals } from "@/db/schema";
 import { eq, and, notInArray } from "drizzle-orm";
@@ -40,6 +37,57 @@ export async function PUT(req: NextRequest) {
 
   try {
     const body = await req.json();
+
+    // Validate automation level
+    if (body.automationLevel) {
+      const valid = ["manual", "assisted", "mechanical", "autonomous"];
+      if (!valid.includes(body.automationLevel)) {
+        return NextResponse.json({ error: "Invalid automation level" }, { status: 400 });
+      }
+      if (body.automationLevel === "autonomous") {
+        return NextResponse.json({ error: "Autonomous mode is not yet available" }, { status: 400 });
+      }
+    }
+
+    // Auto-populate BYOS config and automation level for DAILY_1PCT
+    if (body.strategy === "DAILY_1PCT") {
+      if (!body.automationLevel) {
+        body.automationLevel = "mechanical";
+      }
+      if (!body.byosConfig) {
+        body.byosConfig = {
+          rules: [{
+            description: "Liquid US equities with average daily range (ADR) >= 1%, strong uptrend above 50 and 200 SMA, relative strength vs SPY positive over 3 months, and average volume > 1M shares",
+            entryCondition: "Buy near support (21 EMA or pullback low) when ADR >= 1% and price is in an uptrend above key moving averages",
+            exitCondition: "Sell when 1% profit target is reached from entry price on any trading day",
+            universe: "US equities, NYSE/NASDAQ, price $10-$500, avg volume > 1M, market cap > $1B",
+            lookbackPeriod: "6m",
+            profitTarget: 1.0,
+            stopLoss: 1.0,
+          }],
+          agentPromptOverride: `Find up to 20 US stocks suitable for daily 1% scalping. Use these steps:
+
+1. Use run_stock_screen or scan_screen to find stocks matching: price $10-$500, average volume > 1M, market cap > $1B, price above 50 SMA, price above 200 SMA, ADR or ATR(14) >= 1% of price.
+
+2. For the top candidates, use get_historical_data (timeframe 1Day, limit 120) to verify: average daily range (high-low)/close >= 1% over the last 6 months, and that the stock trends upward (higher lows pattern).
+
+3. Rank by: consistency of 1%+ daily range (higher is better), trend quality (clean uptrend preferred), and liquidity (higher volume preferred).
+
+Return the best 20 as a JSON array:
+[{"symbol": "AAPL", "rationale": "ADR 1.3%, strong uptrend above all MAs, 1.5M avg volume", "matchScore": 85}, ...]
+
+Sort by matchScore descending. matchScore 0-100.`,
+        };
+      }
+    }
+
+    // When strategy changes, apply the template's riskPreset as riskOverrides
+    // so strategy-specific risk params (e.g. minRewardToRisk: 1.0 for DAILY_1PCT) take effect
+    if (body.strategy) {
+      const tmpl = getTemplateById(body.strategy);
+      body.riskOverrides = { ...(body.riskOverrides ?? {}), ...tmpl.riskPreset };
+    }
+
     const previousPlan = await getTradingPlan();
     const plan = await upsertTradingPlan(body);
 
@@ -61,6 +109,16 @@ export async function PUT(req: NextRequest) {
       }
     }
 
+    // Reactive cleanup when automation level changes
+    if (body.automationLevel && body.automationLevel !== previousPlan.automationLevel) {
+      try {
+        await rehydrateAndClassify();
+        console.log(`[settings] Automation level change → ${body.automationLevel}: re-evaluated pipeline`);
+      } catch (cleanupErr) {
+        console.error("[settings] Automation level change cleanup error:", cleanupErr);
+      }
+    }
+
     return NextResponse.json(plan);
   } catch (err) {
     const message =
@@ -74,18 +132,12 @@ async function cleanupOnStrategyChange(newStrategy: string) {
   const template = getTemplateById(newStrategy);
   const preferredSetups = new Set(template.preferredSetups as string[]);
 
-  // Invalidate pipeline candidates whose setupType doesn't match the new strategy
-  const active = await getActiveCandidates();
-  const mismatchedSymbols = active
-    .filter((c) => c.setupType && !preferredSetups.has(c.setupType))
-    .map((c) => c.symbol);
-
-  if (mismatchedSymbols.length > 0) {
-    await invalidateBrokenCandidates(mismatchedSymbols, "strategy_changed");
-    console.log(
-      `[settings] Strategy change: invalidated ${mismatchedSymbols.length} off-strategy candidates`,
-    );
-  }
+  // Re-evaluate all active candidates under the new strategy
+  // (re-scores, re-classifies action queue, invalidates broken structure)
+  const classified = await rehydrateAndClassify();
+  console.log(
+    `[settings] Strategy change → ${newStrategy}: re-evaluated ${classified.length} candidates`,
+  );
 
   // Expire pending proposals with off-strategy setupType
   if (preferredSetups.size > 0) {

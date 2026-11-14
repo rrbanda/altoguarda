@@ -42,7 +42,13 @@ function formatShortCurrency(n: number): string {
   }).format(n);
 }
 
-export function EquityChart() {
+interface EquityChartProps {
+  winRate?: number | null;
+  avgR?: number | null;
+  totalTrades?: number | null;
+}
+
+export function EquityChart({ winRate, avgR, totalTrades }: EquityChartProps) {
   const [selected, setSelected] = useState(2);
   const { period, timeframe } = PERIODS[selected];
   const gradientId = useId();
@@ -110,21 +116,30 @@ export function EquityChart() {
           </div>
         </div>
 
-        <div className="flex gap-1 rounded-xl bg-muted/40 p-1">
-          {PERIODS.map((p, i) => (
-            <button
-              key={p.label}
-              onClick={() => setSelected(i)}
-              className={cn(
-                "px-3 py-1 text-xs font-medium rounded-lg transition-all",
-                i === selected
-                  ? "bg-card text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              {p.label}
-            </button>
-          ))}
+        <div className="flex flex-col items-end gap-1.5">
+          <div className="flex gap-1 rounded-xl bg-muted/40 p-1">
+            {PERIODS.map((p, i) => (
+              <button
+                key={p.label}
+                onClick={() => setSelected(i)}
+                className={cn(
+                  "px-3 py-1 text-xs font-medium rounded-lg transition-all",
+                  i === selected
+                    ? "bg-card text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          {(winRate != null || avgR != null) && (
+            <div className="flex items-center gap-2 text-[10px] text-muted-foreground tabular-nums">
+              {winRate != null && <span>Win {winRate.toFixed(1)}%</span>}
+              {avgR != null && <span>· Avg {avgR.toFixed(1)}R</span>}
+              {totalTrades != null && <span>· {totalTrades} trades</span>}
+            </div>
+          )}
         </div>
       </div>
 

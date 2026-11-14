@@ -26,7 +26,7 @@ function scoreColor(score: number): string {
   return "text-muted-foreground";
 }
 
-export function DetailOverviewTab({ candidate: c }: Props) {
+export function ChartTab({ candidate: c }: Props) {
   const { candles, isLoading: chartLoading } = useChartData(c.symbol, 252);
   const { data: quote } = useQuote(c.symbol);
 
@@ -79,7 +79,6 @@ export function DetailOverviewTab({ candidate: c }: Props) {
 
   return (
     <div className="space-y-4 p-4">
-      {/* Chart */}
       {candles.length > 0 && (
         <div className="overflow-hidden rounded-xl border border-border">
           <PriceChart
@@ -113,7 +112,6 @@ export function DetailOverviewTab({ candidate: c }: Props) {
       )}
       {chartLoading && <div className="h-[400px] rounded-xl animate-shimmer bg-muted/30" />}
 
-      {/* Analysis */}
       {c.explanation && (
         <div className="overflow-hidden rounded-xl border border-border">
           <div className="flex items-center gap-2 border-b border-border/50 bg-muted/20 px-3 py-2">
@@ -126,7 +124,6 @@ export function DetailOverviewTab({ candidate: c }: Props) {
         </div>
       )}
 
-      {/* Score breakdown */}
       <div className="rounded-xl border border-border p-4">
         <p className="mb-3 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Score breakdown</p>
         <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">

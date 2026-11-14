@@ -1,74 +1,89 @@
 "use client";
 
-import type { RegimeData } from "@/types/trading";
 import { Card, CardTitle } from "@/components/ui/Card";
-import { FreshnessIndicator } from "@/components/ui/FreshnessIndicator";
 import { HeatGauge } from "@/components/ui/HeatGauge";
 import { regimeBgColor, cn } from "@/lib/utils";
 
 interface RegimeCardProps {
-  regime: RegimeData;
+  regime: string;
+  vix: number;
+  spyChange: number;
+  qqqChange?: number;
   heatCurrent: number;
   heatMax: number;
 }
 
-export function RegimeCard({ regime, heatCurrent, heatMax }: RegimeCardProps) {
+export function RegimeCard({
+  regime,
+  vix,
+  spyChange,
+  qqqChange,
+  heatCurrent,
+  heatMax,
+}: RegimeCardProps) {
   return (
     <Card variant="glass">
       <CardTitle>
         <span>Market Regime</span>
-        <FreshnessIndicator
-          timestamp={regime.lastUpdated}
-          maxAgeSeconds={300}
-        />
       </CardTitle>
 
       <div className="mt-3 flex items-start justify-between">
-        {/* Regime badge */}
         <div className="space-y-3">
           <span
             className={cn(
               "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-bold shadow-sm",
-              regimeBgColor(regime.current)
+              regimeBgColor(regime)
             )}
           >
             <span
               className={cn(
                 "h-2 w-2 rounded-full",
-                regime.current === "RISK_ON"
+                regime === "RISK_ON"
                   ? "bg-regime-on"
-                  : regime.current === "MODERATE"
+                  : regime === "MODERATE"
                     ? "bg-regime-moderate"
-                    : regime.current === "CAUTIOUS"
+                    : regime === "CAUTIOUS"
                       ? "bg-regime-cautious"
                       : "bg-regime-off"
               )}
             />
-            {regime.current.replace("_", " ")}
+            {regime.replace("_", " ")}
           </span>
 
-          {/* Quick stats */}
           <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
             <div>
               <span className="text-muted-foreground">SPY</span>{" "}
               <span
                 className={cn(
                   "font-semibold tabular-nums",
-                  regime.spyChange >= 0 ? "text-profit" : "text-loss"
+                  spyChange >= 0 ? "text-profit" : "text-loss"
                 )}
               >
-                {regime.spyChange >= 0 ? "+" : ""}
-                {regime.spyChange.toFixed(2)}%
+                {spyChange >= 0 ? "+" : ""}
+                {spyChange.toFixed(2)}%
               </span>
             </div>
+            {qqqChange != null && (
+              <div>
+                <span className="text-muted-foreground">QQQ</span>{" "}
+                <span
+                  className={cn(
+                    "font-semibold tabular-nums",
+                    qqqChange >= 0 ? "text-profit" : "text-loss"
+                  )}
+                >
+                  {qqqChange >= 0 ? "+" : ""}
+                  {qqqChange.toFixed(2)}%
+                </span>
+              </div>
+            )}
             <div>
               <span className="text-muted-foreground">VIX</span>{" "}
-              <span className="font-semibold tabular-nums">{regime.vix.toFixed(1)}</span>
+              <span className="font-semibold tabular-nums">{vix.toFixed(1)}</span>
             </div>
           </div>
         </div>
 
-        {/* Heat gauge */}
         <div className="flex flex-col items-center">
           <HeatGauge current={heatCurrent} max={heatMax} size="md" showLabel={false} />
           <span className="mt-0.5 text-[10px] font-medium text-muted-foreground">

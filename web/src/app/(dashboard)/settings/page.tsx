@@ -2,7 +2,7 @@
 
 import { useState, useCallback } from "react";
 import * as Switch from "@radix-ui/react-switch";
-import { Shield, Bell, Settings2, User, Target, Zap, TrendingUp, Check, Briefcase, AlertTriangle } from "lucide-react";
+import { Shield, Bell, Settings2, User, Target, Zap, TrendingUp, Wrench, Percent, Check, Briefcase, AlertTriangle } from "lucide-react";
 import useSWR, { useSWRConfig } from "swr";
 import { cn } from "@/lib/utils";
 import { Card } from "@/components/ui/Card";
@@ -11,13 +11,16 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useAccount } from "@/lib/hooks/use-account";
 import { fetcher } from "@/lib/api/fetcher";
-import { STRATEGY_TEMPLATES, CUSTOM_TEMPLATE, getTemplateById } from "@/lib/strategy-templates";
+import { STRATEGY_TEMPLATES, CUSTOM_TEMPLATE, getTemplateById, isMechanical } from "@/lib/strategy-templates";
+import type { AutomationLevel, ByosConfig, ByosRule } from "@/types/trading";
 
 interface TradingPlanResponse {
   id: string;
   name: string;
   symbols: string[];
   strategy: string;
+  automationLevel: AutomationLevel;
+  byosConfig: ByosConfig | null;
   riskOverrides: Record<string, number>;
   notes: string | null;
 }
@@ -163,6 +166,12 @@ export default function SettingsPage() {
 
   const [symbolInput, setSymbolInput] = useState<string | null>(null);
   const [selectedStrategy, setSelectedStrategy] = useState<string | null>(null);
+  const [selectedAutomationLevel, setSelectedAutomationLevel] = useState<AutomationLevel | null>(null);
+  const [byosDescription, setByosDescription] = useState<string | null>(null);
+  const [byosEntry, setByosEntry] = useState<string | null>(null);
+  const [byosExit, setByosExit] = useState<string | null>(null);
+  const [byosProfitTarget, setByosProfitTarget] = useState<string | null>(null);
+  const [byosStopLoss, setByosStopLoss] = useState<string | null>(null);
   const [planSaving, setPlanSaving] = useState(false);
   const [planSaved, setPlanSaved] = useState(false);
   const [planError, setPlanError] = useState<string | null>(null);
@@ -229,6 +238,10 @@ export default function SettingsPage() {
   const currentSymbolText =
     symbolInput ?? (planData?.symbols?.join(", ") ?? "");
   const currentStrategy = selectedStrategy ?? planData?.strategy ?? "MOMENTUM_BREAKOUT";
+  const currentAutomationLevel = selectedAutomationLevel ?? planData?.automationLevel ?? "assisted";
+  const currentTemplate = getTemplateById(currentStrategy);
+  const showByosRules = currentStrategy === "CUSTOM" && isMechanical(currentAutomationLevel);
+  const showPresetRules = currentStrategy === "DAILY_1PCT";
 
   const savePlan = useCallback(async () => {
     setPlanSaving(true);
@@ -244,6 +257,19 @@ export default function SettingsPage() {
       if (selectedStrategy && selectedStrategy !== planData?.strategy) {
         body.riskOverrides = template.riskPreset;
       }
+      if (selectedAutomationLevel) {
+        body.automationLevel = currentAutomationLevel;
+      }
+      if (showByosRules && (byosDescription || byosEntry || byosExit)) {
+        const rule: ByosRule = {
+          description: byosDescription ?? "",
+          entryCondition: byosEntry ?? "",
+          exitCondition: byosExit ?? "",
+          profitTarget: byosProfitTarget ? parseFloat(byosProfitTarget) : undefined,
+          stopLoss: byosStopLoss ? parseFloat(byosStopLoss) : undefined,
+        };
+        body.byosConfig = { rules: [rule] } satisfies ByosConfig;
+      }
       const res = await fetch("/api/settings/trading-plan", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -254,13 +280,19 @@ export default function SettingsPage() {
         throw new Error(data.error ?? `Failed (${res.status})`);
       }
       await mutate("/api/settings/trading-plan");
-      if (selectedStrategy && selectedStrategy !== planData?.strategy) {
+      if ((selectedStrategy && selectedStrategy !== planData?.strategy) || selectedAutomationLevel) {
         mutate("/api/discover/candidates");
         mutate("/api/proposals");
         mutate("/api/discover/regime-strategy");
       }
       setSymbolInput(null);
       setSelectedStrategy(null);
+      setSelectedAutomationLevel(null);
+      setByosDescription(null);
+      setByosEntry(null);
+      setByosExit(null);
+      setByosProfitTarget(null);
+      setByosStopLoss(null);
       setPlanSaved(true);
       setTimeout(() => setPlanSaved(false), 2000);
     } catch (err) {
@@ -268,7 +300,7 @@ export default function SettingsPage() {
     } finally {
       setPlanSaving(false);
     }
-  }, [currentSymbolText, currentStrategy, selectedStrategy, planData?.strategy, mutate]);
+  }, [currentSymbolText, currentStrategy, currentAutomationLevel, selectedStrategy, selectedAutomationLevel, showByosRules, byosDescription, byosEntry, byosExit, byosProfitTarget, byosStopLoss, planData?.strategy, mutate]);
 
   const isLoading = accountLoading || configLoading || modeLoading || planLoading;
   const error = accountError || configError || modeError;
@@ -502,7 +534,7 @@ export default function SettingsPage() {
             <div className="grid gap-2 sm:grid-cols-4">
               {[...STRATEGY_TEMPLATES, CUSTOM_TEMPLATE].map((t) => {
                 const isActive = currentStrategy === t.id;
-                const Icon = t.id === "CUSTOM" ? Briefcase : t.icon === "Zap" ? Zap : t.icon === "TrendingUp" ? TrendingUp : Shield;
+                const Icon = t.icon === "Percent" ? Percent : t.icon === "Wrench" ? Wrench : t.icon === "Zap" ? Zap : t.icon === "TrendingUp" ? TrendingUp : Shield;
                 return (
                   <button
                     key={t.id}
@@ -535,10 +567,176 @@ export default function SettingsPage() {
             </div>
           </div>
 
+          {/* Automation Level */}
+          <div>
+            <label className="mb-2 block text-sm text-muted-foreground">
+              Automation Level
+            </label>
+            <div className="grid gap-2 sm:grid-cols-4">
+              {(
+                [
+                  { value: "manual" as const, label: "Manual", desc: "Full pipeline, manual promote, analysis required" },
+                  { value: "assisted" as const, label: "Assisted", desc: "Auto-promote with optional analysis" },
+                  { value: "mechanical" as const, label: "Mechanical", desc: "Agent-screened results, execute directly" },
+                  { value: "autonomous" as const, label: "Autonomous", desc: "Coming soon", disabled: true },
+                ]
+              ).map((opt) => {
+                const supported = currentTemplate.supportedLevels.includes(opt.value);
+                const disabled = opt.disabled || !supported;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => setSelectedAutomationLevel(opt.value)}
+                    className={cn(
+                      "group flex flex-col items-start rounded-lg border p-3 text-left transition-all",
+                      currentAutomationLevel === opt.value
+                        ? "border-accent bg-accent/5"
+                        : disabled
+                          ? "cursor-not-allowed border-border/50 opacity-40"
+                          : "border-border hover:border-accent/40",
+                    )}
+                  >
+                    <div className="flex w-full items-center justify-between">
+                      <span className={cn(
+                        "text-xs font-semibold",
+                        currentAutomationLevel === opt.value ? "text-foreground" : "text-foreground/80"
+                      )}>
+                        {opt.label}
+                      </span>
+                      {currentAutomationLevel === opt.value && (
+                        <div className="flex h-4 w-4 items-center justify-center rounded-full bg-accent">
+                          <Check className="h-2.5 w-2.5 text-accent-foreground" />
+                        </div>
+                      )}
+                    </div>
+                    <span className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+                      {opt.desc}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* BYOS Rules */}
+          {showByosRules && (
+            <div className="rounded-lg border border-accent/30 bg-accent/5 p-4 space-y-4">
+              <div className="flex items-center gap-2">
+                <Wrench className="h-4 w-4 text-accent" />
+                <h3 className="text-sm font-semibold text-foreground">BYOS Strategy Rules</h3>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Describe your strategy and the agent will screen the market for matching stocks.
+              </p>
+              <div>
+                <label className="mb-1 block text-xs text-muted-foreground">Strategy Description</label>
+                <textarea
+                  className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground/50 focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                  rows={2}
+                  placeholder="e.g., Stocks that gave at least 1% profit on a daily basis for the last 6 months"
+                  value={byosDescription ?? planData?.byosConfig?.rules?.[0]?.description ?? ""}
+                  onChange={(e) => setByosDescription(e.target.value)}
+                />
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs text-muted-foreground">Entry Condition</label>
+                  <input
+                    type="text"
+                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground/50 focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                    placeholder="e.g., Buy the best performing"
+                    value={byosEntry ?? planData?.byosConfig?.rules?.[0]?.entryCondition ?? ""}
+                    onChange={(e) => setByosEntry(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs text-muted-foreground">Exit Condition</label>
+                  <input
+                    type="text"
+                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground/50 focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                    placeholder="e.g., Sell when 1% profit available"
+                    value={byosExit ?? planData?.byosConfig?.rules?.[0]?.exitCondition ?? ""}
+                    onChange={(e) => setByosExit(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs text-muted-foreground">Profit Target (%)</label>
+                  <input
+                    type="number"
+                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm font-mono placeholder:text-muted-foreground/50 focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                    placeholder="1.0"
+                    value={byosProfitTarget ?? planData?.byosConfig?.rules?.[0]?.profitTarget?.toString() ?? ""}
+                    onChange={(e) => setByosProfitTarget(e.target.value)}
+                    min={0}
+                    step={0.1}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs text-muted-foreground">Stop Loss (%)</label>
+                  <input
+                    type="number"
+                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm font-mono placeholder:text-muted-foreground/50 focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                    placeholder="2.0"
+                    value={byosStopLoss ?? planData?.byosConfig?.rules?.[0]?.stopLoss?.toString() ?? ""}
+                    onChange={(e) => setByosStopLoss(e.target.value)}
+                    min={0}
+                    step={0.1}
+                  />
+                </div>
+              </div>
+              {planData?.byosConfig?.lastScreenedAt && (
+                <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                  <span>Last screened: <TimeAgo timestamp={planData.byosConfig.lastScreenedAt} /></span>
+                  {planData.byosConfig.screenedSymbols && (
+                    <span>· {planData.byosConfig.screenedSymbols.length} stocks found</span>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Preset Rules (DAILY_1PCT) */}
+          {showPresetRules && (
+            <div className="rounded-lg border border-accent/30 bg-accent/5 p-4 space-y-3">
+              <div className="flex items-center gap-2">
+                <Percent className="h-4 w-4 text-accent" />
+                <h3 className="text-sm font-semibold text-foreground">Strategy Rules</h3>
+                <span className="rounded-md bg-muted px-1.5 py-0.5 text-[9px] font-bold uppercase text-muted-foreground">
+                  mechanical
+                </span>
+              </div>
+              <div className="grid gap-2 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Screen</span>
+                  <span className="font-medium text-right">Stocks with ≥1% daily profit for 6 months</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Entry</span>
+                  <span className="font-medium">Buy top performers by consistency</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Exit</span>
+                  <span className="font-medium">Sell when 1% profit available</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Target / Stop</span>
+                  <span className="font-medium tabular-nums">+1.0% / −1.0%</span>
+                </div>
+              </div>
+              <p className="text-[10px] text-muted-foreground">
+                The agent screens the market automatically. Candidates land as actionable results — no manual pipeline stages.
+              </p>
+            </div>
+          )}
+
           {/* Symbols */}
           <div>
             <label className="mb-1.5 block text-sm text-muted-foreground">
-              Symbols (comma-separated)
+              {showByosRules || showPresetRules ? "Additional Symbols (optional)" : "Symbols (comma-separated)"}
             </label>
             <textarea
               className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm font-mono placeholder:text-muted-foreground/50 focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
@@ -561,13 +759,13 @@ export default function SettingsPage() {
           <div className="flex items-center gap-3">
             <button
               onClick={savePlan}
-              disabled={planSaving || (symbolInput === null && selectedStrategy === null)}
+              disabled={planSaving || (symbolInput === null && selectedStrategy === null && selectedAutomationLevel === null && byosDescription === null && byosEntry === null && byosExit === null)}
               className={cn(
                 "rounded-lg px-4 py-2 text-sm font-medium transition-colors",
                 planSaved
                   ? "bg-green-500/10 text-green-500"
                   : "bg-accent text-accent-foreground hover:bg-accent/90",
-                (planSaving || (symbolInput === null && selectedStrategy === null)) && "cursor-not-allowed opacity-50",
+                (planSaving || (symbolInput === null && selectedStrategy === null && selectedAutomationLevel === null && byosDescription === null && byosEntry === null && byosExit === null)) && "cursor-not-allowed opacity-50",
               )}
             >
               {planSaving ? "Saving…" : planSaved ? "Saved" : "Save Plan"}

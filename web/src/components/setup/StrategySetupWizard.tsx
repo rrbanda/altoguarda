@@ -6,6 +6,8 @@ import {
   Zap,
   TrendingUp,
   Shield,
+  Wrench,
+  Percent,
   Briefcase,
   Check,
   X,
@@ -14,6 +16,7 @@ import {
   Loader2,
   RefreshCw,
   Sparkles,
+  Bot,
 } from "lucide-react";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { cn } from "@/lib/utils";
@@ -21,11 +24,12 @@ import { GettingStartedSteps } from "@/components/ui/EmptyState";
 import {
   STRATEGY_TEMPLATES,
   CUSTOM_TEMPLATE,
+  isMechanical,
   type StrategyTemplate,
 } from "@/lib/strategy-templates";
 import type { ExperienceLevel, RiskAppetite, TradingGoal } from "@/lib/trader-profile";
 
-const ICONS: Record<string, typeof Zap> = { Zap, TrendingUp, Shield };
+const ICONS: Record<string, typeof Zap> = { Zap, TrendingUp, Shield, Wrench, Percent };
 
 const SETUP_COLORS: Record<string, string> = {
   VCP: "bg-accent/10 text-accent",
@@ -78,6 +82,8 @@ export function StrategySetupWizard() {
   const selectedTemplate = selectedStrategy
     ? ALL_TEMPLATES.find((t) => t.id === selectedStrategy) ?? null
     : null;
+
+  const isMechanicalStrategy = selectedTemplate ? isMechanical(selectedTemplate.automationLevel) : false;
 
   const fetchAiUniverse = useCallback(async (strategyId: string) => {
     suggestAbortRef.current?.abort();
@@ -163,8 +169,9 @@ export function StrategySetupWizard() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           strategy: selectedStrategy,
-          symbols,
+          symbols: isMechanicalStrategy ? [] : symbols,
           riskOverrides: tpl.riskPreset,
+          ...(isMechanical(tpl.automationLevel) ? { automationLevel: tpl.automationLevel } : {}),
           traderProfile: {
             experienceLevel: experience,
             capitalAmount: parseFloat(capital) || 100_000,
@@ -219,21 +226,25 @@ export function StrategySetupWizard() {
             />
           )}
           {step === 1 && (
-            <StepUniverse
-              symbols={symbols}
-              symbolInput={symbolInput}
-              onInputChange={setSymbolInput}
-              onAdd={addSymbol}
-              onRemove={removeSymbol}
-              onReset={resetToDefaults}
-              hasDefaults={
-                (selectedTemplate?.suggestedSymbols.length ?? 0) > 0
-              }
-              isLoading={suggestingUniverse}
-              rationales={symbolRationales}
-              source={universeSource}
-              onRefresh={() => selectedStrategy && fetchAiUniverse(selectedStrategy)}
-            />
+            isMechanicalStrategy ? (
+              <StepMechanicalUniverse template={selectedTemplate} />
+            ) : (
+              <StepUniverse
+                symbols={symbols}
+                symbolInput={symbolInput}
+                onInputChange={setSymbolInput}
+                onAdd={addSymbol}
+                onRemove={removeSymbol}
+                onReset={resetToDefaults}
+                hasDefaults={
+                  (selectedTemplate?.suggestedSymbols.length ?? 0) > 0
+                }
+                isLoading={suggestingUniverse}
+                rationales={symbolRationales}
+                source={universeSource}
+                onRefresh={() => selectedStrategy && fetchAiUniverse(selectedStrategy)}
+              />
+            )
           )}
           {step === 2 && (
             <StepProfile
@@ -328,10 +339,7 @@ function StepStrategy({
       <div className="grid gap-2.5 sm:grid-cols-2">
         {ALL_TEMPLATES.map((t) => {
           const isActive = selected === t.id;
-          const Icon =
-            t.id === "CUSTOM"
-              ? Briefcase
-              : ICONS[t.icon] ?? TrendingUp;
+          const Icon = ICONS[t.icon] ?? TrendingUp;
 
           return (
             <button
@@ -372,6 +380,11 @@ function StepStrategy({
                   {t.tagline}
                 </p>
                 <div className="flex flex-wrap gap-1 mt-1.5">
+                  {isMechanical(t.automationLevel) && (
+                    <span className="rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide bg-accent/10 text-accent">
+                      Mechanical
+                    </span>
+                  )}
                   {t.preferredSetups.map((s) => (
                     <span
                       key={s}
@@ -523,6 +536,58 @@ function StepUniverse({
             <RefreshCw className={cn("h-3 w-3", isLoading && "animate-spin")} />
             Refresh suggestions
           </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function StepMechanicalUniverse({ template }: { template: StrategyTemplate | null }) {
+  return (
+    <div className="animate-fade-up">
+      <h2 className="text-base font-semibold mb-0.5">
+        Agent-Screened Universe
+      </h2>
+      <p className="text-xs text-muted-foreground mb-3">
+        This strategy uses AI to automatically find matching stocks. No manual symbol selection needed.
+      </p>
+
+      <div className="rounded-xl border border-accent/30 bg-accent/[0.04] p-5">
+        <div className="flex items-start gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/15">
+            <Bot className="h-5 w-5 text-accent" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="text-sm font-semibold mb-1">Hermes will screen the market</div>
+            <p className="text-xs text-muted-foreground leading-relaxed mb-3">
+              When you run a scan, the AI agent screens the entire market for stocks matching your strategy rules.
+              Results appear directly as actionable candidates — no manual pipeline stages.
+            </p>
+
+            {template && (
+              <div className="rounded-lg border border-border/40 bg-background/50 p-3 space-y-1.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
+                  Strategy Rules
+                </div>
+                <div className="flex justify-between text-xs">
+                  <span className="text-muted-foreground">Approach</span>
+                  <span className="font-medium text-right max-w-[70%]">{template.scanApproach.split(".")[0]}</span>
+                </div>
+                {template.riskPreset.maxPositions && (
+                  <div className="flex justify-between text-xs">
+                    <span className="text-muted-foreground">Max positions</span>
+                    <span className="font-medium">{template.riskPreset.maxPositions}</span>
+                  </div>
+                )}
+                <div className="flex justify-between text-xs">
+                  <span className="text-muted-foreground">Automation</span>
+                  <span className="rounded-md bg-accent/10 px-1.5 py-0.5 text-[10px] font-bold text-accent">
+                    MECHANICAL
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

@@ -11,6 +11,8 @@ import {
   useExecuteCandidate,
   type DiscoverCandidate,
 } from "@/lib/hooks/use-discover-pipeline";
+import type { AutomationLevel } from "@/types/trading";
+import { isMechanical } from "@/lib/strategy-templates";
 import { parsePlanEntryMid, parsePlanPrice } from "@/lib/chart/plan-levels";
 import Link from "next/link";
 
@@ -20,9 +22,16 @@ interface Props {
   onDemote?: () => void;
   onReject?: () => void;
   onMutate?: () => void;
+  automationLevel?: AutomationLevel;
 }
 
-export function DetailActionBar({ candidate: c, onPromote, onDemote, onReject, onMutate }: Props) {
+function promoteLabel(stage: string): string {
+  if (stage === "WATCHLIST") return "Move to Setup";
+  if (stage === "ON_DECK") return "Move to Triggered";
+  return "Advance";
+}
+
+export function CandidateActions({ candidate: c, onPromote, onDemote, onReject, onMutate, automationLevel }: Props) {
   const router = useRouter();
   const { trigger: setAlert, isMutating: savingAlert } = useSetCandidateAlert();
   const { trigger: executeHandoff, isMutating: executing } = useExecuteCandidate();
@@ -42,17 +51,21 @@ export function DetailActionBar({ candidate: c, onPromote, onDemote, onReject, o
     setExecMsg(null);
     try {
       const result = await executeHandoff({ id: c.id });
-      setExecMsg(
-        result?.proposalId
-          ? `Proposal ${result.proposalId.slice(0, 8)}… created (${result.riskGateDecision})`
-          : "Handoff complete"
-      );
-      onMutate?.();
-      if (result?.proposalId) {
+      if (result?.autoApproved) {
+        setExecMsg(`Order submitted for ${c.symbol} (paper auto-approved)`);
+        onMutate?.();
+      } else if (result?.proposalId) {
+        setExecMsg(
+          `Proposal ${result.proposalId.slice(0, 8)}… created (${result.riskGateDecision})`
+        );
+        onMutate?.();
         router.push(`/proposals?tab=pending`);
+      } else {
+        setExecMsg("Order submitted");
+        onMutate?.();
       }
     } catch (err) {
-      setExecMsg(err instanceof Error ? err.message : "Execute failed");
+      setExecMsg(err instanceof Error ? err.message : "Submit failed");
     }
   }
 
@@ -79,19 +92,19 @@ export function DetailActionBar({ candidate: c, onPromote, onDemote, onReject, o
         {onPromote && (
           <button type="button" onClick={onPromote}
             className="inline-flex items-center gap-1 rounded-lg bg-accent/10 px-3 py-2 text-sm font-semibold text-accent hover:bg-accent/20">
-            <ArrowRight className="h-3.5 w-3.5" /> Promote
+            <ArrowRight className="h-3.5 w-3.5" /> {promoteLabel(c.stage)}
           </button>
         )}
         {onDemote && (
           <button type="button" onClick={onDemote}
             className="inline-flex items-center rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted">
-            Demote
+            Move back
           </button>
         )}
         {onReject && (
           <button type="button" onClick={onReject}
             className="inline-flex items-center rounded-lg border border-loss/30 px-3 py-2 text-sm font-medium text-loss hover:bg-loss/10">
-            Reject
+            Pass
           </button>
         )}
 
@@ -113,25 +126,27 @@ export function DetailActionBar({ candidate: c, onPromote, onDemote, onReject, o
           <FileText className="h-3.5 w-3.5" /> Chat
         </Link>
 
-        <button type="button" onClick={handleAnalyze} disabled={analyzing}
-          className={cn(
-            "inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold",
-            analyzing
-              ? "cursor-not-allowed bg-muted text-muted-foreground"
-              : "bg-accent text-accent-foreground hover:bg-accent/90"
-          )}>
-          {analyzing
-            ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Analyzing…</>
-            : <><Microscope className="h-3.5 w-3.5" /> Deep Analysis</>}
-        </button>
+        {!isMechanical(automationLevel ?? "assisted") && (
+          <button type="button" onClick={handleAnalyze} disabled={analyzing}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold",
+              analyzing
+                ? "cursor-not-allowed bg-muted text-muted-foreground"
+                : "bg-accent text-accent-foreground hover:bg-accent/90"
+            )}>
+            {analyzing
+              ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Analyzing…</>
+              : <><Microscope className="h-3.5 w-3.5" /> Full Analysis</>}
+          </button>
+        )}
 
-        {c.stage === "ACTIONABLE" && (
+        {(c.stage === "ACTIONABLE" || isMechanical(automationLevel ?? "assisted")) && (
           <button type="button" onClick={handleExecute} disabled={executing}
             className="inline-flex items-center gap-1.5 rounded-lg bg-profit px-4 py-2 text-sm font-semibold text-white hover:bg-profit/90">
             {executing
               ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
               : <PlayCircle className="h-3.5 w-3.5" />}
-            Handoff
+            Submit Order
           </button>
         )}
       </div>

@@ -17,8 +17,11 @@ import { recordCronRun, recordFreshness } from "./health-service";
 import { runSettlementScan } from "./settlement-service";
 import { listBriefings, createBriefing } from "./briefing-service";
 import { autoPromoteNearPivot, autoPromoteToActionable, autoCreateProposals } from "./discover-auto-promote";
+import { enqueuePipelineCandidates } from "./bot-analysis-queue";
 import { captureRiskSnapshot } from "./risk-snapshot";
 import { checkTimeStops } from "./time-stop-checker";
+import { getTradingPlan } from "./trading-plan-service";
+import { isMechanical } from "@/lib/strategy-templates";
 import type { BriefingType } from "./briefing-service";
 import { db } from "@/lib/db";
 import { HERMES_PROMPTS } from "@/lib/hermes-prompts.config";
@@ -192,11 +195,18 @@ export function initBackgroundJobs(): void {
         const evalResult = await autoPromoteToActionable();
         const proposalResult = await autoCreateProposals();
 
+        // Queue promoted candidates for bot analysis
+        const botEnqueued = await enqueuePipelineCandidates().catch((err) => {
+          console.warn("[background] Bot analysis enqueue error:", err);
+          return 0;
+        });
+
         const actions = [
           ...evalResult.promoted.map((p) => `↑${p.symbol}`),
           ...evalResult.demoted.map((d) => `↓${d.symbol}`),
           ...evalResult.rejected.map((r) => `✕${r.symbol}`),
           ...proposalResult.map((p) => `→${p.symbol}`),
+          ...(botEnqueued > 0 ? [`🔬${botEnqueued} queued for analysis`] : []),
         ];
         if (actions.length > 0) {
           console.log(`[background] Discover eval: ${actions.join(", ")}`);
@@ -268,6 +278,9 @@ export function initBackgroundJobs(): void {
 
     intervals.push(
       setInterval(async () => {
+        const hour = currentETHour();
+        if (hour < 9 || hour > 16) return;
+
         try {
           const approved = await runBotAutoApprove();
           if (approved > 0) {
@@ -281,6 +294,49 @@ export function initBackgroundJobs(): void {
       }, autoApproveIntervalMs)
     );
   }
+
+  // Mechanical strategy auto-scan during market hours
+  const mechanicalScanMs = envMs("BG_MECHANICAL_SCAN_INTERVAL_S", 3600);
+  intervals.push(
+    setInterval(async () => {
+      const hour = currentETHour();
+      if (hour < 9 || hour > 16) return;
+
+      try {
+        const plan = await getTradingPlan().catch(() => null);
+        if (!plan || !isMechanical(plan.automationLevel ?? "assisted")) return;
+
+        const baseUrl = process.env.NEXT_PUBLIC_APP_URL || `http://127.0.0.1:${process.env.PORT || 3456}`;
+        const apiKey = process.env.AGENT_API_KEY ?? process.env.API_KEY ?? "";
+
+        const scanResp = await fetch(`${baseUrl}/api/discover/scan`, {
+          method: "POST",
+          headers: { "x-api-key": apiKey, "Content-Type": "application/json" },
+        });
+
+        if (scanResp.ok) {
+          console.log("[background] Mechanical auto-scan triggered");
+          // After scan, queue new candidates for bot analysis
+          setTimeout(async () => {
+            try {
+              const enqueued = await enqueuePipelineCandidates();
+              if (enqueued > 0) {
+                console.log(`[background] Post-scan: queued ${enqueued} for bot analysis`);
+              }
+            } catch (err) {
+              console.warn("[background] Post-scan bot analysis enqueue error:", err);
+            }
+          }, 30_000); // Wait 30s for scan to finish populating candidates
+        } else {
+          console.warn(`[background] Mechanical auto-scan returned ${scanResp.status}`);
+        }
+        await recordCronRun("mechanical_scan", "OK", mechanicalScanMs / 1000);
+      } catch (err) {
+        console.error("[background] Mechanical auto-scan error:", err);
+        await recordCronRun("mechanical_scan", "ERROR", mechanicalScanMs / 1000);
+      }
+    }, mechanicalScanMs)
+  );
 
   console.log("[background] Background jobs started");
 }
@@ -411,7 +467,7 @@ async function runBotAutoApprove(): Promise<number> {
   for (const p of pending) {
     const meta = p.analysisMetadata as Record<string, unknown> | null;
     const source = meta?.source;
-    if (source !== "discover_auto_propose") continue;
+    if (source !== "discover_auto_propose" && source !== "discover_execute") continue;
 
     try {
       const result = await approveProposal(p.proposalId, "bot-mode-auto");

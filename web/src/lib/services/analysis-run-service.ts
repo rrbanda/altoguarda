@@ -26,6 +26,8 @@ export type AnalysisRunStatus =
   | "CANCELED"
   | "REVIEW";
 
+export type AnalysisRunSource = "bot" | "manual";
+
 export async function createAnalysisRun(input: {
   runId: string;
   symbol: string;
@@ -33,6 +35,7 @@ export async function createAnalysisRun(input: {
   entryPriceHint?: number;
   stopPriceHint?: number;
   targetPriceHint?: number;
+  source?: AnalysisRunSource;
 }) {
   const [row] = await db
     .insert(analysisRuns)
@@ -44,6 +47,7 @@ export async function createAnalysisRun(input: {
       entryPriceHint: input.entryPriceHint?.toString(),
       stopPriceHint: input.stopPriceHint?.toString(),
       targetPriceHint: input.targetPriceHint?.toString(),
+      source: input.source ?? "manual",
     })
     .returning();
   return row;

@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { Progress } from "@/components/ui/Progress";
 import type { ScanStreamState, ScanCandidate } from "@/lib/hooks/use-scan-stream";
 import type { RegimeData } from "@/lib/hooks/use-market-regime";
+import { ScanActivityFeed } from "./ScanActivityFeed";
 
 interface LiveScanProgressProps {
   scan: ScanStreamState;
@@ -300,11 +301,7 @@ export function LiveScanProgress({
         </div>
       )}
 
-      {scan.agentText && (
-        <p className="rounded-lg border border-border/50 bg-background/40 px-3 py-2 text-[11px] text-muted-foreground line-clamp-3">
-          {scan.agentText}
-        </p>
-      )}
+      <ScanActivityFeed scan={scan} />
     </div>
   );
 }

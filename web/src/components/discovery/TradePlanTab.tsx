@@ -26,7 +26,7 @@ interface Props {
   onMutate?: () => void;
 }
 
-export function DetailPlanTab({ candidate: c, onMutate }: Props) {
+export function TradePlanTab({ candidate: c, onMutate }: Props) {
   const { candles } = useChartData(c.symbol, 252);
   const { data: quote } = useQuote(c.symbol);
   const { trigger: savePlan, isMutating: savingPlan } = useUpdateTradePlan();

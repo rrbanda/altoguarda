@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { mutate as globalMutate } from "swr";
-import { Radar } from "lucide-react";
+import { Bot, Radar, ScanSearch } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useMarketRegime } from "@/lib/hooks/use-market-regime";
 import { useScanStream } from "@/lib/hooks/use-scan-stream";
@@ -14,21 +15,29 @@ import {
 } from "@/lib/hooks/use-discover-pipeline";
 import { LiveScanProgress } from "./LiveScanProgress";
 import { RejectReasonModal } from "./RejectReasonModal";
-import { DiscoverCommandBar } from "./DiscoverCommandBar";
-import { PipelineRail } from "./PipelineRail";
-import { MainStage } from "./MainStage";
-import { RegimeBanner } from "./RegimeBanner";
-import { StrategyHeader } from "./StrategyHeader";
+import { ScreenerBar } from "./ScreenerBar";
+import { CandidateList } from "./CandidateList";
+import { CandidateDetail } from "./CandidateDetail";
+import { BotDashboard } from "./BotDashboard";
 import { StrategySwitchPanel } from "./StrategySwitchPanel";
+import { isMechanical } from "@/lib/strategy-templates";
+import { useRegimeStrategy } from "@/lib/hooks/use-regime-strategy";
+
+type DiscoverMode = "bot" | "manual";
 
 export function DiscoverDesk() {
   const { regime, isLoading: regimeLoading } = useMarketRegime();
-  const { watchlist, onDeck, actionable, counts, isLoading, error, mutate } =
+  const { data: regimeStrategy } = useRegimeStrategy();
+  const { automationLevel, watchlist, onDeck, actionable, results, counts, isLoading, error, mutate } =
     useDiscoverPipeline();
+  const mechanicalMode = isMechanical(automationLevel);
   const { trigger: triggerPromote } = usePromoteCandidate();
   const { trigger: triggerDemote } = useDemoteCandidate();
   const { trigger: triggerReject } = useRejectCandidate();
 
+  const [mode, setMode] = useState<DiscoverMode>(() =>
+    mechanicalMode ? "bot" : "manual",
+  );
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [switchOpen, setSwitchOpen] = useState(false);
   const [rejectTarget, setRejectTarget] = useState<{ id: number; symbol: string } | null>(null);
@@ -40,19 +49,16 @@ export function DiscoverDesk() {
 
   const scan = useScanStream(scanId);
   const refreshing = preparing || Boolean(scanId && !scan.isComplete);
-  const totalActive = counts.WATCHLIST + counts.ON_DECK + counts.ACTIONABLE;
+  const totalActive = mechanicalMode
+    ? results.length
+    : counts.WATCHLIST + counts.ON_DECK + counts.ACTIONABLE;
 
   const selectedCandidate = useMemo(() => {
     if (selectedId == null) return null;
-    return (
-      actionable.find((c) => c.id === selectedId) ??
-      onDeck.find((c) => c.id === selectedId) ??
-      watchlist.find((c) => c.id === selectedId) ??
-      null
-    );
-  }, [selectedId, watchlist, onDeck, actionable]);
+    const all = [...actionable, ...onDeck, ...watchlist, ...results];
+    return all.find((c) => c.id === selectedId) ?? null;
+  }, [selectedId, watchlist, onDeck, actionable, results]);
 
-  // Escape to deselect
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") setSelectedId(null);
@@ -61,7 +67,6 @@ export function DiscoverDesk() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Refresh board when scan lands new names
   useEffect(() => {
     if (!scanId || scan.pipelineAdded <= 0) return;
     if (scan.pipelineAdded === lastPipelineAdded) return;
@@ -171,11 +176,8 @@ export function DiscoverDesk() {
   }
 
   function requestReject(id: number) {
-    const c =
-      actionable.find((x) => x.id === id) ??
-      onDeck.find((x) => x.id === id) ??
-      watchlist.find((x) => x.id === id) ??
-      null;
+    const all = [...actionable, ...onDeck, ...watchlist, ...results];
+    const c = all.find((x) => x.id === id);
     if (c) setRejectTarget({ id: c.id, symbol: c.symbol });
   }
 
@@ -187,11 +189,9 @@ export function DiscoverDesk() {
     void mutate();
   }
 
-  // Loading skeleton
   if ((isLoading || regimeLoading) && totalActive === 0 && !regime) {
     return (
       <div className="discover-desk">
-        <div className="discover-command-bar" />
         <div className="discover-desk__body">
           <div className="discover-desk__rail">
             <div className="h-full animate-shimmer bg-muted/20" />
@@ -208,7 +208,7 @@ export function DiscoverDesk() {
     return (
       <EmptyState
         icon={Radar}
-        title="Failed to load pipeline"
+        title="Failed to load screener"
         description={error.message ?? "Unexpected error"}
       />
     );
@@ -242,14 +242,20 @@ export function DiscoverDesk() {
   const rejectForSelected = selectedCandidate
     ? () => requestReject(selectedCandidate.id) : undefined;
 
+  const isBotMode = mode === "bot";
+
   return (
     <div className="discover-desk">
       <div className="discover-atmosphere" />
 
-      <div className="px-4 pt-2">
-        <StrategyHeader
+      <div className="px-4 pt-3 space-y-2">
+        <ScreenerBar
+          counts={counts}
+          refreshing={refreshing}
+          onRefresh={handleRefresh}
           switchOpen={switchOpen}
           onToggleSwitch={() => setSwitchOpen(!switchOpen)}
+          hideActions={isBotMode}
         />
 
         {switchOpen && (
@@ -259,37 +265,59 @@ export function DiscoverDesk() {
             onClose={() => setSwitchOpen(false)}
           />
         )}
-      </div>
 
-      <DiscoverCommandBar
-        regime={regime}
-        counts={counts}
-        refreshing={refreshing}
-        onRefresh={handleRefresh}
-      />
-
-      <div className="px-4 pt-1">
-        <RegimeBanner />
+        {/* Mode tabs */}
+        <div className="discover-mode-tabs">
+          <button
+            type="button"
+            onClick={() => setMode("bot")}
+            className={cn("discover-mode-tab", isBotMode && "discover-mode-tab--active")}
+          >
+            <Bot className="h-3.5 w-3.5" />
+            Bot
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode("manual")}
+            className={cn("discover-mode-tab", !isBotMode && "discover-mode-tab--active")}
+          >
+            <ScanSearch className="h-3.5 w-3.5" />
+            Manual
+          </button>
+        </div>
       </div>
 
       <div className="discover-desk__body">
-        <PipelineRail
-          actionable={actionable}
-          onDeck={onDeck}
-          watchlist={watchlist}
-          selectedId={selectedId}
-          onSelect={setSelectedId}
-          scanElement={scanElement}
-        />
+        {isBotMode ? (
+          <BotDashboard
+            scanElement={scanElement}
+            candidates={[...actionable, ...onDeck, ...watchlist, ...results]}
+          />
+        ) : (
+          <>
+            <CandidateList
+              watchlist={watchlist}
+              onDeck={onDeck}
+              actionable={actionable}
+              results={results}
+              selectedId={selectedId}
+              onSelect={setSelectedId}
+              scanElement={scanElement}
+              isMechanical={mechanicalMode}
+              lastScreened={regimeStrategy?.byosLastScreened ?? null}
+            />
 
-        <MainStage
-          candidate={selectedCandidate}
-          onPromote={promoteForSelected}
-          onDemote={demoteForSelected}
-          onReject={rejectForSelected}
-          onMutate={() => void mutate()}
-          onSelect={setSelectedId}
-        />
+            <CandidateDetail
+              candidate={selectedCandidate}
+              onPromote={promoteForSelected}
+              onDemote={demoteForSelected}
+              onReject={rejectForSelected}
+              onMutate={() => void mutate()}
+              onSelect={setSelectedId}
+              automationLevel={automationLevel}
+            />
+          </>
+        )}
       </div>
 
       {rejectTarget && (

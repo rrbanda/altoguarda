@@ -3,6 +3,7 @@
 import { useMarketClock } from "@/lib/hooks/use-market-clock";
 import { useAgentStatus } from "@/lib/hooks/use-agent-status";
 import { useLatestBriefing } from "@/lib/hooks/use-briefings";
+import { useRegimeStrategy } from "@/lib/hooks/use-regime-strategy";
 import { cn, formatCurrency, formatPct, regimeBgColor } from "@/lib/utils";
 import type { MarketRegime } from "@/types/trading";
 import { Activity, Bot } from "lucide-react";
@@ -31,6 +32,7 @@ export function StatusStrip({
   const { data: clock } = useMarketClock();
   const { data: agentStatus } = useAgentStatus();
   const { data: latestBriefing } = useLatestBriefing("MORNING");
+  const { data: regimeStrategy } = useRegimeStrategy();
 
   const isOpen = clock?.is_open ?? false;
   const nextEvent = isOpen ? clock?.next_close : clock?.next_open;
@@ -92,8 +94,13 @@ export function StatusStrip({
 
       <Separator />
 
-      {/* Regime */}
+      {/* Strategy + Regime */}
       <div className="flex items-center gap-1.5 shrink-0">
+        {regimeStrategy?.strategyName && (
+          <span className="font-semibold text-foreground">
+            {regimeStrategy.strategyName}
+          </span>
+        )}
         <span
           className={cn(
             "inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold",

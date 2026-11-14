@@ -1,21 +1,31 @@
 "use client";
 
-import type { Position } from "@/types/trading";
 import { Card } from "@/components/ui/Card";
 import { cn } from "@/lib/utils";
 import {
   AlertTriangle,
   TrendingUp,
   Clock,
-  Calendar,
   ShieldCheck,
   ShieldAlert,
   ArrowUp,
   Bot,
 } from "lucide-react";
 
+export interface InsightPosition {
+  symbol: string;
+  currentPrice: number;
+  currentStop: number;
+  avgEntryPrice: number;
+  targetPrice: number;
+  rMultiple: number;
+  stopMethod: string;
+  daysHeld: number;
+  timeStopDays: number;
+}
+
 interface PositionInsightsProps {
-  positions: Position[];
+  positions: InsightPosition[];
   heatCurrent: number;
   heatMax: number;
 }
@@ -29,14 +39,13 @@ interface Insight {
 }
 
 function deriveInsights(
-  positions: Position[],
+  positions: InsightPosition[],
   heatCurrent: number,
   heatMax: number
 ): Insight[] {
   const insights: Insight[] = [];
 
   for (const pos of positions) {
-    if (pos.status !== "OPEN") continue;
 
     // Missing stop — CRITICAL
     if (pos.currentStop <= 0) {
@@ -196,25 +205,31 @@ export function PositionInsights({
   heatCurrent,
   heatMax,
 }: PositionInsightsProps) {
-  const openPositions = positions.filter((p) => p.status === "OPEN");
-
-  if (openPositions.length === 0) return null;
-
-  const insights = deriveInsights(openPositions, heatCurrent, heatMax);
+  const insights = positions.length > 0
+    ? deriveInsights(positions, heatCurrent, heatMax)
+    : [];
 
   if (insights.length === 0) {
     return (
-      <Card className="p-3" noHover>
-        <div className="flex items-center gap-2 text-xs text-green-500">
+      <Card variant="glass" className="p-0 overflow-hidden h-full" noHover>
+        <div className="px-4 py-2.5 border-b border-border flex items-center gap-2">
+          <Bot className="h-3.5 w-3.5 text-accent" />
+          <span className="text-xs font-semibold">Position Insights</span>
+        </div>
+        <div className="flex items-center justify-center gap-2 py-8 text-xs text-profit">
           <ShieldCheck className="h-3.5 w-3.5" />
-          <span className="font-medium">All positions healthy — no actions needed</span>
+          <span className="font-medium">
+            {positions.length === 0
+              ? "No open positions"
+              : "All positions healthy — no actions needed"}
+          </span>
         </div>
       </Card>
     );
   }
 
   return (
-    <Card className="p-0 overflow-hidden" noHover>
+    <Card variant="glass" className="p-0 overflow-hidden h-full" noHover>
       <div className="px-4 py-2.5 border-b border-border flex items-center gap-2">
         <Bot className="h-3.5 w-3.5 text-accent" />
         <span className="text-xs font-semibold">AI Position Insights</span>

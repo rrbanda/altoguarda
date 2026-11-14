@@ -7,12 +7,16 @@ import type { TraderProfile } from "@/lib/trader-profile";
 import { parseTraderProfile } from "@/lib/trader-profile";
 import { resolveThresholdProfile, type ThresholdProfile } from "@/lib/threshold-profile";
 import { getLatestConfig } from "./config-reader";
+import type { AutomationLevel, ByosConfig } from "@/types/trading";
+import { getTemplateById } from "@/lib/strategy-templates";
 
 export interface TradingPlan {
   id: string;
   name: string;
   symbols: string[];
   strategy: string;
+  automationLevel: AutomationLevel;
+  byosConfig: ByosConfig | null;
   riskOverrides: Partial<RiskConfig>;
   traderProfile: TraderProfile;
   notes: string | null;
@@ -21,10 +25,14 @@ export interface TradingPlan {
   createdAt: Date;
 }
 
+const VALID_AUTOMATION_LEVELS = new Set<AutomationLevel>(["manual", "assisted", "mechanical", "autonomous"]);
+
 const DEFAULT_PLAN: Omit<TradingPlan, "id" | "updatedAt" | "createdAt"> = {
   name: "My Strategy",
   symbols: [],
   strategy: "MOMENTUM_BREAKOUT",
+  automationLevel: "assisted",
+  byosConfig: null,
   riskOverrides: {},
   traderProfile: parseTraderProfile({}),
   notes: null,
@@ -32,11 +40,19 @@ const DEFAULT_PLAN: Omit<TradingPlan, "id" | "updatedAt" | "createdAt"> = {
 };
 
 function rowToPlan(row: typeof tradingPlans.$inferSelect): TradingPlan {
+  const rawLevel = (row as Record<string, unknown>).automationLevel as string | undefined;
+  const automationLevel: AutomationLevel =
+    rawLevel && VALID_AUTOMATION_LEVELS.has(rawLevel as AutomationLevel)
+      ? (rawLevel as AutomationLevel)
+      : "assisted";
+  const rawByos = (row as Record<string, unknown>).byosConfig;
   return {
     id: row.id,
     name: row.name,
     symbols: Array.isArray(row.symbols) ? (row.symbols as string[]) : [],
     strategy: row.strategy,
+    automationLevel,
+    byosConfig: rawByos ? (rawByos as ByosConfig) : null,
     riskOverrides: (row.riskOverrides ?? {}) as Partial<RiskConfig>,
     traderProfile: parseTraderProfile(row.traderProfile),
     notes: row.notes,
@@ -94,6 +110,8 @@ export async function upsertTradingPlan(input: {
   name?: string;
   symbols?: string[];
   strategy?: string;
+  automationLevel?: string;
+  byosConfig?: ByosConfig | null;
   riskOverrides?: Record<string, unknown>;
   traderProfile?: Record<string, unknown>;
   notes?: string | null;
@@ -125,10 +143,16 @@ export async function upsertTradingPlan(input: {
     ? parseTraderProfile({ ...current.traderProfile, ...input.traderProfile })
     : current.traderProfile;
 
-  const values = {
+  const newLevel = input.automationLevel && VALID_AUTOMATION_LEVELS.has(input.automationLevel as AutomationLevel)
+    ? (input.automationLevel as AutomationLevel)
+    : undefined;
+
+  const values: Record<string, unknown> = {
     name: input.name ?? current.name,
     symbols: [...new Set(symbols)],
     strategy: input.strategy ?? current.strategy,
+    automationLevel: newLevel ?? current.automationLevel,
+    byosConfig: input.byosConfig !== undefined ? input.byosConfig : current.byosConfig,
     riskOverrides,
     traderProfile,
     notes: input.notes !== undefined ? input.notes : current.notes,
@@ -183,9 +207,13 @@ export async function getResolvedConfig(): Promise<ResolvedConfig> {
     maxPositions: thresholds.maxPositions,
   };
 
+  const template = getTemplateById(plan.strategy);
+  const templateRisk: Partial<RiskConfig> = template.riskPreset;
+
   const riskConfig: RiskConfig = {
     ...(configData.config ?? DEFAULT_RISK_CONFIG),
     ...profileRisk,
+    ...templateRisk,
     ...(plan.riskOverrides as Partial<RiskConfig>),
   };
 

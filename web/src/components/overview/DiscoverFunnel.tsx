@@ -50,7 +50,7 @@ export function DiscoverFunnel({
   const max = Math.max(watchlist, onDeck, actionable, 1);
 
   return (
-    <Card variant="glass" className="p-4" noHover>
+    <Card variant="glass" className="p-4 h-full" noHover>
       <div className="flex items-center justify-between">
         <CardTitle>
           <Radar className="h-3.5 w-3.5" />
@@ -72,13 +72,13 @@ export function DiscoverFunnel({
           widthPct={(watchlist / max) * 100}
         />
         <FunnelStage
-          label="On Deck"
+          label="Setup"
           count={onDeck}
           color="bg-amber-500/70"
           widthPct={(onDeck / max) * 100}
         />
         <FunnelStage
-          label="Actionable"
+          label="Triggered"
           count={actionable}
           color="progress-gradient-profit"
           widthPct={(actionable / max) * 100}

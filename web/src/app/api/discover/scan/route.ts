@@ -27,7 +27,11 @@ import {
   addCandidate,
   getActiveCandidates,
   invalidateBrokenCandidates,
+  updateTradePlan,
+  markExecuted,
 } from "@/lib/services/candidate-service";
+import { createProposal, approveProposal } from "@/lib/services/proposal-service";
+import { computePositionSize } from "@/lib/services/risk-engine";
 import {
   evaluateInvalidation,
   reasonSummary,
@@ -35,6 +39,7 @@ import {
 import { autoPromoteNearPivot } from "@/lib/services/discover-auto-promote";
 import {
   buildCandidateUniverse,
+  buildByosUniverse,
   filterExcludedAssets,
   SPY_SYMBOL,
 } from "@/lib/services/universe-builder";
@@ -56,7 +61,8 @@ import type { Bar } from "@/lib/broker/types";
 import type { RegimeAssessment } from "@/app/api/market/regime/route";
 import { getResolvedConfig } from "@/lib/services/trading-plan-service";
 import { isProfileComplete } from "@/lib/trader-profile";
-import { getTemplateById } from "@/lib/strategy-templates";
+import { getTemplateById, isMechanical } from "@/lib/strategy-templates";
+import type { AutomationLevel, ByosConfig } from "@/types/trading";
 import type { ThresholdProfile } from "@/lib/threshold-profile";
 import {
   createScanStream,
@@ -68,6 +74,7 @@ import {
   EVALUATE_CANDIDATE_SYSTEM_PROMPT,
   PER_STOCK_TIMEOUT_MS,
   buildEnrichmentPrompt,
+  buildByosEnrichmentPrompt,
   isAgentTimeoutError,
   parseEnrichmentResult,
   resolveCandidateExplanation,
@@ -233,7 +240,7 @@ export async function POST(_req: NextRequest) {
         movers: true,
         mostActive: true,
         existingPipeline: true,
-        sepaTemplate: "8-point",
+        entryTemplate: "strategy-aware",
         barsLookback: "252d",
       },
     },
@@ -309,6 +316,9 @@ async function runScanPipeline(
   let thresholds: ThresholdProfile | undefined;
   let planSymbols: string[] = [];
   let planStrategy = "MOMENTUM_BREAKOUT";
+  let templateLabel = "Trend Template";
+  let automationLevel: AutomationLevel = "assisted";
+  let byosConfig: ByosConfig | null = null;
   try {
     const resolved = await getResolvedConfig();
     thresholds = resolved.thresholds;
@@ -317,7 +327,10 @@ async function runScanPipeline(
     if (resolved.plan?.strategy) {
       const tmpl = getTemplateById(resolved.plan.strategy);
       strategyCtx = { name: tmpl.name, preferredSetups: tmpl.preferredSetups };
+      templateLabel = tmpl.templateLabel;
     }
+    automationLevel = resolved.plan?.automationLevel ?? "assisted";
+    byosConfig = resolved.plan?.byosConfig ?? null;
     if (isProfileComplete(resolved.plan?.traderProfile)) {
       traderCtx = {
         experienceLevel: resolved.plan.traderProfile.experienceLevel,
@@ -352,10 +365,13 @@ async function runScanPipeline(
     },
   });
 
-  const universe = await buildCandidateUniverse(broker, {
-    symbols: planSymbols,
-    strategy: planStrategy,
-  });
+  const mechanicalMode = isMechanical(automationLevel);
+  const universe = mechanicalMode && byosConfig?.rules?.length
+    ? await buildByosUniverse(scanId, byosConfig)
+    : await buildCandidateUniverse(broker, {
+        symbols: planSymbols,
+        strategy: planStrategy,
+      });
   // Reconcile active candidates with plan scope
   try {
     const activePipeline = await getActiveCandidates();
@@ -481,57 +497,91 @@ async function runScanPipeline(
     }
   }
 
-  // 2d. Run SEPA pre-filter on all candidates — emit per-stock results
-  console.log(`[scan/${scanId}] Step 2d: Running SEPA pre-filter...`);
-  pushScanEvent(scanId, {
-    event: "scan.phase",
-    data: { phase: "sepa", message: `Running SEPA 8-point trend template on ${barsFetched} stocks...` },
-  });
-
+  // 2d. Pre-filter — SEPA for template strategies, pass-through for mechanical
   const preFilterResults: PreFilterResult[] = [];
-  for (let idx = 0; idx < universe.stocks.length; idx++) {
-    const stock = universe.stocks[idx];
-    const bars = barsMap.get(stock.symbol) ?? [];
 
-    if (bars.length < 50) {
-      // Not enough data — mark as done with score 0
-      pushScanEvent(scanId, {
-        event: "scan.stock_complete",
-        data: {
-          symbol: stock.symbol, index: idx, progress: idx + 1,
-          total: universe.stocks.length,
-          result: { symbol: stock.symbol, score: 0, setupType: "SKIP", trendStatus: `Insufficient data (${bars.length} bars)` },
-        },
-      });
-      continue;
-    }
-
-    const result = runPreFilter(stock.symbol, bars, spyBars, null, {
-      ...(thresholds ? {
-        minSwingPrice: thresholds.minSwingPrice,
-        minAvgVolume50: thresholds.minAvgVolume50,
-        earningsBlackoutDays: thresholds.earningsBlackoutDays,
-        sepaPassThreshold: thresholds.sepaPassThreshold,
-      } : {}),
-      strategyId: planStrategy,
+  if (mechanicalMode) {
+    // Mechanical: agent already screened. Compute base scores for ranking but don't gate.
+    console.log(`[scan/${scanId}] Step 2d: Mechanical mode — scoring ${universe.stocks.length} agent-screened stocks...`);
+    pushScanEvent(scanId, {
+      event: "scan.phase",
+      data: { phase: "sepa", message: `Scoring ${barsFetched} agent-screened stocks...` },
     });
-    preFilterResults.push(result);
-
-    if (!result.passes) {
-      // Disqualified — show why in the chip
-      const reason = result.disqualification.disqualified
-        ? result.disqualification.reasons[0] ?? "Failed filters"
-        : `SEPA ${result.sepa.passCount}/8`;
-      pushScanEvent(scanId, {
-        event: "scan.stock_complete",
-        data: {
-          symbol: stock.symbol, index: idx, progress: idx + 1,
-          total: universe.stocks.length,
-          result: { symbol: stock.symbol, score: result.baseScore.totalBaseScore, setupType: "FILTERED", trendStatus: reason },
-        },
+    for (let idx = 0; idx < universe.stocks.length; idx++) {
+      const stock = universe.stocks[idx];
+      const bars = barsMap.get(stock.symbol) ?? [];
+      if (bars.length < 20) {
+        pushScanEvent(scanId, {
+          event: "scan.stock_complete",
+          data: {
+            symbol: stock.symbol, index: idx, progress: idx + 1,
+            total: universe.stocks.length,
+            result: { symbol: stock.symbol, score: 0, setupType: "SKIP", trendStatus: `Insufficient data (${bars.length} bars)` },
+          },
+        });
+        continue;
+      }
+      // Run pre-filter to get base score and technical data, but force passes=true
+      const result = runPreFilter(stock.symbol, bars, spyBars, null, {
+        ...(thresholds ? {
+          minSwingPrice: thresholds.minSwingPrice,
+          minAvgVolume50: thresholds.minAvgVolume50,
+          earningsBlackoutDays: thresholds.earningsBlackoutDays,
+          sepaPassThreshold: 0,
+        } : { sepaPassThreshold: 0 }),
+        strategyId: planStrategy,
       });
+      preFilterResults.push({ ...result, passes: true });
     }
-    // Qualified stocks will get their stock_complete event after agent enrichment
+  } else {
+    // Template strategies: standard SEPA pre-filter
+    console.log(`[scan/${scanId}] Step 2d: Running SEPA pre-filter...`);
+    pushScanEvent(scanId, {
+      event: "scan.phase",
+      data: { phase: "sepa", message: `Running ${templateLabel} on ${barsFetched} stocks...` },
+    });
+
+    for (let idx = 0; idx < universe.stocks.length; idx++) {
+      const stock = universe.stocks[idx];
+      const bars = barsMap.get(stock.symbol) ?? [];
+
+      if (bars.length < 50) {
+        pushScanEvent(scanId, {
+          event: "scan.stock_complete",
+          data: {
+            symbol: stock.symbol, index: idx, progress: idx + 1,
+            total: universe.stocks.length,
+            result: { symbol: stock.symbol, score: 0, setupType: "SKIP", trendStatus: `Insufficient data (${bars.length} bars)` },
+          },
+        });
+        continue;
+      }
+
+      const result = runPreFilter(stock.symbol, bars, spyBars, null, {
+        ...(thresholds ? {
+          minSwingPrice: thresholds.minSwingPrice,
+          minAvgVolume50: thresholds.minAvgVolume50,
+          earningsBlackoutDays: thresholds.earningsBlackoutDays,
+          sepaPassThreshold: thresholds.sepaPassThreshold,
+        } : {}),
+        strategyId: planStrategy,
+      });
+      preFilterResults.push(result);
+
+      if (!result.passes) {
+        const reason = result.disqualification.disqualified
+          ? result.disqualification.reasons[0] ?? "Failed filters"
+          : `${result.sepa.passCount}/8 criteria`;
+        pushScanEvent(scanId, {
+          event: "scan.stock_complete",
+          data: {
+            symbol: stock.symbol, index: idx, progress: idx + 1,
+            total: universe.stocks.length,
+            result: { symbol: stock.symbol, score: result.baseScore.totalBaseScore, setupType: "FILTERED", trendStatus: reason },
+          },
+        });
+      }
+    }
   }
 
   // Separate qualified from disqualified
@@ -679,7 +729,7 @@ async function runScanPipeline(
             setupType: detectedSetup,
             baseScore: pf.baseScore.totalBaseScore,
             sepaPassCount: pf.sepa.passCount,
-            trendStatus: `${detectedSetup} · SEPA ${pf.sepa.passCount}/8 — queued for enrichment`,
+            trendStatus: `${detectedSetup} · ${pf.sepa.passCount}/8 criteria — queued for enrichment`,
           },
         },
       });
@@ -691,7 +741,7 @@ async function runScanPipeline(
     event: "scan.phase",
     data: {
       phase: "pipeline",
-      message: `Added ${pipelineAdded} SEPA-qualified stocks to Qualified. Enriching…`,
+      message: `Added ${pipelineAdded} qualified stocks to pipeline. Enriching…`,
     },
   });
 
@@ -710,9 +760,9 @@ async function runScanPipeline(
         .reduce((acc, r) => { acc[r] = (acc[r] ?? 0) + 1; return acc; }, {} as Record<string, number>);
       const sorted = Object.entries(topReasons).sort((a, b) => b[1] - a[1]).slice(0, 3);
       const reasonList = sorted.map(([r, count]) => `${r} (${count})`).join("; ");
-      reason = `${disqualified.length} stocks analyzed but none passed SEPA template + filters. Top reasons: ${reasonList}`;
+      reason = `${disqualified.length} stocks analyzed but none passed ${templateLabel} + filters. Top reasons: ${reasonList}`;
     } else {
-      reason = `No candidates passed the SEPA trend template. ${preFilterResults.length} stocks analyzed from a universe of ${universe.stocks.length}.`;
+      reason = `No candidates passed the ${templateLabel}. ${preFilterResults.length} stocks analyzed from a universe of ${universe.stocks.length}.`;
     }
 
     await completeScanRun({
@@ -780,7 +830,7 @@ async function runScanPipeline(
           pivotPrice: pivot?.pivotPrice,
           distanceToPivotPct: pivot?.distanceToPivotPct,
           volumeSignal,
-        }, strategyCtx, traderCtx);
+        }, strategyCtx, traderCtx, mechanicalMode ? byosConfig?.rules : undefined);
         consecutiveAgentTimeouts = 0;
       } catch (err) {
         if (isAgentTimeoutError(err)) {
@@ -895,7 +945,7 @@ async function runScanPipeline(
       companyName: agentResult?.companyName,
       score: pipelineScore,
       rank: enrichedCandidates.length + 1,
-      setupType: agentResult?.setupType ?? "SEPA",
+      setupType: agentResult?.setupType ?? detectedFallback,
       currentPrice: pf.price,
       entryZone: agentResult?.entryZone,
       stopArea: agentResult?.stopArea,
@@ -907,7 +957,7 @@ async function runScanPipeline(
       earningsDays: agentResult?.earningsDays,
       scansMatched: universeStock?.sources,
       riskNote: agentResult?.riskNote,
-      trendStatus: agentResult?.trendDescription ?? `SEPA ${pf.sepa.passCount}/8`,
+      trendStatus: agentResult?.trendDescription ?? `${pf.sepa.passCount}/8 criteria`,
       actionQueue,
       baseScore: pf.baseScore.totalBaseScore,
       sepaPassCount: pf.sepa.passCount,
@@ -924,7 +974,7 @@ async function runScanPipeline(
       close: b.c,
     }));
     try {
-      await addCandidate({
+      const insertedCandidate = await addCandidate({
         symbol: candidate.symbol,
         companyName: candidate.companyName,
         score: pipelineScore,
@@ -945,7 +995,63 @@ async function runScanPipeline(
         sources: universeStock?.sources,
         lastScanId: scanId,
         priceHistory: priceHistory.length >= 2 ? priceHistory : undefined,
+        ...(mechanicalMode ? { stage: "ACTIONABLE" as const } : {}),
       });
+
+      if (mechanicalMode && insertedCandidate?.id) {
+        const byosRule = byosConfig?.rules?.[0];
+        const profitPct = byosRule?.profitTarget ?? 1.0;
+        const stopPct = byosRule?.stopLoss ?? 1.0;
+        const entryPrice = pf.price;
+        const targetPrice = +(entryPrice * (1 + profitPct / 100)).toFixed(2);
+        const stopPrice = +(entryPrice * (1 - stopPct / 100)).toFixed(2);
+        await updateTradePlan(insertedCandidate.id, {
+          entry: `$${entryPrice.toFixed(2)}`,
+          stop: `$${stopPrice.toFixed(2)}`,
+          target: `$${targetPrice.toFixed(2)}`,
+          rewardRisk: +(profitPct / stopPct).toFixed(2),
+        });
+
+        // Inline proposal + auto-approve for mechanical candidates
+        try {
+          const broker = getBroker();
+          const balances = await broker.getBalances();
+          const sizing = computePositionSize({ equity: balances.equity, entryPrice, stopPrice });
+          const proposal = await createProposal({
+            symbol: pf.symbol,
+            companyName: candidate.companyName ?? undefined,
+            side: "BUY",
+            setupType: candidate.setupType || "SEPA",
+            entryPrice,
+            stopPrice,
+            targetPrice,
+            quantity: sizing.quantity,
+            rationale: explanation || "Mechanical strategy: agent-screened candidate",
+            discoverCandidateId: insertedCandidate.id,
+            analysisMetadata: { source: "discover_mechanical_scan", discoverCandidateId: insertedCandidate.id },
+          });
+          await markExecuted(insertedCandidate.id);
+
+          if (
+            proposal.riskGateDecision !== "BLOCK" &&
+            process.env.PAPER_AUTO_APPROVE === "true" &&
+            (process.env.TRADING_MODE ?? "PAPER").toUpperCase() === "PAPER"
+          ) {
+            try {
+              const approvalResult = await approveProposal(proposal.proposalId, "mechanical-scan-auto");
+              if (approvalResult.success) {
+                console.log(`[scan/${scanId}] ${pf.symbol}: proposal auto-approved, orders submitted`);
+              } else {
+                console.log(`[scan/${scanId}] ${pf.symbol}: auto-approve declined: ${approvalResult.error}`);
+              }
+            } catch (approveErr) {
+              console.warn(`[scan/${scanId}] ${pf.symbol}: auto-approve failed:`, approveErr);
+            }
+          }
+        } catch (proposalErr) {
+          console.warn(`[scan/${scanId}] ${pf.symbol}: inline proposal failed:`, proposalErr);
+        }
+      }
     } catch (err) {
       console.error(`[scan/${scanId}] Pipeline update failed for ${pf.symbol}:`, err);
     }
@@ -991,9 +1097,9 @@ async function runScanPipeline(
   enrichedCandidates.sort((a, b) => b.score - a.score);
   enrichedCandidates.forEach((c, i) => { c.rank = i + 1; });
 
-  // Auto-promote Qualified → On Deck when within 10% of pivot (deterministic)
+  // Auto-promote Qualified → On Deck when within 10% of pivot (skip for mechanical — already ACTIONABLE)
   let autoPromoted = 0;
-  try {
+  if (!mechanicalMode) try {
     const promoted = await autoPromoteNearPivot();
     autoPromoted = promoted.length;
     if (autoPromoted > 0) {
@@ -1023,7 +1129,7 @@ async function runScanPipeline(
     regimeData: JSON.stringify(regime),
     noTradeReason:
       status === "NO_TRADE"
-        ? `No stocks passed SEPA from ${universe.stocks.length} analyzed`
+        ? `No stocks passed ${templateLabel} from ${universe.stocks.length} analyzed`
         : undefined,
     qualifiedCount: landed,
     scanDurationMs: Date.now() - pipelineStart,
@@ -1062,9 +1168,12 @@ async function enrichWithAgent(
   },
   strategy?: EnrichmentStrategyContext,
   trader?: EnrichmentTraderContext,
+  byosRules?: import("@/types/trading").ByosRule[],
 ): Promise<AgentEnrichmentResult | null> {
   const sym = pf.symbol;
-  const prompt = buildEnrichmentPrompt(pf, regime, pivotCtx, strategy, trader);
+  const prompt = byosRules?.length
+    ? buildByosEnrichmentPrompt(pf, regime, byosRules, pivotCtx)
+    : buildEnrichmentPrompt(pf, regime, pivotCtx, strategy, trader);
 
   const ac = new AbortController();
   const timeout = AbortSignal.timeout(PER_STOCK_TIMEOUT_MS);

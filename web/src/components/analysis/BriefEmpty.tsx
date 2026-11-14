@@ -12,6 +12,8 @@ export function BriefEmpty({
   onQueueMultiple,
   onCancel,
   discoverPicks,
+  pipelineOnly = false,
+  strategyName,
 }: {
   proposals: AnalysisEntry[];
   runningSymbol: string | null;
@@ -19,6 +21,8 @@ export function BriefEmpty({
   onQueueMultiple?: (symbols: string[]) => void;
   onCancel?: () => void;
   discoverPicks?: DiscoverPick[];
+  pipelineOnly?: boolean;
+  strategyName?: string;
 }) {
   return (
     <div className="analysis-empty-hero">
@@ -35,14 +39,19 @@ export function BriefEmpty({
           A clear call.
         </h2>
         <p className="analysis-empty-hero__support">
-          Enter a ticker — or multiple separated by commas — for a multi-perspective brief. Or open{" "}
-          <Link
-            href="/discover"
-            className="font-semibold text-foreground underline-offset-4 hover:underline"
-          >
-            Discover
-          </Link>{" "}
-          and use Deep Analyze with plan context.
+          {discoverPicks && discoverPicks.length > 0
+            ? "Click a pipeline candidate below to start, or enter a ticker manually."
+            : <>
+                Run a{" "}
+                <Link
+                  href="/discover"
+                  className="font-semibold text-foreground underline-offset-4 hover:underline"
+                >
+                  Discover scan
+                </Link>{" "}
+                to find candidates, or enter a ticker manually.
+              </>
+          }
         </p>
         <div className="analysis-empty-hero__command">
           <AnalysisCommandBar
@@ -55,6 +64,8 @@ export function BriefEmpty({
             autoFocus
             showRecents
             discoverPicks={discoverPicks}
+            pipelineOnly={pipelineOnly}
+            strategyName={strategyName}
           />
         </div>
         <p className="analysis-empty-hero__footer">

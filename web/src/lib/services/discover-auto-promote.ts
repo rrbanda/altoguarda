@@ -21,7 +21,7 @@ import { bridgeDiscoverToWatchlist, expireWatchlistForCandidate } from "@/lib/se
 import { rehydrateAndClassify } from "./candidate-rehydrate";
 import { draftProposalFromAnalysisRun } from "./analysis-run-service";
 import { getTradingPlan } from "@/lib/services/trading-plan-service";
-import { setupMatchesStrategy } from "@/lib/strategy-templates";
+import { setupMatchesStrategy, isMechanical } from "@/lib/strategy-templates";
 import { db } from "@/lib/db";
 import { proposals, analysisRuns } from "@/db/schema";
 import { eq, and, or, desc } from "drizzle-orm";
@@ -185,6 +185,7 @@ export async function autoCreateProposals(): Promise<AutoProposalResult[]> {
     getTradingPlan().catch(() => null),
   ]);
   const strategyId = plan?.strategy;
+  const automationLevel = plan?.automationLevel ?? "assisted";
   const strategyFiltered = strategyId
     ? actionable.filter(
         (c) => !c.setupType || setupMatchesStrategy(c.setupType, strategyId),
@@ -212,6 +213,52 @@ export async function autoCreateProposals(): Promise<AutoProposalResult[]> {
           )
         );
       if (existing.length > 0) continue;
+
+      // Mechanical: agent screening = analysis — bypass analysis requirement
+      if (isMechanical(automationLevel)) {
+        const candidate = await getCandidate(c.id);
+        if (!candidate) continue;
+        const entry = parseMoney(candidate.planEntry);
+        const stop = parseMoney(candidate.planStop);
+        const target = parseMoney(candidate.planTarget);
+        if (!entry || !stop || !target) {
+          console.info(`[discover-eval] ${c.symbol}: mechanical but no trade plan, skipping`);
+          continue;
+        }
+        let quantity = candidate.planShares ?? 0;
+        if (quantity === 0) {
+          try {
+            const { getBroker } = await import("@/lib/broker");
+            const { computePositionSize } = await import("@/lib/services/risk-engine");
+            const balances = await getBroker().getBalances();
+            quantity = computePositionSize({ equity: balances.equity, entryPrice: entry, stopPrice: stop }).quantity;
+          } catch { quantity = 1; }
+        }
+        const { createProposal } = await import("@/lib/services/proposal-service");
+        const draftResult = await createProposal({
+          symbol: c.symbol,
+          companyName: candidate.companyName ?? undefined,
+          side: "BUY",
+          setupType: candidate.setupType ?? "SEPA",
+          entryPrice: entry,
+          stopPrice: stop,
+          targetPrice: target,
+          quantity,
+          rationale: candidate.explanation ?? "Mechanical strategy: agent-screened candidate",
+          discoverCandidateId: c.id,
+          analysisMetadata: { source: "discover_auto_propose", discoverCandidateId: c.id },
+        });
+        await markExecuted(c.id);
+        try { await expireWatchlistForCandidate(c.id); } catch {}
+        results.push({
+          id: c.id,
+          symbol: c.symbol,
+          proposalId: draftResult.proposalId,
+          riskGateDecision: draftResult.riskGateDecision ?? "ALLOW",
+        });
+        console.log(`[discover-eval] mechanical auto-proposal created for ${c.symbol}`);
+        continue;
+      }
 
       // Require a completed analysis with BUY/STRONG_BUY conviction
       const [recentAnalysis] = await db

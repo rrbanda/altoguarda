@@ -1,12 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { Zap, TrendingUp, Shield, Check, ArrowRight } from "lucide-react";
+import { Zap, TrendingUp, Shield, Wrench, Percent, Check, ArrowRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { STRATEGY_TEMPLATES, type StrategyTemplate } from "@/lib/strategy-templates";
 import Link from "next/link";
 
-const ICONS = { Zap, TrendingUp, Shield } as const;
+const ICONS = { Zap, TrendingUp, Shield, Wrench, Percent } as const;
 
 /* ── Strategy Select Card ─────────────────────────────── */
 

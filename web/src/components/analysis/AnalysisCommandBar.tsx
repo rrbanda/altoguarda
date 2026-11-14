@@ -10,6 +10,7 @@ import {
   TrendingDown,
   Clock,
   Zap,
+  AlertTriangle,
 } from "lucide-react";
 import useSWR from "swr";
 import { cn, formatCurrency, formatPct } from "@/lib/utils";
@@ -128,6 +129,8 @@ export function AnalysisCommandBar({
   showRecents = true,
   queueCount = 0,
   discoverPicks,
+  pipelineOnly = false,
+  strategyName,
 }: {
   proposals: AnalysisEntry[];
   runningSymbol: string | null;
@@ -139,6 +142,8 @@ export function AnalysisCommandBar({
   showRecents?: boolean;
   queueCount?: number;
   discoverPicks?: DiscoverPick[];
+  pipelineOnly?: boolean;
+  strategyName?: string;
 }) {
   const [input, setInput] = useState("");
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -158,6 +163,17 @@ export function AnalysisCommandBar({
   const isMulti = parsedSymbols.length > 1;
   const singleSymbol = !isMulti && parsedSymbols.length === 1 ? parsedSymbols[0] : null;
   const debouncedSymbol = useDebounced(singleSymbol ?? "", 300);
+
+  const pipelineSymbols = useMemo(() => {
+    if (!pipelineOnly || !discoverPicks) return null;
+    return new Set(discoverPicks.map((p) => p.symbol.toUpperCase()));
+  }, [pipelineOnly, discoverPicks]);
+
+  const offStrategyWarning = useMemo(() => {
+    if (!pipelineOnly || !pipelineSymbols || !singleSymbol) return null;
+    if (pipelineSymbols.has(singleSymbol)) return null;
+    return `${singleSymbol} is not in your ${strategyName ?? "strategy"} pipeline`;
+  }, [pipelineOnly, pipelineSymbols, singleSymbol, strategyName]);
 
   const convictionMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -381,6 +397,15 @@ export function AnalysisCommandBar({
         <QuotePreview symbol={debouncedSymbol} />
       )}
 
+      {/* Off-strategy warning */}
+      {offStrategyWarning && !isRunning && (
+        <div className="cmd-off-strategy-warn">
+          <AlertTriangle className="h-3 w-3 text-amber-500 shrink-0" />
+          <span className="text-[11px] text-amber-500">{offStrategyWarning}</span>
+          <span className="text-[10px] text-muted-foreground">— Analyze anyway</span>
+        </div>
+      )}
+
       {/* Multi-ticker preview chips */}
       {isMulti && !isRunning && (
         <div className="cmd-multi-chips">
@@ -486,15 +511,18 @@ export function AnalysisCommandBar({
         </div>
       )}
 
-      {/* Discover quick picks */}
-      {isLg && !isRunning && !input && discoverPicks && discoverPicks.length > 0 && (
+      {/* Pipeline candidates — always visible in manual mode */}
+      {!isRunning && discoverPicks && discoverPicks.length > 0 && (
         <div className="cmd-discover-picks">
           <span className="cmd-discover-picks__label">
             <Zap className="h-3 w-3 text-accent" />
-            From Discover
+            {pipelineOnly ? "Pipeline candidates" : "From Discover"}
+            {strategyName && (
+              <span className="text-muted-foreground/60"> · {strategyName}</span>
+            )}
           </span>
           <div className="cmd-discover-picks__list">
-            {discoverPicks.slice(0, 6).map((pick) => (
+            {discoverPicks.slice(0, 8).map((pick) => (
               <button
                 key={pick.symbol}
                 type="button"
@@ -510,7 +538,7 @@ export function AnalysisCommandBar({
                 )}
               </button>
             ))}
-            {discoverPicks.length > 6 && onQueueMultiple && (
+            {discoverPicks.length > 8 && onQueueMultiple && (
               <button
                 type="button"
                 onClick={() =>
@@ -522,6 +550,16 @@ export function AnalysisCommandBar({
               </button>
             )}
           </div>
+        </div>
+      )}
+
+      {/* No pipeline empty hint */}
+      {!isRunning && pipelineOnly && (!discoverPicks || discoverPicks.length === 0) && !input && (
+        <div className="cmd-discover-picks">
+          <span className="cmd-discover-picks__label">
+            <Zap className="h-3 w-3 text-muted-foreground/40" />
+            <span className="text-muted-foreground/50">No pipeline candidates yet — run a Discover scan first</span>
+          </span>
         </div>
       )}
 

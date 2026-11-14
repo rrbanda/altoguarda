@@ -930,6 +930,7 @@ function mapAlpacaStatus(status: string): string {
     case "rejected": return "REJECTED";
     case "pending_new":
     case "accepted_for_bidding": return "PENDING_NEW";
+    case "held": return "HELD";
     default: return "UNKNOWN";
   }
 }

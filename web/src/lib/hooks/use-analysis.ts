@@ -132,6 +132,7 @@ export interface PersistedAnalysisRun {
   completedPhases?: string[] | null;
   errorMessage?: string | null;
   proposalId?: string | null;
+  source?: string | null;
   startedAt: string;
   completedAt?: string | null;
 }

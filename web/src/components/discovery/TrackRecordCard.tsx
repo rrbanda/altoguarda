@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useTrackRecord } from "@/lib/hooks/use-track-record";
+import { Card } from "@/components/ui/Card";
 
 const PERIODS = [
   { value: "30d" as const, label: "30 D" },
@@ -15,16 +16,16 @@ export function TrackRecordCard() {
 
   if (isLoading || !data) {
     return (
-      <div className="rounded-xl border border-border/50 bg-card p-4">
+      <Card variant="glass" className="p-4" noHover>
         <div className="h-4 w-32 animate-pulse rounded bg-muted" />
-      </div>
+      </Card>
     );
   }
 
   const { totalSurfaced, hitTarget, stoppedOut, expired, stillActive } = data;
 
   return (
-    <div className="rounded-xl border border-border/50 bg-card p-4">
+    <Card variant="glass" className="p-4" noHover>
       <div className="mb-3 flex items-center justify-between">
         <h3 className="text-sm font-semibold text-foreground">
           Pipeline Track Record
@@ -123,7 +124,7 @@ export function TrackRecordCard() {
           )}
         </>
       )}
-    </div>
+    </Card>
   );
 }
 

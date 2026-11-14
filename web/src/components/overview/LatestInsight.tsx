@@ -21,7 +21,7 @@ export function LatestInsight({
 }: LatestInsightProps) {
   if (!lesson) {
     return (
-      <Card variant="glass" className="p-4" noHover>
+      <Card variant="glass" className="p-4 h-full" noHover>
         <CardTitle>
           <Lightbulb className="h-3.5 w-3.5" />
           Latest Insight

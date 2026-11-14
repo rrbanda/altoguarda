@@ -59,6 +59,7 @@ export async function createOrderRecord(params: {
       accountId: params.accountId,
       mode: params.mode,
       bracketRole: params.bracketRole,
+      parentOrderId: params.parentOrderId,
       status: "PENDING_NEW",
     })
     .returning();

@@ -1,4 +1,4 @@
-import type { SetupType, MarketRegime } from "@/types/trading";
+import type { SetupType, MarketRegime, AutomationLevel } from "@/types/trading";
 import type { RiskConfig } from "@/lib/services/risk-engine";
 
 export interface StrategyTemplate {
@@ -10,8 +10,13 @@ export interface StrategyTemplate {
   scanApproach: string;
   riskPreset: Partial<RiskConfig>;
   suggestedSymbols: string[];
-  icon: "Zap" | "TrendingUp" | "Shield";
+  icon: "Zap" | "TrendingUp" | "Shield" | "Wrench" | "Percent";
   regimeGuidance: Record<MarketRegime, string>;
+  templateLabel: string;
+  primaryMetric: "pivotDistance" | "maDistance" | "rsRank";
+  primaryMetricLabel: string;
+  automationLevel: AutomationLevel;
+  supportedLevels: AutomationLevel[];
 }
 
 export const STRATEGY_TEMPLATES: readonly StrategyTemplate[] = [
@@ -44,6 +49,11 @@ export const STRATEGY_TEMPLATES: readonly StrategyTemplate[] = [
       OFF:
         "Avoid new breakout entries. Market conditions unfavorable for momentum strategies. Monitor only.",
     },
+    templateLabel: "Trend Template",
+    primaryMetric: "pivotDistance",
+    primaryMetricLabel: "to pivot",
+    automationLevel: "assisted",
+    supportedLevels: ["manual", "assisted"],
   },
   {
     id: "TREND_PULLBACK",
@@ -74,6 +84,11 @@ export const STRATEGY_TEMPLATES: readonly StrategyTemplate[] = [
       OFF:
         "No new pullback entries. Existing positions should tighten trailing stops. Wait for regime improvement.",
     },
+    templateLabel: "Pullback Template",
+    primaryMetric: "maDistance",
+    primaryMetricLabel: "to 21 EMA",
+    automationLevel: "assisted",
+    supportedLevels: ["manual", "assisted"],
   },
   {
     id: "CONSERVATIVE_RS",
@@ -105,15 +120,53 @@ export const STRATEGY_TEMPLATES: readonly StrategyTemplate[] = [
       OFF:
         "No new entries. Protect capital. Only hold existing positions with trailing stops at breakeven or better.",
     },
+    templateLabel: "RS Leaders Template",
+    primaryMetric: "rsRank",
+    primaryMetricLabel: "RS rank",
+    automationLevel: "assisted",
+    supportedLevels: ["manual", "assisted"],
+  },
+  {
+    id: "DAILY_1PCT",
+    name: "Daily 1% Scalper",
+    tagline: "Find consistent 1% daily gainers, scalp the best",
+    description:
+      "Screens for stocks that delivered at least 1% daily profit consistently over the last 6 months. Buys the top performers and sells when 1% profit is available on any market day. Fully mechanical — the agent handles screening and execution.",
+    preferredSetups: ["BREAKOUT", "PULLBACK"],
+    scanApproach:
+      "Screen for liquid US stocks with average daily range >= 1%, strong uptrend above 50/200 SMA, and high relative strength. Use get_historical_data to verify ADR consistency over 6 months. Buy near support, sell at 1% profit target.",
+    riskPreset: {
+      maxPositions: 8,
+      riskPctRiskOn: 0.5,
+      riskPctCautious: 0.25,
+      minRewardToRisk: 1.0,
+    },
+    suggestedSymbols: [],
+    icon: "Percent",
+    regimeGuidance: {
+      RISK_ON:
+        "Full entries allowed. Up to 8 positions. Agent screens for the best daily performers.",
+      MODERATE:
+        "Standard entries. Reduce to 5-6 positions. Focus on the most consistent gainers.",
+      CAUTIOUS:
+        "Reduce to 3-4 positions. Only the most liquid, consistent performers. Tighten stops.",
+      OFF:
+        "No new entries. Daily scalping is high-risk in adverse regimes. Wait for improvement.",
+    },
+    templateLabel: "Daily 1% Template",
+    primaryMetric: "pivotDistance",
+    primaryMetricLabel: "to entry",
+    automationLevel: "mechanical",
+    supportedLevels: ["mechanical"],
   },
 ] as const;
 
 export const CUSTOM_TEMPLATE: StrategyTemplate = {
   id: "CUSTOM",
   name: "Custom",
-  tagline: "Bring your own stocks and ETFs",
+  tagline: "Bring your own strategy — manual, assisted, or fully mechanical",
   description:
-    "Trade your own selection of stocks and ETFs with sensible default risk parameters. No preset scan bias — all setup types are considered equally.",
+    "Define your own trading rules and let the agent find matching stocks. Supports all automation levels including mechanical execution with custom entry/exit criteria.",
   preferredSetups: ["VCP", "BREAKOUT", "PULLBACK"],
   scanApproach:
     "Broad scan across all setup types. No preset bias — evaluate each candidate on its own merits.",
@@ -124,13 +177,18 @@ export const CUSTOM_TEMPLATE: StrategyTemplate = {
     minRewardToRisk: 2.0,
   },
   suggestedSymbols: [],
-  icon: "TrendingUp",
+  icon: "Wrench",
   regimeGuidance: {
     RISK_ON: "Standard entries allowed across all setup types.",
     MODERATE: "Standard entries with confirmation. Favor higher-quality setups.",
     CAUTIOUS: "Reduce position sizes. Only take setups with clear risk/reward.",
     OFF: "Avoid new entries. Protect capital. Monitor only.",
   },
+  templateLabel: "Trend Template",
+  primaryMetric: "pivotDistance",
+  primaryMetricLabel: "to pivot",
+  automationLevel: "assisted",
+  supportedLevels: ["manual", "assisted", "mechanical"],
 };
 
 export function getTemplateById(id: string): StrategyTemplate {
@@ -148,6 +206,18 @@ export function setupMatchesStrategy(setupType: string, strategyId: string): boo
   return (template.preferredSetups as readonly string[]).includes(setupType);
 }
 
+export function isMechanical(level: AutomationLevel): boolean {
+  return level === "mechanical" || level === "autonomous";
+}
+
+export function requiresPipelineStages(level: AutomationLevel): boolean {
+  return level === "manual" || level === "assisted";
+}
+
+export function requiresAnalysis(level: AutomationLevel): boolean {
+  return level === "manual";
+}
+
 export function getStrategySepaRelaxations(strategyId: string): {
   relaxCriteria: number[];
   sepaPassOverride: number;
@@ -158,6 +228,8 @@ export function getStrategySepaRelaxations(strategyId: string): {
       return { relaxCriteria: [6], sepaPassOverride: 4 };
     case "CONSERVATIVE_RS":
       return { relaxCriteria: [], sepaPassOverride: 6 };
+    case "DAILY_1PCT":
+      return { relaxCriteria: [1, 2, 3, 4, 5, 6], sepaPassOverride: 0 };
     default:
       return { relaxCriteria: [], sepaPassOverride: 5 };
   }

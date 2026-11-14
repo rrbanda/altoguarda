@@ -4,12 +4,17 @@ import { cn } from "@/lib/utils";
 import { Sparkline } from "@/components/ui/Sparkline";
 import type { DiscoverCandidate } from "@/lib/hooks/use-discover-pipeline";
 
-interface Props {
-  candidate: DiscoverCandidate;
-  isSelected: boolean;
-  onClick: () => void;
-  preferredSetups?: string[];
-}
+const STAGE_DISPLAY: Record<string, string> = {
+  ACTIONABLE: "Triggered",
+  ON_DECK: "Setup",
+  WATCHLIST: "Watchlist",
+};
+
+const STAGE_STYLE: Record<string, string> = {
+  ACTIONABLE: "bg-profit/10 text-profit",
+  ON_DECK: "bg-accent/10 text-accent",
+  WATCHLIST: "bg-muted text-muted-foreground",
+};
 
 function scoreColor(score: number): string {
   if (score >= 80) return "text-profit";
@@ -18,8 +23,21 @@ function scoreColor(score: number): string {
   return "text-muted-foreground";
 }
 
-export function PipelineRailRow({ candidate: c, isSelected, onClick, preferredSetups }: Props) {
+function candidateAgeDays(addedAt: string): number {
+  return Math.floor((Date.now() - new Date(addedAt).getTime()) / 86_400_000);
+}
+
+interface Props {
+  candidate: DiscoverCandidate;
+  isSelected: boolean;
+  onClick: () => void;
+  showStage?: boolean;
+}
+
+export function CandidateRow({ candidate: c, isSelected, onClick, showStage }: Props) {
   const distance = c.distanceToPivotPct ? parseFloat(c.distanceToPivotPct) : null;
+  const ageDays = candidateAgeDays(c.addedAt);
+  const isStale = ageDays >= 7;
 
   let sparkData: number[] = [];
   if (c.priceHistory) {
@@ -47,7 +65,6 @@ export function PipelineRailRow({ candidate: c, isSelected, onClick, preferredSe
       onClick={onClick}
       className={cn("rail-row w-full text-left", isSelected && "rail-row--selected")}
     >
-      {/* Line 1: Symbol + badge + score + sparkline + distance */}
       <div className="flex items-center gap-1.5">
         <span className="text-[13px] font-bold tracking-tight">{c.symbol}</span>
         {c.setupType && c.setupType !== "NONE" && (
@@ -61,9 +78,21 @@ export function PipelineRailRow({ candidate: c, isSelected, onClick, preferredSe
             {c.setupType}
           </span>
         )}
-        {preferredSetups && c.setupType && c.setupType !== "NONE" && c.setupType !== "SEPA" &&
-          !preferredSetups.includes(c.setupType) && (
+        {showStage && (
+          <span className={cn(
+            "rounded px-1 py-0 text-[8px] font-bold uppercase",
+            STAGE_STYLE[c.stage] ?? "bg-muted text-muted-foreground"
+          )}>
+            {STAGE_DISPLAY[c.stage] ?? c.stage}
+          </span>
+        )}
+        {c.isOnStrategy === false && (
           <span className="h-1.5 w-1.5 rounded-full bg-amber-500 shrink-0" title="Off-strategy" />
+        )}
+        {isStale && (
+          <span className="rounded px-1 py-0 text-[8px] font-medium text-amber-500/80 bg-amber-500/10" title={`Added ${ageDays}d ago`}>
+            {ageDays}d
+          </span>
         )}
         <span className="ml-auto flex items-center gap-1.5">
           {sparkData.length >= 2 && (
@@ -75,7 +104,6 @@ export function PipelineRailRow({ candidate: c, isSelected, onClick, preferredSe
         </span>
       </div>
 
-      {/* Line 2: Key metrics or plan summary */}
       <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
         {distance !== null && (
           <span className={cn(

@@ -2,7 +2,10 @@
 
 import { useState, useEffect, useCallback, useRef, useMemo, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Scale, FileSearch, Compass, ClipboardList, Target, Eye } from "lucide-react";
+import { Scale, FileSearch, Compass, ClipboardList, Target, Eye, Bot, ScanSearch } from "lucide-react";
+import { isMechanical, getTemplateById } from "@/lib/strategy-templates";
+import type { AutomationLevel } from "@/types/trading";
+import { AnalysisBotDashboard } from "./AnalysisBotDashboard";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -106,6 +109,8 @@ export function AnalysisBriefPage() {
     sector?: string;
   }
   const { data: candidatesData } = useSWR<{
+    automationLevel?: AutomationLevel;
+    strategyId?: string;
     candidates: {
       watchlist: CandidateRow[];
       onDeck: CandidateRow[];
@@ -131,6 +136,19 @@ export function AnalysisBriefPage() {
         sector: c.sector,
       }));
   }, [candidatesData]);
+
+  type AnalysisMode = "bot" | "manual";
+  const automationLevel = candidatesData?.automationLevel ?? "assisted";
+  const mechanicalMode = isMechanical(automationLevel);
+  const [mode, setMode] = useState<AnalysisMode>(() =>
+    mechanicalMode ? "bot" : "manual",
+  );
+  const isBotMode = mode === "bot";
+  const strategyName = useMemo(() => {
+    const id = candidatesData?.strategyId;
+    if (!id) return undefined;
+    return getTemplateById(id)?.name;
+  }, [candidatesData?.strategyId]);
 
   const analyses = useMemo(() => {
     const rows = (data?.runs ?? []).map(runToAnalysisEntry);
@@ -477,8 +495,26 @@ export function AnalysisBriefPage() {
         <div className="analysis-stage-header__title-block">
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-2xl font-bold tracking-tight text-foreground">Analysis</h1>
+            <div className="discover-mode-tabs">
+              <button
+                type="button"
+                onClick={() => setMode("bot")}
+                className={cn("discover-mode-tab", isBotMode && "discover-mode-tab--active")}
+              >
+                <Bot className="h-3.5 w-3.5" />
+                Bot
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode("manual")}
+                className={cn("discover-mode-tab", !isBotMode && "discover-mode-tab--active")}
+              >
+                <ScanSearch className="h-3.5 w-3.5" />
+                Manual
+              </button>
+            </div>
           </div>
-          {!showEmptyLanding && (
+          {!isBotMode && !showEmptyLanding && (
             <p className="mt-1 text-sm text-muted-foreground hidden sm:block">
               {queue.isActive
                 ? `Queue · ${queue.completedCount + queue.failedCount}/${queue.totalCount} done`
@@ -487,8 +523,13 @@ export function AnalysisBriefPage() {
                   : "Decision brief — enter one or multiple tickers"}
             </p>
           )}
+          {isBotMode && (
+            <p className="mt-1 text-sm text-muted-foreground hidden sm:block">
+              Automated analysis of pipeline candidates
+            </p>
+          )}
         </div>
-        {!showEmptyLanding && (
+        {!isBotMode && !showEmptyLanding && (
           <div className="analysis-stage-header__command">
             <AnalysisCommandBar
               proposals={analyses}
@@ -498,12 +539,22 @@ export function AnalysisBriefPage() {
               onCancel={handleCancelAnalysis}
               showRecents={false}
               queueCount={queue.pendingCount}
+              discoverPicks={discoverPicks}
+              pipelineOnly={!isBotMode}
+              strategyName={strategyName}
             />
           </div>
         )}
       </header>
 
-      {showEmptyLanding ? (
+      {isBotMode ? (
+        <div className="analysis-brief-layout analysis-brief-layout--bot">
+          <AnalysisBotDashboard
+            pipelineCandidates={discoverPicks}
+            strategyName={strategyName}
+          />
+        </div>
+      ) : showEmptyLanding ? (
         <BriefEmpty
           proposals={analyses}
           runningSymbol={runningSymbol}
@@ -511,6 +562,8 @@ export function AnalysisBriefPage() {
           onQueueMultiple={handleQueueMultiple}
           onCancel={handleCancelAnalysis}
           discoverPicks={discoverPicks}
+          pipelineOnly={!isBotMode}
+          strategyName={strategyName}
         />
       ) : (
         <div

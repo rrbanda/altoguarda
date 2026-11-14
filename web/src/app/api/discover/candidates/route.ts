@@ -14,8 +14,20 @@ import {
   addCandidate,
   type CandidateStage,
 } from "@/lib/services/candidate-service";
+import { getTradingPlan } from "@/lib/services/trading-plan-service";
+import { setupMatchesStrategy, isMechanical } from "@/lib/strategy-templates";
 
 const VALID_STAGES: CandidateStage[] = ["WATCHLIST", "ON_DECK", "ACTIONABLE"];
+
+function annotateStrategy<T extends { setupType: string | null }>(
+  candidates: T[],
+  strategyId: string,
+): (T & { isOnStrategy: boolean })[] {
+  return candidates.map((c) => ({
+    ...c,
+    isOnStrategy: !c.setupType || setupMatchesStrategy(c.setupType, strategyId),
+  }));
+}
 
 export async function GET(req: NextRequest) {
   const { error } = await requireAuth();
@@ -24,24 +36,38 @@ export async function GET(req: NextRequest) {
   const stage = req.nextUrl.searchParams.get("stage")?.toUpperCase() as CandidateStage | null;
 
   try {
+    const plan = await getTradingPlan();
+    const strategyId = plan.strategy;
+
     if (stage && VALID_STAGES.includes(stage)) {
-      const candidates = await getCandidatesByStage(stage);
-      return NextResponse.json({ stage, candidates, count: candidates.length });
+      const candidates = annotateStrategy(await getCandidatesByStage(stage), strategyId);
+      return NextResponse.json({ stage, candidates, count: candidates.length, strategyId });
     }
 
-    // No stage filter — return all active candidates grouped
     const [candidates, counts] = await Promise.all([
       getActiveCandidates(),
       getPipelineCounts(),
     ]);
 
+    const annotated = annotateStrategy(candidates, strategyId);
+    const automationLevel = plan.automationLevel;
+
+    if (isMechanical(automationLevel)) {
+      return NextResponse.json({
+        automationLevel,
+        candidates: { results: annotated },
+        counts,
+        strategyId,
+      });
+    }
+
     const grouped = {
-      watchlist: candidates.filter((c) => c.stage === "WATCHLIST"),
-      onDeck: candidates.filter((c) => c.stage === "ON_DECK"),
-      actionable: candidates.filter((c) => c.stage === "ACTIONABLE"),
+      watchlist: annotated.filter((c) => c.stage === "WATCHLIST"),
+      onDeck: annotated.filter((c) => c.stage === "ON_DECK"),
+      actionable: annotated.filter((c) => c.stage === "ACTIONABLE"),
     };
 
-    return NextResponse.json({ candidates: grouped, counts });
+    return NextResponse.json({ automationLevel, candidates: grouped, counts, strategyId });
   } catch (err) {
     console.error("[candidates] GET error:", err);
     return NextResponse.json({ error: "Failed to load candidates" }, { status: 500 });

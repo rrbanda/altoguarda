@@ -16,7 +16,7 @@ export function RejectReasonModal({ symbol, onCancel, onConfirm }: RejectReasonM
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-background/50 p-4">
       <div className="w-full max-w-md rounded-xl border border-border bg-card p-4 shadow-lg">
         <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-sm font-semibold">Reject {symbol}</h3>
+          <h3 className="text-sm font-semibold">Pass on {symbol}</h3>
           <button type="button" onClick={onCancel} className="rounded-lg p-1 text-muted-foreground hover:bg-muted">
             <X className="h-4 w-4" />
           </button>
@@ -41,10 +41,10 @@ export function RejectReasonModal({ symbol, onCancel, onConfirm }: RejectReasonM
           </button>
           <button
             type="button"
-            onClick={() => onConfirm(reason.trim() || "Rejected by trader")}
+            onClick={() => onConfirm(reason.trim() || "Passed by trader")}
             className="rounded-lg bg-loss/90 px-3 py-1.5 text-xs font-semibold text-white hover:bg-loss"
           >
-            Reject
+            Pass
           </button>
         </div>
       </div>

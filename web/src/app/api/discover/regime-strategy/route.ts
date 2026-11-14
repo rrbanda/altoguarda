@@ -29,8 +29,12 @@ export async function GET() {
       strategyName: template?.name ?? null,
       strategyIcon: template?.icon ?? null,
       strategyTagline: template?.tagline ?? null,
+      templateLabel: template?.templateLabel ?? "Trend Template",
       regimeGuidance:
         template?.regimeGuidance[regimeData.regime as MarketRegime] ?? null,
+      automationLevel: plan?.automationLevel ?? "assisted",
+      byosActive: (plan?.byosConfig?.rules?.length ?? 0) > 0,
+      byosLastScreened: plan?.byosConfig?.lastScreenedAt ?? null,
       ...thresholds,
     });
   } catch {
@@ -43,7 +47,11 @@ export async function GET() {
       strategyName: null,
       strategyIcon: null,
       strategyTagline: null,
+      templateLabel: "Trend Template",
       regimeGuidance: null,
+      automationLevel: "assisted",
+      byosActive: false,
+      byosLastScreened: null,
       ...fallback,
     });
   }

@@ -164,15 +164,20 @@ export async function createProposal(params: {
     positionCost: params.entryPrice * params.quantity,
   });
 
+  const planAutomation = resolved?.plan?.automationLevel ?? "assisted";
   if (
     planStrategy &&
     planStrategy !== "CUSTOM" &&
+    planAutomation !== "mechanical" &&
     params.setupType &&
     !setupMatchesStrategy(params.setupType, planStrategy)
   ) {
     riskGate.reasons.push(
       `Off-strategy: ${params.setupType} is not preferred for ${planStrategy}`
     );
+    if (riskGate.decision === "ALLOW" || riskGate.decision === "REQUIRES_REVIEW") {
+      riskGate.decision = "BLOCK";
+    }
   }
 
   const expiresAt = new Date(Date.now() + PROPOSAL_TTL_MINUTES * 60 * 1000);
@@ -199,10 +204,10 @@ export async function createProposal(params: {
       catalyst: params.catalyst,
       heatBefore: currentHeat.toFixed(4),
       heatAfter: riskGate.heatAfter.toFixed(4),
-      maxHeat: (configData.config.maxHeatNormal).toFixed(4),
+      maxHeat: (riskConfigResolved.maxHeatNormal).toFixed(4),
       positionCountBefore: brokerPositions.length,
       positionCountAfter: brokerPositions.length + 1,
-      maxPositions: configData.config.maxPositions,
+      maxPositions: riskConfigResolved.maxPositions,
       riskGateDecision: riskGate.decision,
       // Multi-perspective analysis
       bullCase: params.bullCase,
@@ -329,12 +334,13 @@ export async function approveProposal(
   const mode = process.env.TRADING_MODE ?? "PAPER";
 
   try {
-    const [balances, brokerPositions, regimeData, configData] = await Promise.all([
+    const [balances, brokerPositions, regimeData, resolved] = await Promise.all([
       broker.getBalances(),
       broker.getPositions(),
       getCurrentRegime(),
-      getLatestConfig(),
+      getResolvedConfig().catch(() => null),
     ]);
+    const approvalConfig = resolved?.riskConfig;
     const localPositions = await db
       .select()
       .from(positionsTable)
@@ -357,7 +363,7 @@ export async function approveProposal(
       positionCount: brokerPositions.length,
       concentration,
       proposedSymbol: proposal.symbol,
-      config: configData.config,
+      config: approvalConfig,
     });
     if (riskGate.decision === "BLOCK") {
       return { success: false, error: `Risk gate blocked at approval: ${riskGate.reasons.join(", ")}` };

@@ -8,6 +8,7 @@
 import {
   pgTable,
   bigserial,
+  bigint,
   text,
   uuid,
   timestamp,
@@ -142,7 +143,7 @@ export const orders = pgTable(
     broker: text("broker").notNull(), // ibkr | schwab
     accountId: text("account_id").notNull(),
     mode: text("mode").notNull(), // PAPER | LIVE
-    parentOrderId: bigserial("parent_order_id", { mode: "number" }),
+    parentOrderId: bigint("parent_order_id", { mode: "number" }),
     bracketRole: text("bracket_role"), // ENTRY | STOP_LOSS | TAKE_PROFIT
     status: text("status").notNull().default("PENDING_NEW"),
     filledAt: timestamp("filled_at", { withTimezone: true }),
@@ -425,6 +426,7 @@ export const analysisRuns = pgTable(
     completedPhases: text("completed_phases").array(),
     errorMessage: text("error_message"),
     proposalId: uuid("proposal_id"),
+    source: text("source").default("manual"),
     startedAt: timestamp("started_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -573,6 +575,8 @@ export const tradingPlans = pgTable("trading_plans", {
   name: text("name").notNull().default("My Strategy"),
   symbols: jsonb("symbols").notNull().default([]),
   strategy: text("strategy").notNull().default("MOMENTUM_BREAKOUT"),
+  automationLevel: text("automation_level").notNull().default("assisted"),
+  byosConfig: jsonb("byos_config"),
   riskOverrides: jsonb("risk_overrides").notNull().default({}),
   traderProfile: jsonb("trader_profile").notNull().default({}),
   notes: text("notes"),

@@ -1,96 +1,54 @@
 "use client";
 
+import Link from "next/link";
 import { Card, CardTitle } from "@/components/ui/Card";
-import { cn } from "@/lib/utils";
-import type { AgentStatus } from "@/lib/hooks/use-agent-status";
-import { Bot, Activity } from "lucide-react";
+import { Newspaper, ChevronRight } from "lucide-react";
 
 interface AgentPulseProps {
-  status: AgentStatus | undefined;
   lastBriefingSummary: string | null;
   lastBriefingTime: string | null;
 }
 
-function StatusDot({ overall }: { overall: string }) {
-  const color =
-    overall === "ok"
-      ? "bg-profit"
-      : overall === "degraded"
-        ? "bg-amber-500"
-        : "bg-loss";
-
-  return (
-    <span className="relative flex h-2.5 w-2.5">
-      {overall === "ok" && (
-        <span
-          className={cn(
-            "absolute inline-flex h-full w-full animate-ping rounded-full opacity-40",
-            color
-          )}
-        />
-      )}
-      <span className={cn("relative inline-flex h-2.5 w-2.5 rounded-full", color)} />
-    </span>
-  );
-}
-
 export function AgentPulse({
-  status,
   lastBriefingSummary,
   lastBriefingTime,
 }: AgentPulseProps) {
-  const overall = status?.overall ?? "offline";
-  const label =
-    overall === "ok"
-      ? "Online"
-      : overall === "degraded"
-        ? "Degraded"
-        : "Offline";
-
   const timeAgo = lastBriefingTime
     ? formatTimeAgo(lastBriefingTime)
     : null;
 
   return (
-    <Card variant="glass" className="p-4" noHover>
-      <CardTitle>
-        <Bot className="h-3.5 w-3.5" />
-        Agent
-      </CardTitle>
-
-      <div className="mt-3 flex items-center gap-2">
-        <StatusDot overall={overall} />
-        <span className="text-sm font-medium">{label}</span>
-        {status && (
-          <span className="ml-auto text-[10px] text-muted-foreground tabular-nums">
-            {status.activeSessions} session{status.activeSessions !== 1 ? "s" : ""}
-          </span>
-        )}
+    <Card variant="glass" className="p-4 h-full" noHover>
+      <div className="flex items-center justify-between">
+        <CardTitle>
+          <Newspaper className="h-3.5 w-3.5" />
+          Latest Briefing
+        </CardTitle>
+        <Link
+          href="/briefings"
+          className="text-[10px] font-medium text-accent hover:underline inline-flex items-center gap-0.5"
+        >
+          All <ChevronRight className="h-3 w-3" />
+        </Link>
       </div>
 
-      {status && (status.memory || status.disk) && (
-        <div className="mt-2 flex gap-3 text-[10px] text-muted-foreground">
-          {status.memory && (
-            <span className="flex items-center gap-1">
-              <Activity className="h-3 w-3" />
-              Mem {status.memory.percent.toFixed(0)}%
-            </span>
+      {lastBriefingSummary ? (
+        <div className="mt-3">
+          {timeAgo && (
+            <p className="text-[10px] text-muted-foreground mb-1.5">
+              {timeAgo}
+            </p>
           )}
-          {status.disk && (
-            <span>Disk {status.disk.percent.toFixed(0)}%</span>
-          )}
+          <div className="rounded-lg bg-accent/5 border border-accent/10 px-3 py-2.5">
+            <p className="text-xs leading-relaxed line-clamp-3">
+              {lastBriefingSummary}
+            </p>
+          </div>
         </div>
-      )}
-
-      {lastBriefingSummary && (
-        <div className="mt-3 border-t border-border pt-2.5">
-          <p className="text-[10px] text-muted-foreground mb-1">
-            Last briefing{timeAgo ? ` · ${timeAgo}` : ""}
-          </p>
-          <p className="text-xs leading-relaxed line-clamp-2">
-            {lastBriefingSummary}
-          </p>
-        </div>
+      ) : (
+        <p className="mt-3 text-xs text-muted-foreground italic">
+          No briefings yet — the agent generates these during morning routine.
+        </p>
       )}
     </Card>
   );
